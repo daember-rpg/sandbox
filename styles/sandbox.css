@@ -351,3 +351,23 @@
 .tarlan-sandbox.ts-gazetteer .ts-gaz-btn:hover { color: var(--em-parchment); }
 .tarlan-sandbox.ts-gazetteer .ts-gaz-foot { display: grid; grid-template-columns: auto 1fr 1fr; gap: 5px; align-items: center; font-size: 12px; color: var(--em-parchment-dim); }
 .tarlan-sandbox.ts-gazetteer .ts-gaz-foot button { height: 28px; background: rgba(0,0,0,.2); border: 1px solid var(--em-line); border-radius: 6px; color: var(--em-parchment); font-size: 12px; cursor: pointer; }
+
+.tarlan-sandbox.ts-carto .ts-carto-lords { display: flex; flex-direction: column; gap: 5px; }
+.tarlan-sandbox.ts-carto .ts-lord { display: grid; grid-template-columns: 40px 1fr 26px 26px; gap: 6px; align-items: center; padding: 5px; border: 1px solid var(--em-line); border-radius: 8px; background: rgba(0,0,0,.18); }
+.tarlan-sandbox.ts-carto .ts-lord.selected { border-color: #b3241f; background: rgba(122,15,18,.22); }
+.tarlan-sandbox.ts-carto .ts-lord.dead { opacity: .7; }
+.tarlan-sandbox.ts-carto .ts-lord-face { width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 2px solid #b3241f; background: #120c0c; color: #d8483c; overflow: hidden; cursor: pointer; display: grid; place-items: center; font-size: 16px; }
+.tarlan-sandbox.ts-carto .ts-lord.dead .ts-lord-face { border-color: #5a5550; filter: grayscale(1); }
+.tarlan-sandbox.ts-carto .ts-lord-face img { width: 100%; height: 100%; object-fit: cover; border: none; }
+.tarlan-sandbox.ts-carto .ts-lord-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.tarlan-sandbox.ts-carto .ts-lord-main input { height: 24px; font-family: "Cinzel", serif; font-weight: 700; font-size: 12.5px; background: transparent; border: none; border-bottom: 1px solid transparent; color: var(--em-parchment); padding: 0 2px; }
+.tarlan-sandbox.ts-carto .ts-lord-main input:focus { border-bottom-color: var(--em-line); }
+.tarlan-sandbox.ts-carto .ts-lord-main small { font-size: 11px; color: var(--em-parchment-dim); padding-left: 2px; }
+.tarlan-sandbox.ts-carto .ts-lord-btn { height: 26px; padding: 0; background: none; border: none; color: var(--em-parchment-dim); cursor: pointer; }
+.tarlan-sandbox.ts-carto .ts-lord-nums, .tarlan-sandbox.ts-carto .ts-lord-acts { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 3px; }
+.tarlan-sandbox.ts-carto .ts-lord-nums label { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--em-parchment-dim); }
+.tarlan-sandbox.ts-carto .ts-lord-nums input { width: 52px; height: 24px; text-align: center; }
+.tarlan-sandbox.ts-carto .ts-lord-acts { flex-direction: row; }
+.tarlan-sandbox.ts-carto .ts-lord-acts button { flex: 1; height: 28px; background: rgba(0,0,0,.25); border: 1px solid var(--em-line); border-radius: 6px; color: var(--em-parchment); font-size: 12px; cursor: pointer; }
+.tarlan-sandbox.ts-carto .ts-lord-acts .ts-lord-kill { background: #7a1416; border-color: #b3241f; color: #fff2e6; font-family: "Cinzel", serif; font-weight: 700; }
+.tarlan-sandbox.ts-carto .ts-lord-acts button:disabled { opacity: .45; cursor: default; }

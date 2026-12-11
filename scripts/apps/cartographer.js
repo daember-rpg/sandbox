@@ -3,7 +3,7 @@ import { atlasOf, LAYERS, worldOf, corruptionPower, today } from "../atlas.js";
 import { PLACE_TYPES, view } from "../atlas-places.js";
 import { Gazetteer } from "./gazetteer.js";
 import { carto, setCartoTool, onCartoChange, undoLast, canUndo, clearCorruption, setPower, toggleLayer,
-  startSpread, stopSpread, consumeAll, pushBack, togglePlayerView, toggleLock, setOpacity, selectedCount, actsOf, saveAct, loadAct, deleteAct, copyToScene, exportImage } from "../atlas-tools.js";
+  startSpread, stopSpread, consumeAll, pushBack, selectLord, addLord, updateLord, removeLord, defeatLord, restoreLord, assignLordActor, togglePlayerView, toggleLock, setOpacity, selectedCount, actsOf, saveAct, loadAct, deleteAct, copyToScene, exportImage } from "../atlas-tools.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -14,6 +14,7 @@ const TOOLS = [
   { id: "corrupt", label: "Corruption", icon: "fa-solid fa-skull",        hint: "Paint where the land is dying. Go over it again to deepen it. [ and ] change the brush size." },
   { id: "heal",    label: "Heal",       icon: "fa-solid fa-seedling",     hint: "Paint the land back to life." },
   { id: "erase",   label: "Eraser",     icon: "fa-solid fa-eraser",       hint: "Click a place, river or road to remove it." },
+  { id: "lords",   label: "Lords",      icon: "fa-solid fa-skull-crossbones", hint: "Each lord rules a domain. Pick a lord, paint his domain (Alt rubs it out), then drag an NPC from the sidebar into it. Drag his portrait to move him." },
   { id: "area",    label: "Area maps",  icon: "fa-solid fa-vector-square", hint: "Drag a rectangle over the part of this map that a closer scene shows, then pick that scene. It will carry this map's corruption. Click a rectangle to change or unlink it." }
 ];
 const LAYER_LABELS = { places: "Places", rivers: "Rivers", roads: "Roads", corruption: "Corruption" };
@@ -48,6 +49,13 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       stopSpread: () => stopSpread(),
       pushBack: function () { const d = Number(this.element.querySelector('[name="pushDays"]').value); if (d > 0) pushBack(d); },
       saveAct: () => saveAct(),
+      addLord: () => addLord(),
+      pickLord: (_e, el) => selectLord(el.closest("[data-lord]").dataset.lord),
+      lordEye: (_e, el) => { const id = el.closest("[data-lord]").dataset.lord; const l = atlasOf().lords.find(q => q.id === id); updateLord(id, { revealed: !l?.revealed }); },
+      lordDefeat: (_e, el) => defeatLord(el.closest("[data-lord]").dataset.lord),
+      lordRestore: (_e, el) => restoreLord(el.closest("[data-lord]").dataset.lord),
+      lordRemove: (_e, el) => removeLord(el.closest("[data-lord]").dataset.lord),
+      lordRestart: (_e, el) => updateLord(el.closest("[data-lord]").dataset.lord, { day0: today() }),
       loadAct: (_e, el) => loadAct(el.dataset.id),
       deleteAct: (_e, el) => deleteAct(el.dataset.id),
       copy: () => copyToScene(),
@@ -77,7 +85,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       tools: TOOLS.map(t => ({ ...t, active: t.id === carto.tool })),
       tool, hint: tool?.hint ?? "Pick a tool. Everything you draw is saved with this scene and seen by everyone.",
       isPlace: carto.tool === "place", isStroke: carto.tool === "river" || carto.tool === "road",
-      isBrush: carto.tool === "corrupt" || carto.tool === "heal",
+      isBrush: carto.tool === "corrupt" || carto.tool === "heal" || carto.tool === "lords",
       types: Object.entries(PLACE_TYPES).map(([id, t]) => ({ id, label: t.label, fa: t.fa, active: id === carto.placeType })),
       widths: [[1, "Thin"], [2, "Medium"], [3, "Wide"]].map(([w, label]) => ({ w, label, active: carto.width === w })),
       brush: Math.round(carto.brush), strength: Math.round(carto.strength * 100), power: Math.round(corruptionPower(a) * 100),
@@ -91,6 +99,14 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       hasCorruption: !!a.corruption,
       layers: LAYERS.map(id => ({ id, label: LAYER_LABELS[id], on: !a.hidden?.[id], locked: !!a.locked?.[id], opacity: Math.round((a.opacity?.[id] ?? 1) * 100) })),
       asPlayer: view.asPlayer, selected: selectedCount(),
+      isLords: carto.tool === "lords",
+      lords: (a.lords ?? []).map(l => {
+        const t = today(), creep = Math.max(0, Math.min(1, ((l.alive === false ? l.defeatedDay : t) - (l.day0 ?? t)) / Math.max(1, l.days)));
+        const cleanse = l.alive === false ? Math.max(0, Math.min(1, (t - l.defeatedDay) / Math.max(1, l.cleanseDays))) : 0;
+        return { ...l, selected: l.id === carto.lordId, dead: l.alive === false, hasDomain: !!l.domain, placed: Number.isFinite(l.u),
+          status: l.alive === false ? (cleanse >= 1 ? "Fallen — his land is clean" : `Fallen — cleansing ${Math.round(cleanse * 100)}%`)
+            : !l.domain ? "Paint his domain" : !l.actor ? "Drag an NPC into his domain" : `Corrupting his domain: ${Math.round(creep * 100)}%` };
+      }),
       counts: { places: a.places.length, rivers: a.strokes.filter(s => s.kind === "river").length, roads: a.strokes.filter(s => s.kind === "road").length },
       canUndo: canUndo()
     };
@@ -103,6 +119,20 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
     const pw = el.querySelector('[name="power"]');
     pw?.addEventListener("input", (e) => { e.target.nextElementSibling.textContent = e.target.value + "%"; });
     pw?.addEventListener("change", (e) => setPower(Number(e.target.value) / 100));
+    // lord cards: rename, numbers, and dropping an actor straight onto a card
+    for (const card of el.querySelectorAll("[data-lord]")) {
+      const id = card.dataset.lord;
+      card.querySelector('[name="lordName"]')?.addEventListener("change", (e) => updateLord(id, { name: e.target.value.trim() || "Corruption Lord" }));
+      for (const f of ["days", "pushDays", "cleanseDays"]) card.querySelector(`[name="${f}"]`)?.addEventListener("change", (e) => updateLord(id, { [f]: Math.max(1, Number(e.target.value) || 1) }));
+      card.addEventListener("dragover", (e) => e.preventDefault());
+      card.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        let d = null; try { d = JSON.parse(e.dataTransfer.getData("text/plain")); } catch {}
+        if (d?.type !== "Actor") return;
+        const actor = await fromUuid(d.uuid ?? `Actor.${d.id}`).catch(() => null);
+        if (actor) assignLordActor(id, actor, null);
+      });
+    }
     for (const op of el.querySelectorAll('[data-opacity]')) op.addEventListener("change", (e) => setOpacity(e.target.dataset.opacity, Number(e.target.value) / 100));
   }
 

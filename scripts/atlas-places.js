@@ -7,7 +7,7 @@ import { MODULE_ID } from "./constants.js";
 import { landMask } from "./seasons.js";
 import { refreshSmoke, teardownSmoke } from "./atlas-smoke.js";
 import { transformFor } from "./calibration.js";
-import { atlasOf, layerOn, fromUV, mapRect, maskSampler, corruptionPower, corruptionReach, worldOf, wardsOf, setBlightFn } from "./atlas.js";
+import { atlasOf, layerOn, fromUV, mapRect, maskSampler, corruptionPower, corruptionReach, worldOf, wardsOf, setBlightFn, lordLayers } from "./atlas.js";
 
 /** icon: Font Awesome solid glyph. */
 export const PLACE_TYPES = {
@@ -65,6 +65,7 @@ export async function initPlaces() {
 }
 export function teardownPlaces() {
   teardownSmoke();
+  if (pulse) canvas?.app?.ticker?.remove(pulse); pulse = null; lordSprites.clear();
   if (root && !root.destroyed) root.destroy({ children: true });
   root = null; sprites.clear();
 }
@@ -73,9 +74,9 @@ export function teardownPlaces() {
 async function blightAt() {
   const a = atlasOf();
   if (!layerOn(a, "corruption")) return () => 0;
-  const local = await maskSampler(a.corruption, corruptionReach(a), await landMask().catch(() => null), wardsOf(a)).catch(() => null), lp = corruptionPower(a);
+  const local = await maskSampler(a.corruption, corruptionReach(a), await landMask().catch(() => null), wardsOf(a), lordLayers(a)).catch(() => null), lp = corruptionPower(a);
   const w = worldOf();
-  const world = w && layerOn(w.atlas, "corruption") ? await maskSampler(w.atlas.corruption, corruptionReach(w.atlas), await landMask(w.scene).catch(() => null), wardsOf(w.atlas, w.scene)).catch(() => null) : null;
+  const world = w && layerOn(w.atlas, "corruption") ? await maskSampler(w.atlas.corruption, corruptionReach(w.atlas), await landMask(w.scene).catch(() => null), wardsOf(w.atlas, w.scene), lordLayers(w.atlas)).catch(() => null) : null;
   const wp = w ? corruptionPower(w.atlas) : 0;
   return (u, v) => Math.max(local ? local(u, v) * lp : 0,
     world ? world(w.area.u0 + u * (w.area.u1 - w.area.u0), w.area.v0 + v * (w.area.v1 - w.area.v0)) * wp : 0);
@@ -90,10 +91,11 @@ export async function drawPlaces() {
   refreshSmoke();
   if (seq !== drawSeq || !root || root.destroyed) return;
   for (const ch of root.removeChildren()) ch.destroy({ children: true });
-  sprites.clear();
+  sprites.clear(); lordSprites.clear();
   const a = atlasOf();
   root.alpha = a.opacity?.places ?? 1;
   if (!layerOn(a, "places")) return;
+  drawLords(a);
   for (const p of a.places) {
     if (!gmView() && !p.revealed) continue;
     const c = buildMarker(p, !isText(p.type) && blight(p.u, p.v) > 0.42);
@@ -248,4 +250,75 @@ function curvedText(text, style, bend) {
   });
   box.pivot.set(0, (R - Math.cos(sweep / 2) * R) * Math.sign(sweep) / 2);
   return box;
+}
+
+/* ---------------------------------------------------------------- corruption lords */
+const lordSprites = new Map();   // id → { c, lord, ring }
+let pulse = null;
+const loadTex = async (src) => {
+  try { const fn = foundry.canvas?.loadTexture ?? globalThis.loadTexture; if (fn) return await fn(src); } catch {}
+  try { const t = PIXI.Texture.from(src); if (!t.baseTexture.valid) await new Promise(r => { t.baseTexture.once("loaded", r); t.baseTexture.once("error", r); }); return t; } catch { return null; }
+};
+function drawLords(a) {
+  for (const l of a.lords ?? []) {
+    if (!Number.isFinite(l.u) || !Number.isFinite(l.v)) continue;     // placed once an NPC is dragged in
+    if (!gmView() && !l.revealed) continue;
+    const u = unit() * 1.15, r = u * 0.75, pos = fromUV(l.u, l.v);
+    const c = new PIXI.Container(); c.position.set(pos.x, pos.y); c.zIndex = 50;
+    const dead = l.alive === false;
+    const glow = new PIXI.Graphics();
+    glow.beginFill(dead ? 0x000000 : 0x7a0f12, dead ? 0.25 : 0.35).drawCircle(0, 0, r * 1.45).endFill();
+    c.addChild(glow);
+    const ring = new PIXI.Graphics();
+    ring.lineStyle({ width: r * 0.16, color: dead ? 0x5a5550 : 0xb3241f }).beginFill(0x120c0c).drawCircle(0, 0, r).endFill();
+    c.addChild(ring);
+    const holder = new PIXI.Container(); c.addChild(holder);
+    if (l.img) loadTex(l.img).then(tex => {
+      if (!tex || holder.destroyed) return;
+      const sp = new PIXI.Sprite(tex); sp.anchor.set(0.5);
+      const k = (r * 1.84) / Math.max(1, Math.min(tex.width, tex.height)); sp.scale.set(k);
+      const m = new PIXI.Graphics().beginFill(0xffffff).drawCircle(0, 0, r * 0.9).endFill();
+      holder.addChild(sp, m); sp.mask = m;
+      if (dead) { sp.tint = 0x6f6a66; sp.alpha = 0.75; }
+    });
+    else {
+      const sk = new PIXI.Text("\uf54c", { fontFamily: FA, fontWeight: "900", fontSize: r * 0.95, fill: dead ? 0x6f6a66 : 0xd8483c });
+      sk.resolution = 3; sk.anchor.set(0.5); holder.addChild(sk);
+    }
+    if (dead) {
+      const crack = new PIXI.Graphics().lineStyle({ width: r * 0.1, color: 0x0d0a0a, alpha: 0.95 });
+      crack.moveTo(-r * 0.8, -r * 0.5).lineTo(-r * 0.15, -r * 0.1).lineTo(-r * 0.3, r * 0.2).lineTo(r * 0.35, r * 0.55).lineTo(r * 0.8, r * 0.45);
+      c.addChild(crack);
+    }
+    const t = new PIXI.Text(l.name ?? "", { fontFamily: SERIF, fontWeight: "700", fontSize: u * 0.62, fill: dead ? 0x3a3532 : 0x5c0f0f, stroke: PARCHMENT, strokeThickness: u * 0.16 });
+    t.resolution = 3; t.anchor.set(0.5, 0); t.position.set(0, r * 1.3); c.addChild(t);
+    c.coreBounds = new PIXI.Rectangle(-r * 1.1, -r * 1.1, r * 2.2, r * 2.2);
+    if (gmView() && !l.revealed) {
+      c.alpha = 0.6;
+      const eye = new PIXI.Text("\uf070", { fontFamily: FA, fontWeight: "900", fontSize: u * 0.42, fill: 0xb3402a, stroke: PARCHMENT, strokeThickness: u * 0.08 });
+      eye.resolution = 3; eye.anchor.set(0.5); eye.position.set(r * 0.85, -r * 0.85); c.addChild(eye);
+    }
+    root.addChild(c);
+    lordSprites.set(l.id, { c, lord: l, glow, dead });
+  }
+  // a living lord's aura breathes slowly
+  if (!pulse && canvas?.app?.ticker) {
+    let t = 0;
+    pulse = (dt) => { t += dt / 60; for (const { glow, dead } of lordSprites.values()) if (!dead && !glow.destroyed) { glow.alpha = 0.65 + 0.35 * Math.sin(t * 1.6); glow.scale.set(1 + 0.06 * Math.sin(t * 1.6)); } };
+    canvas.app.ticker.add(pulse);
+  }
+}
+export function lordAt(pt) {
+  for (const { c, lord } of lordSprites.values()) {
+    const b = c.coreBounds, lx = pt.x - c.x, ly = pt.y - c.y;
+    if (lx >= b.x && lx <= b.x + b.width && ly >= b.y && ly <= b.y + b.height) return lord;
+  }
+  return null;
+}
+export function nudgeLord(id, pt) { const s = lordSprites.get(id); if (s) s.c.position.set(pt.x, pt.y); }
+export async function openLord(lord) {
+  const actor = lord?.actor ? await fromUuid(lord.actor).catch(() => null) : null;
+  if (!actor) return;
+  if (!game.user.isGM && !actor.testUserPermission(game.user, "LIMITED")) return ui.notifications.info(`${lord.name}: little is known of this one.`);
+  actor.sheet?.render(true);
 }

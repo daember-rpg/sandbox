@@ -3,7 +3,7 @@
  * Off for anyone who unticks "Animated corruption smoke" in the module settings.
  */
 import { MODULE_ID } from "./constants.js";
-import { atlasOf, layerOn, mapRect, corruptionTexture, corruptionPower, corruptionReach, worldOf, wardsOf } from "./atlas.js";
+import { atlasOf, layerOn, mapRect, corruptionTexture, corruptionPower, corruptionReach, worldOf, wardsOf, lordLayers, hasCorruption } from "./atlas.js";
 import { landMask } from "./seasons.js";
 
 export function registerSmokeSetting() {
@@ -59,12 +59,12 @@ export async function refreshSmoke() {
   if (!canvas?.ready || !canvas.scene) return teardownSmoke();
   let on = true; try { on = game.settings.get(MODULE_ID, "corruptionSmoke"); } catch {}
   const a = atlasOf(), w = worldOf();
-  const local = on && layerOn(a, "corruption") ? a.corruption : null;
-  const world = on && w && layerOn(w.atlas, "corruption") && layerOn(a, "corruption") ? w.atlas.corruption : null;
+  const local = on && layerOn(a, "corruption") && hasCorruption(a);
+  const world = on && w && layerOn(w.atlas, "corruption") && layerOn(a, "corruption") && hasCorruption(w.atlas);
   if (!local && !world) return teardownSmoke();
   const land = await landMask().catch(() => null);
-  const tex = local ? await corruptionTexture(local, corruptionReach(a), land, wardsOf(a)) : null;
-  const texW = world ? await corruptionTexture(world, corruptionReach(w.atlas), await landMask(w.scene).catch(() => null), wardsOf(w.atlas, w.scene)) : null;
+  const tex = local ? await corruptionTexture(a.corruption, corruptionReach(a), land, wardsOf(a), lordLayers(a)) : null;
+  const texW = world ? await corruptionTexture(w.atlas.corruption, corruptionReach(w.atlas), await landMask(w.scene).catch(() => null), wardsOf(w.atlas, w.scene), lordLayers(w.atlas)) : null;
   if (my !== seq || !canvas?.ready) return;
   teardownSmoke();
   const r = mapRect();

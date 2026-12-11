@@ -14,7 +14,7 @@ import { transformFor } from "./calibration.js";
 export const FLAG = "atlas";
 export const LAYERS = ["places", "rivers", "roads", "corruption"];
 
-const EMPTY = () => ({ places: [], strokes: [], corruption: null, power: 1, reach: 0, spread: null, areas: [], hidden: {} });
+const EMPTY = () => ({ places: [], strokes: [], corruption: null, power: 1, reach: 0, spread: null, areas: [], lords: [], hidden: {} });
 
 export function atlasOf(scene = canvas?.scene) {
   const a = scene?.getFlag?.(MODULE_ID, FLAG);
@@ -51,6 +51,27 @@ export function corruptionReach(a) {
   const t = s.day1 > s.day0 ? Math.max(0, Math.min(1, (today() - s.day0) / (s.day1 - s.day0))) : 1;
   return s.r0 + (s.r1 - s.r0) * t;
 }
+
+/* ---------------------------------------------------------------- corruption lords */
+/**
+ * A lord rules a painted domain. While he lives, corruption radiates out from him across his
+ * domain over `days`. Once defeated, cleansing radiates out from where he fell over `cleanseDays`,
+ * washing away all corruption inside the domain (his and the spreading Blight's).
+ */
+export const LORD_DEFAULTS = { days: 60, pushDays: 30, cleanseDays: 14 };
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+export function lordLayers(a) {
+  const t = today();
+  return (a?.lords ?? []).filter(l => l.domain).map(l => {
+    const days = Math.max(1, l.days ?? LORD_DEFAULTS.days);
+    const until = l.alive === false && Number.isFinite(l.defeatedDay) ? l.defeatedDay : t;
+    const creep = clamp01((until - (l.day0 ?? t)) / days);
+    const cleanse = l.alive === false && Number.isFinite(l.defeatedDay) ? clamp01((t - l.defeatedDay) / Math.max(1, l.cleanseDays ?? LORD_DEFAULTS.cleanseDays)) : 0;
+    return { id: l.id, domain: l.domain, u: l.u, v: l.v, creep: +creep.toFixed(3), cleanse: +cleanse.toFixed(3), defeated: l.alive === false };
+  });
+}
+/** Is there any corruption to show on this map (painted, spreading or from a lord)? */
+export const hasCorruption = (a) => !!(a?.corruption || a?.lords?.some(l => l.domain));
 
 /* ---------------------------------------------------------------- wards */
 /**
@@ -338,32 +359,87 @@ export async function reachToCover(dataURL, landInfo, wards = null) {
   }
   return limit * 2 / W;
 }
-export async function grownMask(dataURL, reach = 0, landInfo = null, wards = null) {
-  if (!dataURL) return null;
+export async function grownMask(dataURL, reach = 0, landInfo = null, wards = null, lords = null) {
+  lords = (lords ?? []).filter(l => l.domain);
+  if (!dataURL && !lords.length) return null;
   const wkey = (wards ?? []).map(w => `${w.u.toFixed(3)},${w.v.toFixed(3)},${w.r.toFixed(4)}`).join(";");
-  const key = `${dataURL.length}:${dataURL.slice(-48)}:${(reach || 0).toFixed(4)}:${landInfo ? "L" : "-"}:${wkey}`;
+  const lkey = lords.map(l => `${l.domain.length}${l.domain.slice(-24)}@${(l.u ?? -1).toFixed?.(3)},${(l.v ?? -1).toFixed?.(3)}:${l.creep}/${l.cleanse}`).join(";");
+  const key = `${dataURL?.length ?? 0}:${dataURL?.slice(-48) ?? ""}:${(reach || 0).toFixed(4)}:${landInfo ? "L" : "-"}:${wkey}:${lkey}`;
   if (grown.has(key)) return grown.get(key);
-  const img = new Image(); img.src = dataURL; await img.decode();
+  const img = new Image(); img.src = dataURL ?? lords[0].domain; await img.decode();
   const W = Math.max(1, Math.round(img.width / 2)), H = Math.max(1, Math.round(img.height / 2));
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const x = c.getContext("2d", { willReadFrequently: true });
   x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
-  x.drawImage(img, 0, 0, W, H);                       // white strokes with alpha → grey density on black
-  const steps = Math.round((reach || 0) * W / 2);
+  if (dataURL) x.drawImage(img, 0, 0, W, H);           // white strokes with alpha → grey density on black
+  const steps = dataURL ? Math.round((reach || 0) * W / 2) : 0;
   if (steps > 0) {
     const grow = growFrom(c, dataURL, landCanvas(landInfo, W, H), wards);
     for (let i = 0; i < steps; i++) grow();
     grow.finish();
   }
+  await applyLords(x, lords, W, H, landCanvas(landInfo, W, H));
   wardBlack(x, wards, W, H);                         // inside a standing ward the land is clean
   while (grown.size >= 4) grown.delete(grown.keys().next().value);
   grown.set(key, c);
   return c;
 }
 
+/** A lord's domain, decoded once: its image, its centre and its farthest reach from that centre. */
+const domains = new Map();
+async function domainInfo(dataURL) {
+  if (domains.has(dataURL)) return domains.get(dataURL);
+  const img = new Image(); img.src = dataURL; await img.decode();
+  const w = 192, h = Math.max(1, Math.round(192 * img.height / img.width));
+  const t = document.createElement("canvas"); t.width = w; t.height = h;
+  const tx = t.getContext("2d", { willReadFrequently: true }); tx.drawImage(img, 0, 0, w, h);
+  const d = tx.getImageData(0, 0, w, h).data;
+  let sx = 0, sy = 0, n = 0, x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 40) { sx += x; sy += y; n++; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const info = { img, cu: n ? sx / n / w : 0.5, cv: n ? sy / n / h : 0.5, box: n ? [x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h] : [0, 0, 1, 1],
+    has: (u, v) => { const px = Math.floor(u * w), py = Math.floor(v * h); return px >= 0 && py >= 0 && px < w && py < h && d[(py * w + px) * 4 + 3] > 40; } };
+  if (domains.size > 24) domains.delete(domains.keys().next().value);
+  domains.set(dataURL, info);
+  return info;
+}
+export const domainContains = async (dataURL, u, v) => dataURL ? (await domainInfo(dataURL)).has(u, v) : false;
+
+/** Lords' creep (corruption radiating from them) and, once fallen, the cleansing that follows. */
+async function applyLords(x, lords, W, H, land = null) {
+  for (const l of lords) {
+    if (!(l.creep > 0) && !(l.cleanse > 0)) continue;
+    const info = await domainInfo(l.domain);
+    const cu = Number.isFinite(l.u) ? l.u : info.cu, cv = Number.isFinite(l.v) ? l.v : info.cv;
+    const [bx0, by0, bx1, by1] = info.box;
+    const far = Math.max(...[[bx0, by0], [bx1, by0], [bx0, by1], [bx1, by1]].map(([u, v]) => Math.hypot((u - cu) * W, (v - cv) * H)));
+    const layer = (prog) => {
+      const t = document.createElement("canvas"); t.width = W; t.height = H;
+      const tx = t.getContext("2d");
+      tx.filter = `blur(${Math.max(1, Math.round(W / 220))}px)`;
+      tx.drawImage(info.img, 0, 0, W, H);                // the domain (white with alpha), edges softened
+      tx.filter = "none";
+      const R = Math.max(2, prog * far * 1.08), g = tx.createRadialGradient(cu * W, cv * H, R * 0.78, cu * W, cv * H, R);
+      g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
+      tx.globalCompositeOperation = "destination-in"; tx.fillStyle = g; tx.fillRect(0, 0, W, H);
+      return { t, tx };
+    };
+    if (l.creep > 0) {
+      const { t, tx } = layer(l.creep);
+      if (land) { tx.globalCompositeOperation = "destination-in"; tx.drawImage(land, 0, 0); }   // a lord's reach ends at the shore
+      x.globalCompositeOperation = "lighten"; x.globalAlpha = 0.9; x.drawImage(t, 0, 0);
+      x.globalAlpha = 1; x.globalCompositeOperation = "source-over";
+    }
+    if (l.cleanse > 0) {
+      const { t, tx } = layer(l.cleanse);
+      tx.globalCompositeOperation = "source-in"; tx.fillStyle = "#000"; tx.fillRect(0, 0, W, H);
+      x.globalCompositeOperation = "source-over"; x.drawImage(t, 0, 0);
+    }
+  }
+}
+
 const maskTextures = new Map();   // key → PIXI.Texture (this map's mask and its world map's)
-export async function corruptionTexture(dataURL, reach = 0, landInfo = null, wards = null) {
-  const c = await grownMask(dataURL, reach, landInfo, wards);
+export async function corruptionTexture(dataURL, reach = 0, landInfo = null, wards = null, lords = null) {
+  const c = await grownMask(dataURL, reach, landInfo, wards, lords);
   if (!c) return null;
   if (maskTextures.has(c)) return maskTextures.get(c);
   const tex = PIXI.Texture.from(c, { scaleMode: PIXI.SCALE_MODES.LINEAR });
@@ -373,8 +449,8 @@ export async function corruptionTexture(dataURL, reach = 0, landInfo = null, war
 }
 
 /** Read the corruption's density at a point (0–1), for places swallowed by it. */
-export async function maskSampler(dataURL, reach = 0, landInfo = null, wards = null) {
-  const c = await grownMask(dataURL, reach, landInfo, wards);
+export async function maskSampler(dataURL, reach = 0, landInfo = null, wards = null, lords = null) {
+  const c = await grownMask(dataURL, reach, landInfo, wards, lords);
   if (!c) return null;
   const w = c.width, h = c.height, d = c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
   return (u, v) => (u < 0 || v < 0 || u > 1 || v > 1) ? 0 : d[(Math.min(h - 1, Math.floor(v * h)) * w + Math.min(w - 1, Math.floor(u * w))) * 4] / 255;

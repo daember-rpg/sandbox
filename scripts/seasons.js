@@ -15,7 +15,7 @@
 import { MODULE_ID } from "./constants.js";
 import { transformFor, presets } from "./calibration.js";
 import { sceneImageSrc } from "./terrain-classifier.js";
-import { atlasOf, layerOn, renderDecor, corruptionTexture, corruptionPower, corruptionReach, worldOf, wardsOf } from "./atlas.js";
+import { atlasOf, layerOn, renderDecor, corruptionTexture, corruptionPower, corruptionReach, worldOf, wardsOf, lordLayers, hasCorruption } from "./atlas.js";
 
 const KEY = { mode: "seasonMode", progress: "seasonProgress", snow: "seasonSnow", reach: "seasonReach", log: "seasonSnowLog" };
 export function registerSeasonSettings() {
@@ -449,9 +449,9 @@ async function paint() {
   // what the GM drew with the Cartographer works on any map, with or without seasons
   const atlas = scene ? atlasOf(scene) : null;
   const strokes = atlas ? atlas.strokes.filter(s => layerOn(atlas, s.kind === "road" ? "roads" : "rivers")) : [];
-  const corrupt = atlas && layerOn(atlas, "corruption") ? atlas.corruption : null;
+  const corrupt = atlas && layerOn(atlas, "corruption") && hasCorruption(atlas) ? (atlas.corruption ?? "lords") : null;
   const wmap = scene ? worldOf(scene) : null;
-  const wcorrupt = wmap && layerOn(wmap.atlas, "corruption") && layerOn(atlas, "corruption") ? wmap.atlas.corruption : null;
+  const wcorrupt = wmap && layerOn(wmap.atlas, "corruption") && layerOn(atlas, "corruption") && hasCorruption(wmap.atlas) ? (wmap.atlas.corruption ?? "lords") : null;
   inheritFrom = wmap?.scene.id ?? null;
   if (!src || (!state && !strokes.length && !corrupt && !wcorrupt)) return restore();
   const mesh = current?.src === src && current.mesh && !current.mesh.destroyed ? current.mesh : findBackground(src);
@@ -493,8 +493,8 @@ async function paint() {
     uSpring: w.spring, uSummer: w.summer, uAutumn: w.autumn, uDepth: w.depth, uMelt: w.melt,
     uDay: (state?.day ?? 0) % 10000, uSnow: setting("snow") / 100, uReach: setting("reach") / 100,
     uStormW: state ? stormWeights(state) : new Float32Array(6), uZones: zoneArr, uZoneCount: zs.length,
-    uDecor: decor ?? blank(), uCorrupt: (corrupt && await corruptionTexture(corrupt, corruptionReach(atlas), { land: m.land, w: m.w, h: m.h }, wardsOf(atlas, scene))) || blank(), uCorruptPower: corrupt ? corruptionPower(atlas) : 0,
-    uCorruptW: (wcorrupt && await corruptionTexture(wcorrupt, corruptionReach(wmap.atlas), await landMask(wmap.scene).catch(() => null), wardsOf(wmap.atlas, wmap.scene))) || blank(), uCorruptPowerW: wcorrupt ? corruptionPower(wmap.atlas) : 0,
+    uDecor: decor ?? blank(), uCorrupt: (corrupt && await corruptionTexture(atlas.corruption, corruptionReach(atlas), { land: m.land, w: m.w, h: m.h }, wardsOf(atlas, scene), lordLayers(atlas))) || blank(), uCorruptPower: corrupt ? corruptionPower(atlas) : 0,
+    uCorruptW: (wcorrupt && await corruptionTexture(wmap.atlas.corruption, corruptionReach(wmap.atlas), await landMask(wmap.scene).catch(() => null), wardsOf(wmap.atlas, wmap.scene), lordLayers(wmap.atlas))) || blank(), uCorruptPowerW: wcorrupt ? corruptionPower(wmap.atlas) : 0,
     uLayerA: new Float32Array([atlas?.opacity?.rivers ?? 1, atlas?.opacity?.roads ?? 1, atlas?.opacity?.corruption ?? 1]),
     uAreaRect: wcorrupt ? new Float32Array([wmap.area.u0, wmap.area.v0, wmap.area.u1, wmap.area.v1]) : new Float32Array([0, 0, 1, 1])
   });

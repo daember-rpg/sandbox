@@ -23,7 +23,7 @@ import { hexAt, key } from "./hexmath.js";
 import { classifyScene } from "./terrain-classifier.js";
 import { registerSeasonSettings, applySeasons, teardownSeasons, seasonState, noteTodaysWeather, inheritFrom } from "./seasons.js";
 import { initPlaces, teardownPlaces, refreshZoom, drawPlaces } from "./atlas-places.js";
-import { registerCartoInput, onAtlasChanged, teardownCarto, setCartoTool } from "./atlas-tools.js";
+import { registerCartoInput, onAtlasChanged, teardownCarto, setCartoTool, registerLordDrops } from "./atlas-tools.js";
 import { Cartographer } from "./apps/cartographer.js";
 import { Gazetteer } from "./apps/gazetteer.js";
 import { registerSmokeSetting } from "./atlas-smoke.js";
@@ -41,6 +41,7 @@ Hooks.once("init", () => {
   registerSeasonSettings();
   registerLauncherSettings();
   registerCartoInput();
+  registerLordDrops();
   registerSmokeSetting();
   game.keybindings.register(MODULE_ID, "openCartographer", {
     name: "Open the Cartographer (Tarlan Sandbox)", restricted: true,
@@ -135,7 +136,7 @@ Hooks.on("updateWorldTime", () => {
   if (d === lastDay) return;
   lastDay = d;
   if (game.modules.get("foundry-kronos")?.active) return;   // Kronos announces the day itself
-  if (atlasOf().spread || inheritFrom) { applySeasons(); drawPlaces(); Cartographer.refresh(); }
+  if (atlasOf().spread || atlasOf().lords?.length || inheritFrom) { applySeasons(); drawPlaces(); Cartographer.refresh(); }
   checkDoom();
 });
 Hooks.on("kronosReady", () => applySeasons());
