@@ -1,0 +1,114 @@
+<section class="ts-panel">
+  <div class="ts-body">
+    <div class="ts-card ts-alert">
+      <h3>{{#if story}}{{story.title}}{{else if sea}}Trouble at sea{{else if night}}Night encounter{{else}}Encounter on the road{{/if}}</h3>
+      <p class="ts-muted ts-small"><i class="fa-solid fa-location-dot"></i> {{where}}{{#if e.chance}} · {{e.chance}}% this stretch{{/if}}{{#if story.tarlan}} · <span class="ts-tag">Tarlan</span>{{/if}}</p>
+      {{#if story}}
+        <blockquote class="ts-read">{{story.text}}</blockquote>
+        {{#if story.gmNote}}<p class="ts-gm-note"><i class="fa-solid fa-eye-slash"></i> {{story.gmNote}}</p>{{/if}}
+      {{/if}}
+    </div>
+
+    {{#if story}}
+      {{#if story.choosing}}
+        <div class="ts-card">
+          <h3>How does the party react?</h3>
+          <div class="ts-options">
+            {{#each story.options}}
+              <button type="button" class="ts-option" data-action="choose" data-option="{{i}}">
+                <strong>{{#if combat}}<i class="fa-solid fa-swords"></i> {{/if}}{{label}}</strong>
+                {{#if check}}<span>{{check}}</span>{{else if combat}}<span>Straight to initiative</span>{{/if}}
+              </button>
+            {{/each}}
+          </div>
+        </div>
+      {{/if}}
+
+      {{#if story.rolling}}
+        <div class="ts-card">
+          <h3>{{story.chosen.label}}</h3>
+          <p class="ts-muted ts-small">{{story.chosen.check}}</p>
+          {{#if story.chosen.one}}
+            <label class="ts-field">Who acts
+              <select name="roller">{{#each story.members}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select>
+            </label>
+          {{/if}}
+          {{#each story.rows}}
+            <div class="ts-init-row ts-init-row--check">
+              <span class="ts-init-name">{{name}}</span>
+              <span class="ts-init-act">
+                {{#if res}}<strong class="ts-init-total {{#if res.ok}}ts-good{{else}}ts-bad{{/if}}" title="d20 {{res.die}}">{{res.total}}</strong> <span class="ts-muted ts-small">{{res.label}}</span>{{#if (eq res.by "gm")}} <i class="fa-solid fa-eye-slash ts-muted" title="Rolled secretly by the GM"></i>{{/if}}
+                {{else}}<span class="ts-muted ts-small"><i class="fa-solid fa-hourglass-half"></i> waiting</span>
+                  <button type="button" class="ts-icon-btn" data-action="gmCheck" data-actor="{{id}}" title="Roll it for them, secretly"><i class="fa-solid fa-dice-d20"></i></button>{{/if}}
+              </span>
+            </div>
+          {{/each}}
+          <div class="ts-row">
+            <button type="button" class="ts-btn on" data-action="resolve" {{#unless story.rolled}}disabled{{/unless}}><i class="fa-solid fa-gavel"></i> Resolve ({{story.rolled}}/{{story.total}} rolled)</button>
+          </div>
+        </div>
+      {{/if}}
+
+      {{#if story.resolved}}
+        <div class="ts-card">
+          <h3>{{story.chosen.label}}{{#if story.result.degreeLabel}} — {{story.result.degreeLabel}}{{/if}}</h3>
+          {{#each story.result.paragraphs}}<p>{{this}}</p>{{/each}}
+          {{#if story.result.lines.length}}<ul class="ts-effects">{{#each story.result.lines}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+        </div>
+      {{/if}}
+
+      {{#if story.choosing}}
+        <details class="ts-log">
+          <summary>Change the encounter</summary>
+          <div class="ts-row">
+            <select name="pick">{{#each choices}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{title}}</option>{{/each}}</select>
+            <button type="button" class="ts-btn small" data-action="pick">Use</button>
+            <button type="button" class="ts-btn small" data-action="redraw" title="Draw another"><i class="fa-solid fa-dice"></i></button>
+          </div>
+        </details>
+      {{/if}}
+    {{/if}}
+
+    {{#if e.scouts.length}}<div class="ts-card"><h3>Scouting</h3><p>{{#each e.scouts}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}: +1 initiative for everyone.</p></div>{{/if}}
+    {{#if night}}
+      <div class="ts-card"><h3>On watch</h3>
+        {{#if e.noWatch}}<p class="ts-bad">Nobody kept watch — the party is caught asleep.</p>{{/if}}
+        {{#each e.watchers}}<div class="ts-check-row"><span>{{name}}</span><span>{{skill}} {{total}} <span class="ts-muted">(d20 {{die}})</span></span></div>{{/each}}
+      </div>
+    {{/if}}
+
+    {{#if rows.length}}
+      <details class="ts-card ts-init" {{#if showInit}}open{{/if}}>
+        <summary><h3>Initiative</h3></summary>
+        {{#each rows}}
+          <div class="ts-init-row">
+            <span class="ts-init-name">{{name}}<em>{{reason}}</em></span>
+            <select data-init-skill="{{id}}" {{#if res}}disabled{{/if}}>{{#each skills}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+            <span class="ts-init-act">
+              {{#if res}}
+                <strong class="ts-init-total" title="d20 {{res.die}}">{{res.total}}</strong>{{#if (eq res.by "gm")}}<i class="fa-solid fa-eye-slash ts-muted" title="Rolled secretly by the GM"></i>{{/if}}
+              {{else if asked}}
+                <span class="ts-muted"><i class="fa-solid fa-hourglass-half"></i> waiting</span>
+                <button type="button" class="ts-icon-btn" data-action="gmRollInit" data-actor="{{id}}" title="Roll it for them, secretly"><i class="fa-solid fa-dice-d20"></i></button>
+              {{else}}
+                <button type="button" class="ts-btn small" data-action="askOne" data-actor="{{id}}" title="Let the player roll"><i class="fa-solid fa-hand-pointer"></i> Ask</button>
+                <button type="button" class="ts-icon-btn" data-action="gmRollInit" data-actor="{{id}}" title="Roll it for them, secretly"><i class="fa-solid fa-dice-d20"></i></button>
+              {{/if}}
+            </span>
+          </div>
+        {{/each}}
+        <div class="ts-row">
+          {{#if anyPending}}<button type="button" class="ts-btn small" data-action="askAll"><i class="fa-solid fa-users"></i> Ask everyone</button>{{/if}}
+          {{#if inCombat}}<button type="button" class="ts-btn small" data-action="applyCombat"><i class="fa-solid fa-swords"></i> Apply to combat</button>{{/if}}
+        </div>
+        {{#if order}}<p class="ts-muted ts-small">{{order}}</p>{{/if}}
+        <p class="ts-muted ts-small">Starting a combat while this card is open fills in these initiatives automatically.</p>
+      </details>
+    {{/if}}
+
+    <div class="ts-row">
+      <button type="button" class="ts-btn on" data-action="resume"><i class="fa-solid fa-play"></i> {{#if sea}}Sail on{{else if night}}Finish the night{{else}}Continue the journey{{/if}}</button>
+      <button type="button" class="ts-btn small" data-action="end"><i class="fa-solid fa-stop"></i> {{#if sea}}Abandon voyage{{else}}End journey{{/if}}</button>
+    </div>
+  </div>
+</section>

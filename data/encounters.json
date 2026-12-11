@@ -1,0 +1,2200 @@
+{
+ "version": 1,
+ "events": [
+  {
+   "id": "sea-pirates",
+   "title": "Sails on the horizon",
+   "where": {
+    "sea": true
+   },
+   "weight": 3,
+   "when": "any",
+   "text": "A lean ship with black-tarred sails cuts across the wind toward you. Grapnels glint on her rails.",
+   "options": [
+    {
+     "label": "Fight them off",
+     "combat": true
+    },
+    {
+     "label": "Bargain for passage",
+     "check": {
+      "skill": "diplomacy",
+      "dc": "hard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "The pirate captain takes a 'toll' from the ship's hold and lets you pass.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 2
+       }
+      ]
+     },
+     "criticalSuccess": {
+      "text": "The captain likes your nerve — no toll, and a rumour about a wreck worth finding.",
+      "effects": []
+     },
+     "failure": {
+      "text": "The captain laughs. Grapnels fly.",
+      "effects": [],
+      "combat": true
+     }
+    },
+    {
+     "label": "Outrun them",
+     "check": {
+      "skill": "athletics",
+      "dc": "hard",
+      "mode": "group"
+     },
+     "success": {
+      "text": "Everyone hauls lines and the ship slips away into the swell.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 4
+       }
+      ]
+     },
+     "failure": {
+      "text": "They close the distance. Boarders!",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "fatigued",
+        "value": 1,
+        "target": "all"
+       }
+      ],
+      "combat": true
+     }
+    }
+   ],
+   "safety": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "sea-squall",
+   "title": "A sudden squall",
+   "where": {
+    "sea": true
+   },
+   "weight": 3,
+   "when": "any",
+   "text": "The sky goes the colour of slate. Within minutes the deck is awash and the rigging screams.",
+   "options": [
+    {
+     "label": "Hold on and help the crew",
+     "check": {
+      "skill": "athletics",
+      "dc": "standard",
+      "mode": "each"
+     },
+     "success": {
+      "text": "You keep your footing.",
+      "effects": []
+     },
+     "failure": {
+      "text": "A wave throws you against the rail.",
+      "effects": [
+       {
+        "type": "damage",
+        "formula": "{level}d4",
+        "target": "all",
+        "damageType": "bludgeoning"
+       }
+      ]
+     },
+     "criticalFailure": {
+      "text": "You go over the side and are hauled back half-drowned.",
+      "effects": [
+       {
+        "type": "damage",
+        "formula": "{level}d6",
+        "target": "all",
+        "damageType": "bludgeoning"
+       },
+       {
+        "type": "condition",
+        "slug": "fatigued",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sea-becalmed",
+   "title": "Becalmed",
+   "where": {
+    "sea": true
+   },
+   "weight": 2,
+   "when": "any",
+   "text": "The wind dies. The sails hang like wet laundry and the sea turns to glass.",
+   "options": [
+    {
+     "label": "Read the currents",
+     "check": {
+      "skill": "survival",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "You spot a current the crew missed; the ship drifts on in half a day.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 12
+       }
+      ]
+     },
+     "failure": {
+      "text": "Days of heat and waiting.",
+      "effects": [
+       {
+        "type": "delay",
+        "days": "1d4"
+       }
+      ]
+     }
+    },
+    {
+     "label": "Wait it out",
+     "effects": [
+      {
+       "type": "delay",
+       "days": "1d3"
+      }
+     ],
+     "text": "The crew fishes, sings and swears until the wind returns."
+    }
+   ],
+   "safety": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": "sea-serpent",
+   "title": "Something under the hull",
+   "where": {
+    "sea": true
+   },
+   "weight": 2,
+   "when": "any",
+   "text": "A long shadow passes beneath the ship. Then the hull shudders, as if something scraped it with a back of scales.",
+   "options": [
+    {
+     "label": "Face it",
+     "combat": true
+    },
+    {
+     "label": "Keep still and quiet",
+     "check": {
+      "skill": "stealth",
+      "dc": "hard",
+      "mode": "group"
+     },
+     "success": {
+      "text": "The shadow loses interest and sinks into the deep.",
+      "effects": []
+     },
+     "failure": {
+      "text": "A coil breaks the surface beside the ship.",
+      "effects": [],
+      "combat": true
+     }
+    }
+   ],
+   "safety": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "sea-castaways",
+   "title": "Castaways",
+   "where": {
+    "sea": true
+   },
+   "weight": 1,
+   "when": "any",
+   "text": "A raft of lashed barrels drifts by. Two sunburned sailors wave weakly.",
+   "options": [
+    {
+     "label": "Bring them aboard and tend them",
+     "check": {
+      "skill": "medicine",
+      "dc": "easy",
+      "mode": "one"
+     },
+     "success": {
+      "text": "They survive and talk: their ship went down near a reef — and their captain's strongbox with it.",
+      "effects": [
+       {
+        "type": "reveal",
+        "radius": 2
+       }
+      ]
+     },
+     "failure": {
+      "text": "One of them does not last the night. The other is too shaken to say much.",
+      "effects": []
+     }
+    },
+    {
+     "label": "Sail on",
+     "text": "The raft shrinks into the glare behind you.",
+     "effects": []
+    }
+   ]
+  },
+  {
+   "id": "sea-fever",
+   "title": "Ship fever",
+   "where": {
+    "sea": true
+   },
+   "weight": 1,
+   "when": "any",
+   "text": "A cough spreads below deck. By the second day half the crew is sweating in their hammocks.",
+   "options": [
+    {
+     "label": "Endure it",
+     "check": {
+      "skill": "fortitude",
+      "dc": "standard",
+      "mode": "each"
+     },
+     "success": {
+      "text": "You stay well.",
+      "effects": []
+     },
+     "failure": {
+      "text": "You arrive weak and feverish.",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "sickened",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     },
+     "criticalFailure": {
+      "text": "The fever takes hold hard.",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "sickened",
+        "value": 2,
+        "target": "all"
+       },
+       {
+        "type": "condition",
+        "slug": "fatigued",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    }
+   ],
+   "safety": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": "sea-smugglers",
+   "title": "A quiet offer",
+   "where": {
+    "sea": true
+   },
+   "weight": 1,
+   "when": "any",
+   "text": "At night the bosun corners you: a few crates must not be found when you dock. Help him, and you'll be paid.",
+   "options": [
+    {
+     "label": "Help hide the crates",
+     "check": {
+      "skill": "thievery",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "The crates vanish behind false planks. The bosun pays in silver.",
+      "effects": [
+       {
+        "type": "coins",
+        "gp": "{level}d6"
+       }
+      ]
+     },
+     "failure": {
+      "text": "The harbour master's men are suspicious — it costs time and a bribe to get ashore.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 6
+       }
+      ]
+     }
+    },
+    {
+     "label": "Refuse",
+     "text": "The bosun shrugs. Some of the crew avoid you for the rest of the voyage.",
+     "effects": []
+    }
+   ],
+   "safety": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "sea-wreck",
+   "title": "A wreck on a sandbar",
+   "where": {
+    "sea": true
+   },
+   "weight": 1,
+   "when": "any",
+   "text": "Masts jut from a sandbar like broken fingers. The captain agrees to stop — for an hour.",
+   "options": [
+    {
+     "label": "Search the wreck",
+     "check": {
+      "skill": "perception",
+      "dc": "standard",
+      "mode": "group"
+     },
+     "success": {
+      "text": "You find a sealed chest in the captain's cabin.",
+      "effects": [
+       {
+        "type": "coins",
+        "gp": "{level}d10"
+       },
+       {
+        "type": "delay",
+        "hours": 2
+       }
+      ]
+     },
+     "failure": {
+      "text": "Rot, crabs and nothing more.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 2
+       }
+      ]
+     },
+     "criticalFailure": {
+      "text": "Something nests in the hold.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 2
+       }
+      ],
+      "combat": true
+     }
+    },
+    {
+     "label": "Leave it",
+     "text": "Some wrecks are best left alone.",
+     "effects": []
+    }
+   ]
+  },
+  {
+   "id": "sea-escort",
+   "title": "Escort ships",
+   "where": {
+    "sea": true
+   },
+   "weight": 2,
+   "when": "any",
+   "text": "Two warships fall in beside your galleon for a stretch. Their officers dine aboard and share news.",
+   "options": [
+    {
+     "label": "Listen to their news",
+     "check": {
+      "skill": "society",
+      "dc": "easy",
+      "mode": "one"
+     },
+     "success": {
+      "text": "You learn which ports are troubled and which roads are watched.",
+      "effects": [
+       {
+        "type": "reveal",
+        "radius": 4
+       }
+      ]
+     },
+     "failure": {
+      "text": "Pleasant company, little news.",
+      "effects": []
+     }
+    }
+   ],
+   "safety": [
+    3
+   ]
+  },
+  {
+   "id": "sea-halveta",
+   "title": "Halveta's bells",
+   "where": {
+    "sea": true
+   },
+   "weight": 2,
+   "when": "any",
+   "text": "In the dead of night, bells ring beneath the waves — the drowned bells of Kaadgar-Naal, they say, still calling the faithful of Halveta down into the deep.",
+   "options": [
+    {
+     "label": "Resist the call",
+     "check": {
+      "skill": "will",
+      "dc": "standard",
+      "mode": "each"
+     },
+     "success": {
+      "text": "The bells fade; you wake to the sound of gulls.",
+      "effects": []
+     },
+     "failure": {
+      "text": "You find yourself at the rail at dawn, sea-spray on your face, with no memory of walking there.",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "fatigued",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     },
+     "criticalFailure": {
+      "text": "You step over the rail. The crew drags you back, but the cold has sunk into your bones.",
+      "effects": [
+       {
+        "type": "damage",
+        "formula": "{level}d6",
+        "target": "all",
+        "damageType": "cold"
+       },
+       {
+        "type": "condition",
+        "slug": "drained",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    },
+    {
+     "label": "Pray to Halveta",
+     "check": {
+      "skill": "religion",
+      "dc": "hard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "The bells answer once, softly — a blessing. The sea stays kind for the rest of the voyage.",
+      "effects": []
+     },
+     "failure": {
+      "text": "The sea answers with silence, then a swell that rocks the ship all night.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 6
+       }
+      ]
+     }
+    }
+   ],
+   "tags": [
+    "tarlan"
+   ],
+   "gm": "Tie to Kaadgar-Naal, the inverted city Halveta pulled under the waves."
+  },
+  {
+   "id": "sea-bekkl-ice",
+   "title": "Ice from Bekkl",
+   "where": {
+    "sea": true
+   },
+   "weight": 2,
+   "when": "any",
+   "text": "Unseasonal ice floats on the water — shards from the frozen half of Bekkl, where the portal breathes winter into the world.",
+   "options": [
+    {
+     "label": "Steer through the floes",
+     "check": {
+      "skill": "survival",
+      "dc": "hard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "A careful course through the ice.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 4
+       }
+      ]
+     },
+     "failure": {
+      "text": "Ice cracks against the hull; repairs take a day and the cold bites everyone.",
+      "effects": [
+       {
+        "type": "delay",
+        "days": "1"
+       },
+       {
+        "type": "damage",
+        "formula": "{level}d4",
+        "target": "all",
+        "damageType": "cold"
+       }
+      ]
+     }
+    },
+    {
+     "label": "Study the ice",
+     "check": {
+      "skill": "arcana",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "The ice hums with planar cold — a clue to what lies behind Bekkl's portal.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Just ice. Very cold ice.",
+      "effects": []
+     }
+    }
+   ],
+   "tags": [
+    "tarlan"
+   ]
+  },
+  {
+   "id": "road-merchants",
+   "title": "A merchant caravan",
+   "where": {
+    "biomes": [
+     "plains",
+     "hills",
+     "forest",
+     "desert"
+    ],
+    "road": true
+   },
+   "weight": 3,
+   "when": "day",
+   "text": "Wagons creak toward you under a cloud of dust, guards walking alongside with spears on their shoulders.",
+   "options": [
+    {
+     "label": "Trade and talk",
+     "check": {
+      "skill": "diplomacy",
+      "dc": "easy",
+      "mode": "one"
+     },
+     "success": {
+      "text": "Fair trade, fresh bread and news of the road ahead.",
+      "effects": [
+       {
+        "type": "reveal",
+        "radius": 3
+       }
+      ]
+     },
+     "failure": {
+      "text": "The merchants are wary and move on quickly.",
+      "effects": []
+     }
+    },
+    {
+     "label": "Let them pass",
+     "text": "A nod, a wave, and the dust settles.",
+     "effects": []
+    }
+   ]
+  },
+  {
+   "id": "bandits",
+   "title": "Bandits at the ford",
+   "where": {
+    "biomes": [
+     "plains",
+     "hills",
+     "forest"
+    ]
+   },
+   "weight": 3,
+   "when": "day",
+   "text": "A rope is stretched across the path. Figures step out from cover, bows half-drawn. 'A toll, travellers.'",
+   "options": [
+    {
+     "label": "Fight",
+     "combat": true
+    },
+    {
+     "label": "Stare them down",
+     "check": {
+      "skill": "intimidation",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "The bandits decide you are not worth it and melt away.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Bowstrings creak.",
+      "effects": [],
+      "combat": true
+     }
+    },
+    {
+     "label": "Pay the toll",
+     "text": "You hand over some coin. The rope drops.",
+     "effects": [
+      {
+       "type": "coins",
+       "gp": "-{level}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "wolves-night",
+   "title": "Eyes in the dark",
+   "where": {
+    "biomes": [
+     "forest",
+     "hills",
+     "snow",
+     "mountain"
+    ]
+   },
+   "weight": 3,
+   "when": "night",
+   "text": "Green eyes circle the edge of the firelight. A low growl, then another.",
+   "options": [
+    {
+     "label": "Fight",
+     "combat": true
+    },
+    {
+     "label": "Feed the fire and make noise",
+     "check": {
+      "skill": "nature",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "The pack thinks better of it.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Hunger wins.",
+      "effects": [],
+      "combat": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "forest-lost-path",
+   "title": "The path disappears",
+   "where": {
+    "biomes": [
+     "forest",
+     "swamp"
+    ]
+   },
+   "weight": 2,
+   "when": "day",
+   "text": "Roots and undergrowth swallow the trail. Every tree looks the same.",
+   "options": [
+    {
+     "label": "Find the way",
+     "check": {
+      "skill": "survival",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "You pick up the trail again.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Hours of wandering.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 4
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "forest-shrine",
+   "title": "A forgotten shrine",
+   "where": {
+    "biomes": [
+     "forest",
+     "hills",
+     "plains"
+    ]
+   },
+   "weight": 1,
+   "when": "any",
+   "text": "Moss covers a small stone shrine. Offerings — old coins, a dried flower — lie at its foot.",
+   "options": [
+    {
+     "label": "Pay respects",
+     "check": {
+      "skill": "religion",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "A sense of peace. Everyone rests easier tonight.",
+      "effects": [
+       {
+        "type": "heal",
+        "formula": "{level}d6"
+       }
+      ]
+     },
+     "failure": {
+      "text": "Whatever god this was, it does not answer.",
+      "effects": []
+     }
+    },
+    {
+     "label": "Take the coins",
+     "text": "A few old coins. Later, something follows you for a while.",
+     "effects": [
+      {
+       "type": "coins",
+       "sp": "2d6"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "hills-rockslide",
+   "title": "Rockslide",
+   "where": {
+    "biomes": [
+     "hills",
+     "mountain"
+    ]
+   },
+   "weight": 2,
+   "when": "day",
+   "text": "A rumble above — then stones the size of carts bounce down the slope.",
+   "options": [
+    {
+     "label": "Dive for cover",
+     "check": {
+      "skill": "reflex",
+      "dc": "standard",
+      "mode": "each"
+     },
+     "success": {
+      "text": "You get clear.",
+      "effects": []
+     },
+     "failure": {
+      "text": "A stone clips you.",
+      "effects": [
+       {
+        "type": "damage",
+        "formula": "{level}d6",
+        "target": "all",
+        "damageType": "bludgeoning"
+       }
+      ]
+     },
+     "criticalFailure": {
+      "text": "You're buried to the waist before the others dig you out.",
+      "effects": [
+       {
+        "type": "damage",
+        "formula": "{level}d8",
+        "target": "all",
+        "damageType": "bludgeoning"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "mountain-pass-storm",
+   "title": "Storm on the pass",
+   "where": {
+    "biomes": [
+     "mountain",
+     "snow"
+    ]
+   },
+   "weight": 2,
+   "when": "any",
+   "text": "Snow comes sideways. The pass ahead vanishes in white.",
+   "options": [
+    {
+     "label": "Push through",
+     "check": {
+      "skill": "fortitude",
+      "dc": "standard",
+      "mode": "each"
+     },
+     "success": {
+      "text": "Numb, but moving.",
+      "effects": []
+     },
+     "failure": {
+      "text": "The cold gets into you.",
+      "effects": [
+       {
+        "type": "damage",
+        "formula": "{level}d4",
+        "target": "all",
+        "damageType": "cold"
+       },
+       {
+        "type": "condition",
+        "slug": "fatigued",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    },
+    {
+     "label": "Dig in and wait",
+     "check": {
+      "skill": "survival",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "A good shelter. You lose time, nothing else.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 8
+       }
+      ]
+     },
+     "failure": {
+      "text": "A miserable night.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 12
+       },
+       {
+        "type": "condition",
+        "slug": "fatigued",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "desert-thirst",
+   "title": "Merciless sun",
+   "where": {
+    "biomes": [
+     "desert"
+    ]
+   },
+   "weight": 3,
+   "when": "day",
+   "text": "The waterskins are lighter than they should be, and the next well is further than the map said.",
+   "options": [
+    {
+     "label": "Ration and endure",
+     "check": {
+      "skill": "fortitude",
+      "dc": "standard",
+      "mode": "each"
+     },
+     "success": {
+      "text": "Cracked lips, nothing worse.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Heat and thirst take their toll.",
+      "effects": [
+       {
+        "type": "damage",
+        "formula": "{level}d4",
+        "target": "all",
+        "damageType": "fire"
+       },
+       {
+        "type": "condition",
+        "slug": "fatigued",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    },
+    {
+     "label": "Search for water",
+     "check": {
+      "skill": "survival",
+      "dc": "hard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "A hidden seep under the rocks — everyone drinks.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Hours lost in the glare.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 4
+       },
+       {
+        "type": "condition",
+        "slug": "fatigued",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "desert-sandstorm",
+   "title": "Sandstorm",
+   "where": {
+    "biomes": [
+     "desert"
+    ]
+   },
+   "weight": 2,
+   "when": "day",
+   "text": "A brown wall rises on the horizon and swallows the sky.",
+   "options": [
+    {
+     "label": "Shelter and wait",
+     "check": {
+      "skill": "survival",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "Wrapped in cloaks behind a dune, you wait it out.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 6
+       }
+      ]
+     },
+     "failure": {
+      "text": "Sand in everything; the storm scours skin raw.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 8
+       },
+       {
+        "type": "damage",
+        "formula": "{level}d4",
+        "target": "all",
+        "damageType": "slashing"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "swamp-leeches",
+   "title": "Sucking mud",
+   "where": {
+    "biomes": [
+     "swamp"
+    ]
+   },
+   "weight": 2,
+   "when": "any",
+   "text": "The ground gives way to knee-deep mud. Something wriggles against your legs.",
+   "options": [
+    {
+     "label": "Wade on",
+     "check": {
+      "skill": "fortitude",
+      "dc": "standard",
+      "mode": "each"
+     },
+     "success": {
+      "text": "You pull free, a few leeches poorer.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Leeches and swamp fever.",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "sickened",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "swamp-lights",
+   "title": "Lights over the water",
+   "where": {
+    "biomes": [
+     "swamp"
+    ]
+   },
+   "weight": 2,
+   "when": "night",
+   "text": "Pale lights bob over the marsh, just out of reach, beckoning.",
+   "options": [
+    {
+     "label": "Ignore them",
+     "check": {
+      "skill": "will",
+      "dc": "standard",
+      "mode": "group"
+     },
+     "success": {
+      "text": "You keep to the path.",
+      "effects": []
+     },
+     "failure": {
+      "text": "You follow them for an hour before you realise.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 3
+       }
+      ]
+     },
+     "criticalFailure": {
+      "text": "They lead you straight into something's lair.",
+      "effects": [],
+      "combat": true
+     }
+    },
+    {
+     "label": "Hunt them",
+     "combat": true
+    }
+   ]
+  },
+  {
+   "id": "snow-crevasse",
+   "title": "Hidden crevasse",
+   "where": {
+    "biomes": [
+     "snow"
+    ]
+   },
+   "weight": 2,
+   "when": "day",
+   "text": "A crust of snow hides a crack in the ice. It gives way under the lead traveller.",
+   "options": [
+    {
+     "label": "Catch them",
+     "check": {
+      "skill": "athletics",
+      "dc": "standard",
+      "mode": "group"
+     },
+     "success": {
+      "text": "Hands grab the rope in time.",
+      "effects": []
+     },
+     "failure": {
+      "text": "A painful fall before you haul them up.",
+      "effects": [
+       {
+        "type": "damage",
+        "formula": "{level}d6",
+        "target": "random",
+        "damageType": "bludgeoning"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "crater-ash",
+   "title": "Ash and glass",
+   "where": {
+    "biomes": [
+     "crater",
+     "volcano"
+    ]
+   },
+   "weight": 2,
+   "when": "any",
+   "text": "The ground is black glass and the air tastes of sulphur. Each breath scratches.",
+   "options": [
+    {
+     "label": "Cover your faces and press on",
+     "check": {
+      "skill": "fortitude",
+      "dc": "standard",
+      "mode": "each"
+     },
+     "success": {
+      "text": "Coughing, but fine.",
+      "effects": []
+     },
+     "failure": {
+      "text": "The fumes make you retch.",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "sickened",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "volcano-quake",
+   "title": "The mountain wakes",
+   "where": {
+    "biomes": [
+     "volcano"
+    ]
+   },
+   "weight": 2,
+   "when": "any",
+   "text": "The ground lurches. A plume of ash climbs from the summit and the air turns hot.",
+   "options": [
+    {
+     "label": "Run for safer ground",
+     "check": {
+      "skill": "reflex",
+      "dc": "standard",
+      "mode": "each"
+     },
+     "success": {
+      "text": "You get clear of the falling cinders.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Burning cinders rain down.",
+      "effects": [
+       {
+        "type": "damage",
+        "formula": "{level}d6",
+        "target": "all",
+        "damageType": "fire"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "plains-travellers",
+   "title": "Fellow travellers",
+   "where": {
+    "biomes": [
+     "plains",
+     "hills"
+    ]
+   },
+   "weight": 2,
+   "when": "any",
+   "text": "A family with a mule-cart asks to share your road — and your campfire.",
+   "options": [
+    {
+     "label": "Share the road",
+     "check": {
+      "skill": "diplomacy",
+      "dc": "easy",
+      "mode": "one"
+     },
+     "success": {
+      "text": "They know the land: a shortcut and a warning.",
+      "effects": [
+       {
+        "type": "reveal",
+        "radius": 3
+       }
+      ]
+     },
+     "failure": {
+      "text": "Pleasant enough, little to tell.",
+      "effects": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "ruins",
+   "title": "Ruins in the grass",
+   "where": {
+    "biomes": [
+     "plains",
+     "hills",
+     "forest",
+     "desert"
+    ]
+   },
+   "weight": 1,
+   "when": "day",
+   "text": "Toppled columns and a stairway leading down into darkness.",
+   "options": [
+    {
+     "label": "Explore a little",
+     "check": {
+      "skill": "perception",
+      "dc": "standard",
+      "mode": "group"
+     },
+     "success": {
+      "text": "A forgotten cache.",
+      "effects": [
+       {
+        "type": "coins",
+        "gp": "{level}d8"
+       },
+       {
+        "type": "delay",
+        "hours": 2
+       }
+      ]
+     },
+     "failure": {
+      "text": "Dust and broken pottery.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 2
+       }
+      ]
+     },
+     "criticalFailure": {
+      "text": "The stairway was not empty.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 1
+       }
+      ],
+      "combat": true
+     }
+    },
+    {
+     "label": "Mark it on the map and move on",
+     "text": "Another day, perhaps.",
+     "effects": [
+      {
+       "type": "reveal",
+       "radius": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "khaledin-mist",
+   "title": "The mist spirits",
+   "where": {
+    "biomes": [
+     "forest"
+    ],
+    "regions": [
+     "khaledin-area"
+    ]
+   },
+   "weight": 4,
+   "when": "any",
+   "text": "The mist of Khaledin thickens into shapes — tall, slender, silent. Elves of the First Age, or what remains of them, watching from between the trees.",
+   "options": [
+    {
+     "label": "Greet them with respect",
+     "check": {
+      "skill": "religion",
+      "dc": "hard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "The spirits part. One points the way through the forest, saving hours.",
+      "effects": [
+       {
+        "type": "reveal",
+        "radius": 4
+       }
+      ]
+     },
+     "criticalSuccess": {
+      "text": "A spirit whispers of the Kethr'ill forge, hidden in these woods.",
+      "effects": [
+       {
+        "type": "reveal",
+        "radius": 5
+       }
+      ]
+     },
+     "failure": {
+      "text": "The mist closes in. You walk in circles until it lifts.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 6
+       }
+      ]
+     }
+    },
+    {
+     "label": "Walk on without looking",
+     "check": {
+      "skill": "will",
+      "dc": "standard",
+      "mode": "group"
+     },
+     "success": {
+      "text": "The shapes drift away.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Cold fingers brush your neck all day.",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "frightened",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    }
+   ],
+   "tags": [
+    "tarlan"
+   ],
+   "gm": "Ties to the Kethr'ill forge in Khaledin and the First Age elves."
+  },
+  {
+   "id": "khaledin-forge-ember",
+   "title": "An ember that won't go out",
+   "where": {
+    "biomes": [
+     "forest"
+    ],
+    "regions": [
+     "khaledin-area"
+    ]
+   },
+   "weight": 1,
+   "when": "day",
+   "text": "In the leaf litter, a coal glows red — and stays red when you pour water on it. The ground around it smells of hot iron.",
+   "options": [
+    {
+     "label": "Study it",
+     "check": {
+      "skill": "arcana",
+      "dc": "hard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "Divine fire, bound in metal — the same craft as the Stars of Kethr'ill. The forge must be near.",
+      "effects": []
+     },
+     "failure": {
+      "text": "It burns the hand that touches it.",
+      "effects": [
+       {
+        "type": "damage",
+        "formula": "{level}d4",
+        "target": "roller",
+        "damageType": "fire"
+       }
+      ]
+     }
+    },
+    {
+     "label": "Leave it be",
+     "text": "You mark the spot and move on.",
+     "effects": [
+      {
+       "type": "reveal",
+       "radius": 1
+      }
+     ]
+    }
+   ],
+   "tags": [
+    "tarlan"
+   ]
+  },
+  {
+   "id": "kurdrax-circle",
+   "title": "A circle of standing stones",
+   "where": {
+    "biomes": [
+     "plains",
+     "hills",
+     "snow",
+     "mountain"
+    ]
+   },
+   "weight": 1,
+   "when": "any",
+   "text": "Nine weathered stones in a ring. Inside it, no wind blows — and the ground pulses faintly, like a heartbeat. Some say Kurdrax still dreams beneath stones like these.",
+   "options": [
+    {
+     "label": "Step inside",
+     "check": {
+      "skill": "will",
+      "dc": "hard",
+      "mode": "each"
+     },
+     "success": {
+      "text": "A flash of memory not your own: chains, a vast prison, Kaard-Nagal.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Whispers in a language older than gods. You leave shaken.",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "frightened",
+        "value": 2,
+        "target": "all"
+       }
+      ]
+     },
+     "criticalFailure": {
+      "text": "Something notices you back.",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "drained",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    },
+    {
+     "label": "Read the carvings",
+     "check": {
+      "skill": "occultism",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "A warding circle — and it is weakening.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Weathered spirals, nothing more.",
+      "effects": []
+     }
+    },
+    {
+     "label": "Keep away",
+     "text": "Even the horses refuse to go near.",
+     "effects": []
+    }
+   ],
+   "tags": [
+    "tarlan"
+   ],
+   "gm": "Ties to Kurdrax, imprisoned in Kaard-Nagal, and the stone-circle memories."
+  },
+  {
+   "id": "roaming-construct",
+   "title": "The roaming guardian",
+   "where": {
+    "biomes": [
+     "hills",
+     "mountain",
+     "plains",
+     "crater"
+    ]
+   },
+   "weight": 1,
+   "when": "any",
+   "text": "Heavy footsteps shake the ground. A guardian construct of bronze and stone walks its ancient patrol, eyes glowing — as long as the Construct Heart in Tor-al Barradan still beats.",
+   "options": [
+    {
+     "label": "Stand and fight",
+     "combat": true
+    },
+    {
+     "label": "Hide until it passes",
+     "check": {
+      "skill": "stealth",
+      "dc": "hard",
+      "mode": "group"
+     },
+     "success": {
+      "text": "It strides past, unaware.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Its head turns toward you.",
+      "effects": [],
+      "combat": true
+     }
+    }
+   ],
+   "tags": [
+    "tarlan"
+   ],
+   "gm": "Difficulty depends on whether the Construct Heart in Tor-al Barradan has been destroyed."
+  },
+  {
+   "id": "dwarven-toll",
+   "title": "A dwarven toll-gate",
+   "where": {
+    "biomes": [
+     "hills",
+     "mountain"
+    ],
+    "regions": [
+     "garren-nith-lemnord"
+    ]
+   },
+   "weight": 3,
+   "when": "day",
+   "text": "A stone gate across the road, manned by dwarves with ledgers. Since the gods left, they say, only honest coin can be trusted — and they want theirs.",
+   "options": [
+    {
+     "label": "Pay the toll",
+     "text": "The toll-keeper weighs your coins twice and stamps your hands.",
+     "effects": [
+      {
+       "type": "coins",
+       "gp": "-{level}"
+      }
+     ]
+    },
+    {
+     "label": "Haggle",
+     "check": {
+      "skill": "society",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "You quote their own trade-law back to them. They wave you through, amused.",
+      "effects": []
+     },
+     "failure": {
+      "text": "The toll doubles for 'wasting the clerk's time'.",
+      "effects": [
+       {
+        "type": "coins",
+        "gp": "-{level}"
+       },
+       {
+        "type": "coins",
+        "gp": "-{level}"
+       }
+      ]
+     }
+    },
+    {
+     "label": "Find another way round",
+     "check": {
+      "skill": "survival",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "A goat-track around the gate.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 4
+       }
+      ]
+     },
+     "failure": {
+      "text": "A long, steep detour.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 10
+       },
+       {
+        "type": "condition",
+        "slug": "fatigued",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    }
+   ],
+   "tags": [
+    "tarlan"
+   ]
+  },
+  {
+   "id": "hagamenon-patrol",
+   "title": "A Hagamenon patrol",
+   "where": {
+    "regions": [
+     "hagamenon"
+    ],
+    "road": true
+   },
+   "weight": 3,
+   "when": "day",
+   "text": "Riders in the colours of Hagamenon rein in and ask your business on the king's road.",
+   "options": [
+    {
+     "label": "Answer plainly",
+     "check": {
+      "skill": "diplomacy",
+      "dc": "easy",
+      "mode": "one"
+     },
+     "success": {
+      "text": "They wish you a safe road and warn you of trouble further on.",
+      "effects": [
+       {
+        "type": "reveal",
+        "radius": 3
+       }
+      ]
+     },
+     "failure": {
+      "text": "They search your packs before letting you go.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 2
+       }
+      ]
+     }
+    },
+    {
+     "label": "Bluff",
+     "check": {
+      "skill": "deception",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "They salute and ride on.",
+      "effects": []
+     },
+     "failure": {
+      "text": "They take you to the nearest post for questioning.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 8
+       }
+      ]
+     }
+    }
+   ],
+   "tags": [
+    "tarlan"
+   ]
+  },
+  {
+   "id": "west-trade",
+   "title": "Western traders",
+   "where": {
+    "regions": [
+     "hagamenon"
+    ],
+    "biomes": [
+     "plains",
+     "hills"
+    ]
+   },
+   "weight": 2,
+   "when": "day",
+   "text": "Traders from Fiderin and Skelia argue over prices at a roadside camp, each swearing by their own patron god.",
+   "options": [
+    {
+     "label": "Join the haggling",
+     "check": {
+      "skill": "society",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "A bargain — and a debt of friendship.",
+      "effects": [
+       {
+        "type": "coins",
+        "gp": "{level}d4"
+       }
+      ]
+     },
+     "failure": {
+      "text": "You pay too much for a very ordinary blanket.",
+      "effects": [
+       {
+        "type": "coins",
+        "sp": "-5"
+       }
+      ]
+     }
+    },
+    {
+     "label": "Settle their dispute",
+     "check": {
+      "skill": "diplomacy",
+      "dc": "hard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "Both sides thank you; word of it travels ahead of you.",
+      "effects": [
+       {
+        "type": "reveal",
+        "radius": 3
+       }
+      ]
+     },
+     "failure": {
+      "text": "Now both sides are angry — with you.",
+      "effects": []
+     }
+    }
+   ],
+   "tags": [
+    "tarlan"
+   ]
+  },
+  {
+   "id": "murad-sand-ghosts",
+   "title": "Voices in the dunes",
+   "where": {
+    "regions": [
+     "murad-exor-horron"
+    ],
+    "biomes": [
+     "desert"
+    ]
+   },
+   "weight": 2,
+   "when": "night",
+   "text": "At dusk the wind carries voices across the dunes — names, prayers, the clatter of a long-lost caravan.",
+   "options": [
+    {
+     "label": "Follow the voices",
+     "check": {
+      "skill": "perception",
+      "dc": "hard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "They lead to a buried caravan and its goods.",
+      "effects": [
+       {
+        "type": "coins",
+        "gp": "{level}d10"
+       },
+       {
+        "type": "delay",
+        "hours": 3
+       }
+      ]
+     },
+     "failure": {
+      "text": "They lead nowhere, and the night turns cold.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 4
+       }
+      ]
+     }
+    },
+    {
+     "label": "Ignore them",
+     "check": {
+      "skill": "will",
+      "dc": "standard",
+      "mode": "group"
+     },
+     "success": {
+      "text": "You close your ears and keep walking.",
+      "effects": []
+     },
+     "failure": {
+      "text": "Sleepless, haunted.",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "fatigued",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    }
+   ],
+   "tags": [
+    "tarlan"
+   ]
+  },
+  {
+   "id": "blight-husks",
+   "title": "The hollow walkers",
+   "where": {
+    "blight": true
+   },
+   "weight": 3,
+   "when": "any",
+   "text": "Figures shuffle through the ash, grey as the land around them. They were villagers once. Now they turn, all together, toward the sound of your breathing.",
+   "options": [
+    {
+     "label": "Fight",
+     "combat": true
+    },
+    {
+     "label": "Slip past in the ash",
+     "check": {
+      "skill": "stealth",
+      "dc": "standard",
+      "mode": "group"
+     },
+     "success": {
+      "text": "You hold your breath and let them pass. Their footprints fill with ash behind them.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 1
+       }
+      ]
+     },
+     "failure": {
+      "text": "A boot cracks a dead branch. Every head turns.",
+      "effects": [],
+      "combat": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "blight-ashstorm",
+   "title": "Ash on the wind",
+   "where": {
+    "blight": true
+   },
+   "weight": 3,
+   "when": "any",
+   "text": "The sky curdles and a wall of black ash rolls across the dead plain. It stings the eyes and coats the tongue.",
+   "options": [
+    {
+     "label": "Find shelter and wait it out",
+     "check": {
+      "skill": "survival",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "A hollow under a dead ridge keeps the worst away. You lose a few hours, nothing more.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 3
+       }
+      ]
+     },
+     "failure": {
+      "text": "There is no real shelter. You press on half-blind and wake coughing.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 4
+       },
+       {
+        "type": "condition",
+        "slug": "fatigued",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    },
+    {
+     "label": "Push through it",
+     "check": {
+      "skill": "fortitude",
+      "dc": "hard",
+      "mode": "group"
+     },
+     "success": {
+      "text": "Cloth over mouths, heads down — you come out the other side grey but whole.",
+      "effects": []
+     },
+     "failure": {
+      "text": "The ash gets into everything. Lungs burn for days.",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "sickened",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "blight-whispers",
+   "title": "Voices in the dead wood",
+   "where": {
+    "blight": true
+   },
+   "weight": 2,
+   "when": "night",
+   "text": "Something in the blackened trees whispers your names, in voices you know — friends, family, the dead.",
+   "options": [
+    {
+     "label": "Close your minds to it",
+     "check": {
+      "skill": "will",
+      "dc": "hard",
+      "mode": "group"
+     },
+     "success": {
+      "text": "The voices fade into the wind. Only the wind.",
+      "effects": []
+     },
+     "criticalSuccess": {
+      "text": "One of you hears something true beneath the lies: a direction, a place where the Blight is weaker.",
+      "effects": []
+     },
+     "failure": {
+      "text": "No one sleeps. The voices know too much.",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "fatigued",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    },
+    {
+     "label": "Follow the voices",
+     "combat": true
+    }
+   ]
+  },
+  {
+   "id": "blight-refugees",
+   "title": "The last to leave",
+   "where": {
+    "blight": true
+   },
+   "weight": 2,
+   "when": "day",
+   "text": "A cart drawn by a starving mule, a family walking beside it. They are fleeing the stain, and they ask if the road ahead is clean.",
+   "options": [
+    {
+     "label": "Help them on their way",
+     "check": {
+      "skill": "medicine",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "You tend the child's fever and share what you can spare. The father tells you where the Blight first broke through.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 2
+       }
+      ]
+     },
+     "failure": {
+      "text": "You do what you can. It isn't much, and they know it.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 2
+       }
+      ]
+     }
+    },
+    {
+     "label": "Ask what they saw",
+     "check": {
+      "skill": "diplomacy",
+      "dc": "easy",
+      "mode": "one"
+     },
+     "success": {
+      "text": "They speak of a ward-stone in the hills that still glows — the land around it is green.",
+      "effects": []
+     },
+     "failure": {
+      "text": "They are too frightened to say much, and hurry on.",
+      "effects": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "blight-water",
+   "title": "Black water",
+   "where": {
+    "blight": true
+   },
+   "weight": 2,
+   "when": "any",
+   "text": "The stream you counted on runs dark and still, a rainbow sheen on its surface. Your waterskins are nearly empty.",
+   "options": [
+    {
+     "label": "Search for clean water",
+     "check": {
+      "skill": "survival",
+      "dc": "hard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "Upstream, under a rock shelf, a trickle runs clear.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 2
+       }
+      ]
+     },
+     "failure": {
+      "text": "You drink what you find, boiled twice. It isn't enough.",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 2
+       },
+       {
+        "type": "condition",
+        "slug": "sickened",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    },
+    {
+     "label": "Purify it",
+     "check": {
+      "skill": "religion",
+      "dc": "standard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "A prayer, a pinch of salt, and the water clears — for now.",
+      "effects": []
+     },
+     "failure": {
+      "text": "The darkness swirls back into the water as soon as you stop.",
+      "effects": [
+       {
+        "type": "condition",
+        "slug": "sickened",
+        "value": 1,
+        "target": "all"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "blight-rift",
+   "title": "A wound in the land",
+   "where": {
+    "blight": true
+   },
+   "weight": 1,
+   "when": "any",
+   "text": "The ground splits in a long crack that breathes out cold black smoke. The Blight is pouring from here.",
+   "options": [
+    {
+     "label": "Try to seal it",
+     "check": {
+      "skill": "arcana",
+      "dc": "hard",
+      "mode": "one"
+     },
+     "success": {
+      "text": "The crack groans shut. Around it, for a little way, the ash already looks paler. (GM: a good moment to push the Blight back a few days.)",
+      "effects": [
+       {
+        "type": "delay",
+        "hours": 3
+       }
+      ]
+     },
+     "failure": {
+      "text": "The smoke surges and something climbs out of it.",
+      "effects": [],
+      "combat": true
+     }
+    },
+    {
+     "label": "Mark it and move on",
+     "effects": []
+    }
+   ]
+  }
+ ]
+}

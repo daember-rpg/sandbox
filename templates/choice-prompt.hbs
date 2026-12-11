@@ -1,0 +1,42 @@
+<section class="ts-panel ts-dayplan">
+  <div class="ts-body">
+    <div class="ts-card">
+      <h3>The journey, day by day</h3>
+      <p class="ts-muted">{{intro}}</p>
+
+      {{#if many}}
+        <div class="ts-who-tabs">
+          {{#each members}}
+            <button type="button" class="ts-who-tab {{#if active}}on{{/if}}" data-action="pickActor" data-actor="{{id}}">
+              <img src="{{img}}" alt=""><span>{{name}}</span>{{#if ready}}<i class="fa-solid fa-circle-check ts-ok" title="Ready"></i>{{/if}}
+            </button>
+          {{/each}}
+        </div>
+      {{else}}{{#if actor}}
+        <div class="ts-plan-who ts-plan-who--single"><img src="{{actor.img}}" alt=""><span>{{actor.name}}</span></div>
+      {{/if}}{{/if}}
+
+      <div class="ts-day-head"><span>Day</span><span><i class="fa-solid fa-person-hiking"></i> On the road</span><span><i class="fa-solid fa-campground"></i> At camp</span><span></span></div>
+      <div class="ts-days">
+        {{#each days}}
+          <div class="ts-day-row {{#if past}}is-past{{/if}} {{#if today}}is-today{{/if}}" data-day="{{day}}">
+            <span class="ts-day-no">D{{day}}{{#if today}}<em>today</em>{{/if}}</span>
+            <select name="road" {{#if past}}disabled{{/if}}>{{#each road}}<option value="{{id}}" title="{{hint}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+            {{#if arrival}}
+              <span class="ts-day-arrive"><i class="fa-solid fa-flag-checkered"></i> Arrival</span>
+            {{else}}
+              <select name="camp" {{#if past}}disabled{{/if}}>{{#each camp}}<option value="{{id}}" title="{{hint}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+            {{/if}}
+            {{#unless @last}}{{#unless past}}<button type="button" class="ts-icon-btn" data-action="fillDown" data-day="{{day}}" title="Use this day for all the following days"><i class="fa-solid fa-angles-down"></i></button>{{else}}<span></span>{{/unless}}{{else}}<span></span>{{/unless}}
+          </div>
+        {{/each}}
+      </div>
+      {{#if tooMany}}<p class="ts-muted">Only the first {{maxDays}} days are listed; after that the last day repeats.</p>{{/if}}
+      <p class="ts-muted ts-small"><i class="fa-solid fa-angles-down"></i> copies a day to every day after it. If the journey runs longer than planned, the last day repeats.</p>
+    </div>
+    <div class="ts-row">
+      <button type="button" class="ts-btn on" data-action="confirm"><i class="fa-solid fa-check"></i> Ready</button>
+      <button type="button" class="ts-btn small" data-action="later">Later</button>
+    </div>
+  </div>
+</section>

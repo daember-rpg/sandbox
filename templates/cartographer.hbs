@@ -1,0 +1,97 @@
+<div class="ts-carto-body">
+  <div class="ts-carto-tools">
+    {{#each tools}}
+    <button type="button" class="{{#if active}}active{{/if}}" data-action="tool" data-tool="{{id}}" data-tooltip="{{label}}">
+      <i class="{{icon}}"></i><span>{{label}}</span>
+    </button>
+    {{/each}}
+  </div>
+
+  <p class="ts-carto-hint">{{hint}}</p>
+
+  {{#if isPlace}}
+  {{#if selected}}<p class="ts-carto-note"><i class="fa-solid fa-object-group"></i> {{selected}} selected — drag one to move them all, Alt-drag to copy, Delete to remove.</p>{{/if}}
+  <div class="ts-carto-types">
+    {{#each types}}
+    <button type="button" class="{{#if active}}active{{/if}}" data-action="ptype" data-type="{{id}}" data-tooltip="{{label}}"><i class="fa-solid {{fa}}"></i></button>
+    {{/each}}
+  </div>
+  {{/if}}
+
+  {{#if isStroke}}
+  <div class="ts-carto-seg">
+    {{#each widths}}
+    <button type="button" class="{{#if active}}active{{/if}}" data-action="width" data-w="{{w}}">{{label}}</button>
+    {{/each}}
+  </div>
+  {{/if}}
+
+  {{#if isBrush}}
+  <label class="ts-carto-slider">Brush size <input type="range" name="brush" min="10" max="300" step="5" value="{{brush}}"><span>{{brush}}</span></label>
+  <label class="ts-carto-slider">Strength <input type="range" name="strength" min="5" max="100" step="5" value="{{strength}}"><span>{{strength}}%</span></label>
+  {{/if}}
+
+  <div class="ts-carto-section">
+    <h3>Corruption on this map</h3>
+    {{#if world}}<p class="ts-carto-note"><i class="fa-solid fa-link"></i> This is an area of <b>{{world.name}}</b>{{#if world.corrupt}} and shows its corruption{{/if}}. Paint here to add more.</p>{{/if}}
+    <label class="ts-carto-slider">Density <input type="range" name="power" min="0" max="150" step="5" value="{{power}}"><span>{{power}}%</span></label>
+    {{#if spread}}
+      {{#if spread.all}}
+        <p class="ts-carto-doom">{{#if spread.done}}<i class="fa-solid fa-skull"></i> The land is consumed.{{else}}<i class="fa-solid fa-hourglass-half"></i> <b>{{spread.left}}</b> days until the whole land is consumed.{{/if}}</p>
+      {{else}}
+        <p class="ts-carto-note"><i class="fa-solid fa-hourglass-half"></i> {{#if spread.done}}Finished spreading.{{else}}Spreading: day {{spread.day}} of {{spread.days}}.{{/if}}</p>
+      {{/if}}
+      <div class="ts-carto-spread ts-carto-doomrow">
+        <span>A victory: push back</span><input type="number" name="pushDays" value="30" min="1" step="1"><span>days</span>
+        <button type="button" data-action="pushBack" data-tooltip="The stain falls back to where it was that many days ago; the doom day moves later"><i class="fa-solid fa-shield-halved"></i></button>
+      </div>
+      <button type="button" class="ts-carto-small" data-action="stopSpread"><i class="fa-solid fa-hand"></i> Stop it here</button>
+    {{else}}
+      <div class="ts-carto-spread">
+        <span>Spread</span><input type="number" name="spreadTo" value="10" min="1" max="100" step="1"><span>% over</span>
+        <input type="number" name="spreadDays" value="30" min="1" step="1"><span>days</span>
+        <button type="button" data-action="spread" data-tooltip="Creeps outward a little every in-game day, keeping the density you painted"><i class="fa-solid fa-play"></i></button>
+      </div>
+      <div class="ts-carto-spread ts-carto-doomrow">
+        <span>Consume all land in</span><input type="number" name="doomDays" value="365" min="1" step="1"><span>days</span>
+        <button type="button" data-action="consumeAll" data-tooltip="The doom clock: it reaches every coast on the last day unless you stop it"><i class="fa-solid fa-skull"></i></button>
+      </div>
+    {{/if}}
+    {{#if hasCorruption}}<button type="button" class="ts-carto-small" data-action="clearCorruption"><i class="fa-solid fa-sun"></i> Heal the whole map</button>{{/if}}
+    {{#if areas.length}}<p class="ts-carto-note"><i class="fa-solid fa-vector-square"></i> Reaches the area maps: {{#each areas}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.</p>{{/if}}
+  </div>
+
+  <div class="ts-carto-section">
+    <h3>Map states</h3>
+    {{#each acts}}
+    <div class="ts-carto-act"><button type="button" data-action="loadAct" data-id="{{id}}" data-tooltip="Load this state"><i class="fa-solid fa-book-open"></i> {{name}}</button>
+      <button type="button" class="ts-carto-x" data-action="deleteAct" data-id="{{id}}" data-tooltip="Delete"><i class="fa-solid fa-xmark"></i></button></div>
+    {{else}}<p class="ts-carto-note">Save the map as it is now (e.g. "Act 1") to come back to it later.</p>{{/each}}
+    <button type="button" class="ts-carto-small" data-action="saveAct"><i class="fa-solid fa-floppy-disk"></i> Save current state</button>
+  </div>
+
+  <div class="ts-carto-section">
+    <h3>Layers <small>{{counts.places}} places · {{counts.rivers}} rivers · {{counts.roads}} roads</small></h3>
+    <div class="ts-carto-layerlist">
+      {{#each layers}}
+      <div class="ts-carto-layer">
+        <button type="button" class="{{#if on}}on{{/if}}" data-action="layer" data-layer="{{id}}" data-tooltip="Show or hide for everyone"><i class="fa-solid {{#if on}}fa-eye{{else}}fa-eye-slash{{/if}}"></i></button>
+        <span>{{label}}</span>
+        <input type="range" min="10" max="100" step="5" value="{{opacity}}" data-opacity="{{id}}" data-tooltip="Opacity">
+        <button type="button" class="{{#if locked}}on{{/if}}" data-action="lock" data-layer="{{id}}" data-tooltip="Lock so it can't be changed by accident"><i class="fa-solid {{#if locked}}fa-lock{{else}}fa-lock-open{{/if}}"></i></button>
+      </div>
+      {{/each}}
+    </div>
+  </div>
+
+  <div class="ts-carto-row">
+    <button type="button" class="ts-carto-small" data-action="gazetteer"><i class="fa-solid fa-book-atlas"></i> Gazetteer</button>
+    <button type="button" class="ts-carto-small {{#if asPlayer}}on{{/if}}" data-action="playerView" data-tooltip="See the map exactly as your players do"><i class="fa-solid {{#if asPlayer}}fa-user-check{{else}}fa-user{{/if}}"></i> {{#if asPlayer}}Player view{{else}}As player{{/if}}</button>
+    <span></span>
+  </div>
+  <div class="ts-carto-row">
+    <button type="button" class="ts-carto-small" data-action="undo" {{#unless canUndo}}disabled{{/unless}}><i class="fa-solid fa-rotate-left"></i> Undo</button>
+    <button type="button" class="ts-carto-small" data-action="copy" data-tooltip="Copy everything drawn here to another scene"><i class="fa-solid fa-copy"></i> Copy</button>
+    <button type="button" class="ts-carto-small" data-action="exportImage" data-tooltip="Download the map as it looks now, as a PNG"><i class="fa-solid fa-download"></i> Export</button>
+  </div>
+</div>

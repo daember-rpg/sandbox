@@ -1,0 +1,281 @@
+<section class="ts-panel">
+  <nav class="ts-tabs">
+    <button type="button" class="{{#if tabs.travel}}active{{/if}}" data-action="switchPane" data-pane="travel"><i class="fa-solid fa-route"></i> Travel</button>
+    {{#if isGM}}<button type="button" class="{{#if tabs.map}}active{{/if}}" data-action="switchPane" data-pane="map"><i class="fa-solid fa-map"></i> Map</button>{{/if}}
+  </nav>
+
+  <div class="ts-body">
+  {{#if tabs.travel}}
+    {{#unless sandbox}}
+      <div class="ts-note"><p><i class="fa-solid fa-circle-info"></i> This scene isn't a Sandbox map yet.</p>{{#if isGM}}<button type="button" class="ts-btn" data-action="switchPane" data-pane="map"><i class="fa-solid fa-map"></i> Set up this map</button>{{/if}}</div>
+    {{/unless}}
+
+    <div class="ts-card">
+      <h3>The party</h3>
+      {{#if here}}
+        <div class="ts-here">
+          <div><span class="ts-label">Token</span> {{here.token}}</div>
+          <div><span class="ts-label">Hex</span> {{here.hex}} · {{here.terrain}}{{#if here.road}} · <i class="fa-solid fa-road"></i> road{{/if}}</div>
+        </div>
+        {{#if here.maps.length}}
+          <div class="ts-maps">
+            <span class="ts-label">Also on</span>
+            {{#each here.maps}}
+              <div class="ts-maprow">
+                <span>{{name}}</span>
+                {{#if ../isGM}}
+                  <button type="button" data-action="viewScene" data-scene="{{id}}" title="View this map (only you)"><i class="fa-solid fa-eye"></i></button>
+                  <button type="button" data-action="carryParty" data-scene="{{id}}" title="Take the party there and show it to everyone"><i class="fa-solid fa-person-walking-arrow-right"></i></button>
+                {{/if}}
+              </div>
+            {{/each}}
+          </div>
+        {{/if}}
+      {{else}}
+        <p class="ts-muted">No party token on this map.</p>
+      {{/if}}
+      {{#if isGM}}
+        <div class="ts-row">
+          <button type="button" class="ts-btn" data-action="setParty"><i class="fa-solid fa-flag"></i> Use selected token as the party</button>
+          {{#if here}}<button type="button" class="ts-btn small" data-action="fitToken" title="Resize the party token to fit one hex"><i class="fa-solid fa-down-left-and-up-right-to-center"></i> Fit to hex</button>{{/if}}
+        </div>
+      {{/if}}
+    </div>
+
+    <div class="ts-card">
+      <h3>Pace</h3>
+      <div class="ts-row">
+        <label>Speed
+          <select data-change="speed" {{#unless isGM}}disabled{{/unless}}>
+            {{#each speeds}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{value}} ft</option>{{/each}}
+          </select>
+        </label>
+        <label class="ts-check"><input type="checkbox" data-change="mounted" {{#if travel.mounted}}checked{{/if}} {{#unless isGM}}disabled{{/unless}}> Mounted</label>
+      </div>
+      <p class="ts-muted">{{kmDay}} per day on open ground (Speed {{speed}}). Forest, hills, desert and snow halve it; mountains cut it to a third. Roads ignore terrain.</p>
+    </div>
+
+    <div class="ts-card">
+      <h3>Movement</h3>
+      {{#if isGM}}
+        <div class="ts-seg">
+          {{#each modes}}<button type="button" class="{{#if active}}active{{/if}}" data-action="mode" data-mode="{{id}}"><i class="fa-solid {{icon}}"></i> {{label}}</button>{{/each}}
+        </div>
+        <div class="ts-row">
+          <label>How far
+            <select data-change="budgetDays">
+              {{#each budgets}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+            </select>
+          </label>
+          <button type="button" class="ts-btn small" data-action="setOrigin" title="Measure the limit from where the party stands now"><i class="fa-solid fa-location-crosshairs"></i> From here</button>
+        </div>
+        <label class="ts-check"><input type="checkbox" data-change="stepMode" {{#if travel.stepMode}}checked{{/if}}> One hex per move</label>
+      {{/if}}
+      <p class="ts-status ts-status--{{travel.mode}}">{{modeText}}</p>
+    </div>
+
+    {{#if sandbox}}
+    <div class="ts-card">
+      <h3>Route</h3>
+      <div class="ts-row">
+        <button type="button" class="ts-btn {{#if plannerOn}}on{{/if}}" data-action="planner" {{#unless route.canEdit}}disabled{{/unless}}><i class="fa-solid fa-map-location-dot"></i> {{#if plannerOn}}Click hexes to add stops{{else}}Plan the route{{/if}}</button>
+        {{#if route.exists}}{{#if route.canEdit}}<button type="button" class="ts-btn small" data-action="clearRoute"><i class="fa-solid fa-xmark"></i> Clear</button>{{/if}}{{/if}}
+      </div>
+      {{#if plannerOn}}<p class="ts-muted">Each click adds a stop; the way between stops is found for you. Right-click removes the last stop.</p>{{/if}}
+      {{#if route.exists}}
+        <div class="ts-big">{{route.distance}} · {{route.days}}</div>
+        <div class="ts-muted">{{route.hexes}} hexes · {{route.stops}} {{#if (eq route.stops 1)}}stop{{else}}stops{{/if}}{{#if route.editedBy}} · edited by {{route.editedBy}}{{/if}}</div>
+        {{#if route.blocked}}<p class="ts-bad">Part of the route can't be reached over land.</p>{{/if}}
+        {{#unless route.canEdit}}<p class="ts-muted"><i class="fa-solid fa-lock"></i> Locked while the party travels.</p>{{/unless}}
+      {{else}}
+        <p class="ts-muted">One route for the whole party. Anyone who controls the party token can plan it.</p>
+      {{/if}}
+    </div>
+
+    {{#if sea.show}}
+    <div class="ts-card">
+      <h3>{{#if sea.atSea}}At sea{{else}}Harbour{{/if}}</h3>
+      {{#if sea.atSea}}<p>Bound for <strong>{{sea.to}}</strong>.</p><div class="ts-meter"><span style="width:{{sea.pct}}%"></span></div>
+      {{else}}<p>The party is in <strong>{{sea.port}}</strong>. Ships sail from here.</p>{{/if}}
+      <button type="button" class="ts-btn" data-action="openHarbour"><i class="fa-solid fa-sailboat"></i> {{#if sea.atSea}}Voyage{{else}}Open the harbour{{/if}}</button>
+    </div>
+    {{/if}}
+
+    <div class="ts-card">
+      <h3>Journey</h3>
+      <div class="ts-dayline">
+        {{#if day.date}}<span><i class="fa-solid fa-calendar-day"></i> {{day.date}}</span>{{/if}}
+        <span><i class="fa-solid fa-cloud-sun"></i> {{day.weather}}{{#if day.temp}} · {{day.temp}}{{/if}}</span>
+      </div>
+      {{#if day.slowed}}<p class="ts-muted">The weather slows travel to {{day.factorPct}}%.</p>{{/if}}
+      {{#unless day.hasKronos}}
+        {{#if day.kronosOld}}<p class="ts-muted">Kronos {{day.kronosVersion}} has no API yet — install Kronos 0.8.0. Weather counts as clear.</p>
+        {{else}}<p class="ts-muted">Kronos isn't active: weather counts as clear.</p>{{/if}}
+      {{/unless}}
+      <p class="ts-status ts-status--{{journey.status}}"><i class="fa-solid {{journey.icon}}"></i> {{journey.text}}</p>
+      {{#if journey.showMarch}}<div class="ts-meter"><span style="width: {{journey.marchPct}}%"></span></div><div class="ts-muted">{{journey.marchText}}</div>{{/if}}
+
+      <div class="ts-row ts-row--between">
+        <span class="ts-muted">{{#if journey.idle}}Plan for day 1{{else}}Today — day {{planDay}}{{/if}}</span>
+        {{#if canPlan}}<button type="button" class="ts-btn small" data-action="openPlan" title="Plan every day of the journey"><i class="fa-solid fa-calendar-days"></i> Day-by-day plan</button>{{/if}}
+      </div>
+      <div class="ts-plan-head"><span></span><span><i class="fa-solid fa-person-hiking"></i> Road</span><span><i class="fa-solid fa-campground"></i> Camp</span></div>
+      <div class="ts-members-edit">
+        {{#each day.members}}
+          <div class="ts-plan-row">
+            <div class="ts-plan-who"><img src="{{img}}" alt=""><span>{{name}}</span>{{#if ready}} <i class="fa-solid fa-circle-check ts-ok" title="Ready"></i>{{/if}}</div>
+            <select data-change="activity" data-actor="{{id}}" {{#unless canEdit}}disabled{{/unless}}>
+              {{#each travel}}<option value="{{id}}" title="{{hint}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+            </select>
+            <select data-change="campActivity" data-actor="{{id}}" {{#unless canEdit}}disabled{{/unless}}>
+              {{#each camp}}<option value="{{id}}" title="{{hint}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+            </select>
+          </div>
+        {{else}}
+          <p class="ts-muted">No party members found (PF2e party or player characters).</p>
+        {{/each}}
+      </div>
+
+      {{#if isGM}}
+        <div class="ts-row">
+          {{#if journey.idle}}<button type="button" class="ts-btn on" data-action="setOut" {{#unless route.exists}}disabled{{/unless}}><i class="fa-solid fa-person-hiking"></i> Set out</button>{{/if}}
+          {{#if journey.preparing}}<button type="button" class="ts-btn on" data-action="go"><i class="fa-solid fa-play"></i> Go ({{journey.readyCount}}/{{journey.memberCount}} ready)</button>{{/if}}
+          {{#if journey.travelling}}<button type="button" class="ts-btn" data-action="pause"><i class="fa-solid fa-pause"></i> Pause</button>{{/if}}
+          {{#if journey.paused}}<button type="button" class="ts-btn on" data-action="resume"><i class="fa-solid fa-play"></i> Resume</button>{{/if}}
+          {{#if journey.camp}}<button type="button" class="ts-btn on" data-action="dawn"><i class="fa-solid fa-sun"></i> Continue at dawn</button>{{/if}}
+          {{#if journey.event}}<button type="button" class="ts-btn on" data-action="openEvent"><i class="fa-solid fa-triangle-exclamation"></i> Open encounter</button>{{/if}}
+          {{#unless journey.idle}}<button type="button" class="ts-btn small" data-action="endJourney" title="End the journey here"><i class="fa-solid fa-stop"></i></button>{{/unless}}
+        </div>
+        <label class="ts-check"><input type="checkbox" data-change="pauseAtCamp" {{#if journey.pauseAtCamp}}checked{{/if}}> Pause at each camp (otherwise nights pass on their own)</label>
+        {{#if journey.log.length}}
+          <details class="ts-log"><summary>Journey log</summary>
+            {{#each journey.log}}<div class="{{#if secret}}ts-secret{{/if}}"><span class="ts-muted">{{date}}</span> {{text}}</div>{{/each}}
+          </details>
+        {{/if}}
+      {{else}}
+        <p class="ts-muted">Choices last the whole journey; change them here any time. The GM starts and stops the journey.</p>
+      {{/if}}
+    </div>
+    {{/if}}
+
+    <div class="ts-card">
+      <h3>Display</h3>
+      <div class="ts-row">
+        <label>Units
+          <select data-change="units">
+            <option value="km" {{#if unitsKm}}selected{{/if}}>Kilometres</option>
+            <option value="mi" {{#if unitsMi}}selected{{/if}}>Miles</option>
+          </select>
+        </label>
+      </div>
+    </div>
+  {{/if}}
+
+  {{#if tabs.map}}
+    <div class="ts-card">
+      <h3>Calibration — {{scene}}</h3>
+      {{#if cal}}
+        <p><i class="fa-solid fa-circle-check ts-ok"></i> {{cal.preset}} · {{cal.scale}} · hex = {{cal.hexPx}} px</p>
+      {{else}}
+        <p class="ts-muted">Not calibrated. Pick the matching map, or click two known places.</p>
+      {{/if}}
+      <div class="ts-row ts-fill">
+        <select name="preset">{{#each presets}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+        <button type="button" class="ts-btn small" data-action="applyPreset"><i class="fa-solid fa-check"></i> Apply</button>
+      </div>
+      <details {{#unless cal}}open{{/unless}}>
+        <summary>Two-point calibration (for new or changed maps)</summary>
+        <div class="ts-row ts-fill">
+          <select name="twoA" data-change="twoA">{{#each anchors}}<option {{#if (eq this ../twoA)}}selected{{/if}}>{{this}}</option>{{/each}}</select>
+          <select name="twoB" data-change="twoB">{{#each anchors}}<option {{#if (eq this ../twoB)}}selected{{/if}}>{{this}}</option>{{/each}}</select>
+        </div>
+        <button type="button" class="ts-btn" data-action="twoPoint"><i class="fa-solid fa-crosshairs"></i> Click both places on the map</button>
+        <p class="ts-muted">Pick places far apart. All terrain and fog stay attached to the world, so recalibrating never loses anything.</p>
+      </details>
+      {{#if sandbox}}<button type="button" class="ts-link" data-action="disableScene">Turn off Sandbox on this scene</button>{{/if}}
+    </div>
+
+    {{#if sandbox}}
+    <div class="ts-card">
+      <h3>Terrain</h3>
+      <button type="button" class="ts-btn" data-action="recalc"><i class="fa-solid fa-wand-magic-sparkles"></i> Recalculate terrain from this map</button>
+      {{#if lastRecalc}}<p class="ts-muted">{{lastRecalc.count}} hexes read · <strong>{{lastRecalc.changed}} changed</strong> (highlighted) · {{lastRecalc.kept}} hand-painted kept</p>{{/if}}
+      <p class="ts-muted">Hand-painted hexes always win over the automatic reading.</p>
+    </div>
+
+    <div class="ts-card">
+      <h3>Brush</h3>
+      <button type="button" class="ts-btn {{#if brushOn}}on{{/if}}" data-action="brushTool"><i class="fa-solid fa-paintbrush"></i> {{#if brushOn}}Painting — Esc to stop{{else}}Start painting{{/if}}</button>
+      <div class="ts-seg">
+        {{#each brushKinds}}<button type="button" class="{{#if on}}on{{/if}}" data-action="brushKind" data-kind="{{id}}"><i class="fa-solid {{icon}}"></i> {{label}}</button>{{/each}}
+      </div>
+      <div class="ts-row">
+        <div class="ts-seg ts-seg--small">
+          <button type="button" class="{{#unless brushErase}}on{{/unless}}" data-action="brushErase" data-erase="0"><i class="fa-solid fa-paintbrush"></i> Paint</button>
+          <button type="button" class="{{#if brushErase}}on{{/if}}" data-action="brushErase" data-erase="1"><i class="fa-solid fa-eraser"></i> Erase</button>
+        </div>
+        <label>Size
+          <select data-change="brushRadius">{{#each radii}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+        </label>
+      </div>
+      {{#if brushErase}}
+        <p class="ts-muted ts-small"><i class="fa-solid fa-eraser"></i> {{eraseHint}}</p>
+      {{else}}
+        {{#if brushIsTerrain}}
+          <div class="ts-swatches">
+            {{#each terrains}}
+              <button type="button" class="ts-swatch {{#if active}}active{{/if}}" data-action="brushTerrain" data-terrain="{{id}}" title="{{label}}"><span style="background:{{color}}"></span>{{label}}</button>
+            {{/each}}
+          </div>
+        {{/if}}
+        {{#if brushIsFog}}
+          <label>Fog state
+            <select data-change="brushFog">{{#each fogStates}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+          </label>
+        {{/if}}
+      {{/if}}
+      <p class="ts-muted ts-small">Tip: hold <kbd>Alt</kbd> while painting to erase.</p>
+    </div>
+
+    <div class="ts-card">
+      <h3>Encounters</h3>
+      <div class="ts-row">
+        <button type="button" class="ts-btn" data-action="encounterHere"><i class="fa-solid fa-dice-d20"></i> Encounter here</button>
+        <button type="button" class="ts-btn small" data-action="encounterTables"><i class="fa-solid fa-table-list"></i> Tables</button>
+      </div>
+      <p class="ts-muted ts-small">Draws an encounter for the party's place and time — Tarlan's regions, the land, or the sea.</p>
+    </div>
+
+    <div class="ts-card">
+      <h3>Ports</h3>
+      <button type="button" class="ts-btn {{#if portOn}}on{{/if}}" data-action="portTool"><i class="fa-solid fa-anchor"></i> {{#if portOn}}Click a coastal hex…{{else}}Add a port{{/if}}</button>
+      {{#if portList.length}}
+        <div class="ts-port-list">
+          {{#each portList}}<button type="button" class="ts-btn small" data-action="openHarbour" data-port="{{key}}"><i class="fa-solid fa-sailboat"></i> {{name}}</button>{{/each}}
+        </div>
+      {{else}}<p class="ts-muted ts-small">A port puts a ship on the water beside a city. Players click the ship to book passage.</p>{{/if}}
+    </div>
+
+    <div class="ts-card">
+      <h3>Fog</h3>
+      <div class="ts-row">
+        <label>Party reveals
+          <select data-change="revealRadius">
+            <option value="0" {{#if (eq revealRadius 0)}}selected{{/if}}>its hex</option>
+            <option value="1" {{#if (eq revealRadius 1)}}selected{{/if}}>1 ring</option>
+            <option value="2" {{#if (eq revealRadius 2)}}selected{{/if}}>2 rings</option>
+          </select>
+        </label>
+        <button type="button" class="ts-btn small {{#if gmPreview}}on{{/if}}" data-action="gmPreview"><i class="fa-solid fa-eye"></i> See as players</button>
+      </div>
+      <label class="ts-check"><input type="checkbox" data-change="seaVisible" {{#if seaVisible}}checked{{/if}}> The open sea is always visible</label>
+      <div class="ts-row">
+        <button type="button" class="ts-btn small" data-action="revealParty"><i class="fa-solid fa-eye"></i> Reveal around party</button>
+        <button type="button" class="ts-btn small" data-action="knowAll"><i class="fa-solid fa-scroll"></i> All land known</button>
+        <button type="button" class="ts-btn small danger" data-action="resetFog"><i class="fa-solid fa-rotate-left"></i> Reset</button>
+      </div>
+    </div>
+    {{/if}}
+  {{/if}}
+  </div>
+</section>

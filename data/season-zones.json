@@ -1,0 +1,6 @@
+{
+  "zones": [
+    { "id": "bekkl", "label": "Bekkl — the frozen half", "x": 235, "y": 170, "radius": 150, "winter": 1,
+      "note": "The portal on Bekkl breathes winter into half the island, all year round." }
+  ]
+}

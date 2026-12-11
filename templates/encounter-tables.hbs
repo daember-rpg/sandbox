@@ -1,0 +1,18 @@
+<section class="ts-panel">
+  <div class="ts-body">
+    <div class="ts-seg">
+      {{#each filters}}<button type="button" class="{{#if on}}on{{/if}}" data-action="filter" data-filter="{{id}}">{{label}}</button>{{/each}}
+    </div>
+    <p class="ts-muted ts-small">{{count}} entries. Untick to switch one off; the number is how often it comes up compared with the others. <i class="fa-solid fa-play"></i> starts it now where the party is.</p>
+    <div class="ts-table-list">
+      {{#each rows}}
+        <div class="ts-table-row {{#unless on}}is-off{{/unless}}">
+          <label class="ts-check"><input type="checkbox" data-toggle="{{id}}" {{#if on}}checked{{/if}}></label>
+          <span class="ts-table-name"><strong>{{title}}</strong>{{#if tarlan}} <span class="ts-tag">Tarlan</span>{{/if}}<em>{{where}}</em></span>
+          <input type="number" min="0" max="20" step="1" value="{{weight}}" data-weight="{{id}}" title="How often">
+          {{#unless sea}}<button type="button" class="ts-icon-btn" data-action="tryIt" data-id="{{id}}" title="Start this encounter now, where the party is"><i class="fa-solid fa-play"></i></button>{{else}}<span></span>{{/unless}}
+        </div>
+      {{else}}<p class="ts-muted">Nothing here.</p>{{/each}}
+    </div>
+  </div>
+</section>

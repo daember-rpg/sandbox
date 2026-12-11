@@ -1,0 +1,251 @@
+/**
+ * Places the GM sets on the map by hand: cities, towns, castles, ports, ruins, region names…
+ * Drawn as ink-and-parchment markers above the map. Players only see the ones revealed to them,
+ * and small places only appear once you zoom in.
+ */
+import { MODULE_ID } from "./constants.js";
+import { landMask } from "./seasons.js";
+import { refreshSmoke, teardownSmoke } from "./atlas-smoke.js";
+import { transformFor } from "./calibration.js";
+import { atlasOf, layerOn, fromUV, mapRect, maskSampler, corruptionPower, corruptionReach, worldOf, wardsOf, setBlightFn } from "./atlas.js";
+
+/** icon: Font Awesome solid glyph. */
+export const PLACE_TYPES = {
+  capital:  { label: "Capital",  icon: "", fa: "fa-crown",             scale: 1.35, zoom: 0 },
+  city:     { label: "City",     icon: "", fa: "fa-city",              scale: 1.15, zoom: 0 },
+  town:     { label: "Town",     icon: "", fa: "fa-house-chimney",     scale: 0.95, zoom: 1 },
+  village:  { label: "Village",  icon: "", fa: "fa-house",             scale: 0.78, zoom: 2 },
+  castle:   { label: "Castle",   icon: "", fa: "fa-chess-rook",        scale: 1.0,  zoom: 0 },
+  port:     { label: "Port",     icon: "", fa: "fa-anchor",            scale: 0.95, zoom: 1 },
+  temple:   { label: "Temple",   icon: "", fa: "fa-place-of-worship",  scale: 0.9,  zoom: 1 },
+  tower:    { label: "Tower",    icon: "", fa: "fa-tower-observation", scale: 0.85, zoom: 1 },
+  ruin:     { label: "Ruin",     icon: "", fa: "fa-monument",          scale: 0.85, zoom: 1 },
+  dungeon:  { label: "Dungeon",  icon: "", fa: "fa-dungeon",           scale: 0.85, zoom: 1 },
+  camp:     { label: "Camp",     icon: "", fa: "fa-campground",        scale: 0.78, zoom: 2 },
+  danger:   { label: "Danger",   icon: "", fa: "fa-skull",             scale: 0.85, zoom: 1 },
+  landmark: { label: "Landmark", icon: "", fa: "fa-star",              scale: 0.85, zoom: 1 },
+  label:    { label: "Region name", icon: null, fa: "fa-font",               scale: 1.0,  zoom: 0, text: true },
+  sea:      { label: "Sea name",    icon: null, fa: "fa-water",              scale: 1.0,  zoom: 0, text: true },
+  mountain: { label: "Mountain name", icon: null, fa: "fa-mountain",         scale: 1.0,  zoom: 0, text: true },
+  note:     { label: "Small label", icon: null, fa: "fa-pen-nib",            scale: 1.0,  zoom: 1, text: true }
+};
+export const isText = (type) => !!PLACE_TYPES[type]?.text;
+/** How each kind of name is lettered on the map. */
+const TEXT_STYLE = {
+  label:    { upper: true,  size: 1.6,  weight: "700", italic: false, fill: 0x2e2018, spacing: 0.45, alpha: 0.82 },
+  sea:      { upper: false, size: 1.35, weight: "400", italic: true,  fill: 0x1f4a5c, spacing: 0.30, alpha: 0.85 },
+  mountain: { upper: true,  size: 0.95, weight: "700", italic: false, fill: 0x5a3a22, spacing: 0.55, alpha: 0.85 },
+  note:     { upper: false, size: 0.75, weight: "400", italic: true,  fill: 0x2e2018, spacing: 0.05, alpha: 0.9 }
+};
+export const ZOOMS = { 0: "Always", 1: "From medium zoom", 2: "Only up close" };
+
+const INK = 0x2e2018, PARCHMENT = 0xf2e4c4;
+const FA = ["Font Awesome 6 Pro", "Font Awesome 6 Free", "FontAwesome"];
+const SERIF = ["Cinzel", "Modesto Condensed", "serif"];
+
+let root = null;                 // PIXI.Container in canvas.interface
+const sprites = new Map();       // place id → { c, place }
+export const editing = { on: false };   // the Places tool is active: GM sees every place, at every zoom
+export const view = { asPlayer: false }; // the GM previews the map exactly as players see it
+const gmView = () => game.user.isGM && !view.asPlayer;
+let selected = new Set();
+export function setSelected(ids) { selected = new Set(ids); for (const [id, { ring }] of sprites) if (ring) ring.visible = selected.has(id); }
+
+/** Map units per marker unit: markers belong to the map, they grow and shrink with it. */
+const unit = () => mapRect().width / 100;
+
+export async function initPlaces() {
+  teardownPlaces();
+  if (!canvas?.ready) return;
+  root = new PIXI.Container(); root.eventMode = "none"; root.sortableChildren = true;
+  root.name = `${MODULE_ID}-places`;
+  canvas.interface.addChild(root);
+  try { await Promise.all([document.fonts.load("700 20px Cinzel"), document.fonts.load(`900 20px "${FA[0]}"`)]); } catch {}
+  drawPlaces();
+}
+export function teardownPlaces() {
+  teardownSmoke();
+  if (root && !root.destroyed) root.destroy({ children: true });
+  root = null; sprites.clear();
+}
+
+/** How deep the corruption is under a place (this map's own plus its world map's). */
+async function blightAt() {
+  const a = atlasOf();
+  if (!layerOn(a, "corruption")) return () => 0;
+  const local = await maskSampler(a.corruption, corruptionReach(a), await landMask().catch(() => null), wardsOf(a)).catch(() => null), lp = corruptionPower(a);
+  const w = worldOf();
+  const world = w && layerOn(w.atlas, "corruption") ? await maskSampler(w.atlas.corruption, corruptionReach(w.atlas), await landMask(w.scene).catch(() => null), wardsOf(w.atlas, w.scene)).catch(() => null) : null;
+  const wp = w ? corruptionPower(w.atlas) : 0;
+  return (u, v) => Math.max(local ? local(u, v) * lp : 0,
+    world ? world(w.area.u0 + u * (w.area.u1 - w.area.u0), w.area.v0 + v * (w.area.v1 - w.area.v0)) * wp : 0);
+}
+
+let drawSeq = 0;
+export async function drawPlaces() {
+  if (!root || root.destroyed) return;
+  const seq = ++drawSeq;
+  const blight = await blightAt();
+  setBlightFn(blight);
+  refreshSmoke();
+  if (seq !== drawSeq || !root || root.destroyed) return;
+  for (const ch of root.removeChildren()) ch.destroy({ children: true });
+  sprites.clear();
+  const a = atlasOf();
+  root.alpha = a.opacity?.places ?? 1;
+  if (!layerOn(a, "places")) return;
+  for (const p of a.places) {
+    if (!gmView() && !p.revealed) continue;
+    const c = buildMarker(p, !isText(p.type) && blight(p.u, p.v) > 0.42);
+    root.addChild(c);
+    // selection ring for the GM's multi-select
+    const b = c.coreBounds ?? c.getLocalBounds(), ring = new PIXI.Graphics();
+    ring.lineStyle({ width: unit() * 0.08, color: 0xc8743f, alpha: 1 }).drawRoundedRect(b.x - unit() * 0.15, b.y - unit() * 0.15, b.width + unit() * 0.3, b.height + unit() * 0.3, unit() * 0.25);
+    ring.visible = selected.has(p.id); c.addChild(ring);
+    sprites.set(p.id, { c, place: p, ring });
+  }
+  refreshZoom();
+}
+
+function buildMarker(p, blighted = false) {
+  const T = PLACE_TYPES[p.type] ?? PLACE_TYPES.landmark;
+  const size = [0.8, 1, 1.3][Math.max(0, Math.min(2, (p.size ?? 2) - 1))];
+  const u = unit() * size * T.scale;
+  const c = new PIXI.Container();
+  const pos = fromUV(p.u, p.v);
+  c.position.set(pos.x, pos.y);
+  c.zIndex = isText(p.type) ? 0 : 10 + T.scale;
+
+  if (isText(p.type)) {
+    const st = TEXT_STYLE[p.type];
+    const style = {
+      fontFamily: SERIF, fontWeight: st.weight, fontStyle: st.italic ? "italic" : "normal", fontSize: u * st.size,
+      fill: st.fill, letterSpacing: u * st.spacing, stroke: PARCHMENT, strokeThickness: u * 0.1
+    };
+    const text = st.upper ? String(p.name ?? "").toUpperCase() : String(p.name ?? "");
+    const t = curvedText(text, style, (p.curve ?? 0) / 100);
+    t.alpha = st.alpha; t.angle = p.angle ?? 0;
+    c.addChild(t);
+  } else {
+    const r = u * 0.62;
+    // swallowed by the corruption: the marker turns to ash and charcoal
+    const paper = blighted ? 0x77716a : PARCHMENT, ink = blighted ? 0x121011 : INK;
+    const g = new PIXI.Graphics();
+    g.beginFill(0x000000, 0.28).drawCircle(r * 0.08, r * 0.14, r * 1.08).endFill();                 // soft shadow
+    g.lineStyle({ width: Math.max(1, r * 0.16), color: ink, alpha: 1 }).beginFill(paper).drawCircle(0, 0, r).endFill();
+    g.lineStyle({ width: Math.max(0.5, r * 0.05), color: ink, alpha: 0.5 }).drawCircle(0, 0, r * 0.78);
+    if (blighted) {   // a crack across the seal
+      g.lineStyle({ width: Math.max(1, r * 0.09), color: ink, alpha: 0.9 });
+      g.moveTo(-r * 0.75, -r * 0.45).lineTo(-r * 0.2, -r * 0.05).lineTo(-r * 0.32, r * 0.22).lineTo(r * 0.3, r * 0.5).lineTo(r * 0.7, r * 0.42);
+    }
+    if (p.type === "capital") g.lineStyle({ width: Math.max(1, r * 0.1), color: 0x9c5a3c }).drawCircle(0, 0, r * 1.22);
+    c.addChild(g);
+    const icon = new PIXI.Text(T.icon, { fontFamily: FA, fontWeight: "900", fontSize: r * 1.0, fill: ink });
+    if (blighted) icon.alpha = 0.75;
+    icon.resolution = 3; icon.anchor.set(0.5); c.addChild(icon);
+    if (p.name) {
+      const t = new PIXI.Text(p.name, {
+        fontFamily: SERIF, fontWeight: "700", fontSize: u * 0.78, fill: blighted ? 0x1c1a19 : INK,
+        stroke: blighted ? 0x8f8981 : PARCHMENT, strokeThickness: u * 0.2, align: "center"
+      });
+      t.resolution = 3; t.anchor.set(0.5, 0); t.position.set(0, r * 1.25);
+      c.addChild(t);
+    }
+  }
+  c.coreBounds = c.getLocalBounds().clone();   // clicks and the selection ring use the marker, not its ward
+  if (p.ward && p.wardKm > 0) {
+    // a ward: a ring of light the corruption cannot cross (broken wards show cracked and dim)
+    const T = canvas.scene ? transformFor(canvas.scene) : null;
+    const rpx = T ? p.wardKm / T.kmPerPx : p.wardKm / 1500 * mapRect().width;
+    const g = new PIXI.Graphics(), n = 48;
+    const col = p.wardBroken ? 0x6b625a : 0xe8c46a;
+    for (let i = 0; i < n; i += 2) {
+      const a0 = i / n * Math.PI * 2, a1 = (i + 1) / n * Math.PI * 2;
+      g.lineStyle({ width: unit() * (p.wardBroken ? 0.06 : 0.1), color: col, alpha: p.wardBroken ? 0.5 : 0.85 });
+      g.moveTo(Math.cos(a0) * rpx, Math.sin(a0) * rpx); g.arc(0, 0, rpx, a0, a1);
+    }
+    if (!p.wardBroken) g.lineStyle({ width: unit() * 0.5, color: 0xffe6a8, alpha: 0.08 }).drawCircle(0, 0, rpx);
+    c.addChildAt(g, 0);
+  }
+  if (gmView() && !p.revealed) {
+    // hidden from players: the GM sees it faded, with a closed eye
+    c.alpha = 0.55;
+    const eye = new PIXI.Text("", { fontFamily: FA, fontWeight: "900", fontSize: u * 0.42, fill: 0xb3402a, stroke: PARCHMENT, strokeThickness: u * 0.08 });
+    eye.resolution = 3; eye.anchor.set(0.5); eye.position.set(u * 0.55, -u * 0.5);
+    c.addChild(eye);
+  }
+  return c;
+}
+
+/** How many screen-widths the whole map spans right now. */
+function screens() { return (canvas.stage.scale.x * mapRect().width) / window.innerWidth; }
+function shownAt(p, s) {
+  const z = p.zoom ?? PLACE_TYPES[p.type]?.zoom ?? 0;
+  return z === 0 || (z === 1 && s >= 1.6) || (z === 2 && s >= 3);
+}
+export function refreshZoom() {
+  if (!root) return;
+  const s = screens();
+  for (const { c, place } of sprites.values()) {
+    const show = shownAt(place, s);
+    c.visible = show || (editing.on && gmView());
+    if (!show && c.visible) c.alpha = 0.3; else if (c.visible) c.alpha = (gmView() && !place.revealed) ? 0.55 : 1;
+  }
+}
+
+/** The place under a canvas point (markers only, the visible ones). */
+export function placeAt(pt) {
+  let best = null, bd = Infinity;
+  for (const { c, place } of sprites.values()) {
+    if (!c.visible) continue;
+    const b = c.coreBounds ?? c.getLocalBounds();
+    const lx = pt.x - c.x, ly = pt.y - c.y;
+    if (lx >= b.x && lx <= b.x + b.width && ly >= b.y && ly <= b.y + b.height) {
+      const d = Math.hypot(lx, ly);
+      if (d < bd) { bd = d; best = place; }
+    }
+  }
+  return best;
+}
+/** Move a marker while it is dragged (saved on release). */
+export function nudge(id, pt) { const s = sprites.get(id); if (s) s.c.position.set(pt.x, pt.y); }
+
+/** Open whatever the place is linked to (a journal, a page, an actor — e.g. from Persona). */
+export async function openPlace(place) {
+  if (!place?.link) return false;
+  const doc = await fromUuid(place.link).catch(() => null);
+  if (!doc) { if (game.user.isGM) ui.notifications.warn(`${place.name}: the linked document no longer exists.`); return true; }
+  if (!game.user.isGM && doc.testUserPermission && !doc.testUserPermission(game.user, "LIMITED")) {
+    ui.notifications.info(`You don't know more about ${place.name} yet.`); return true;
+  }
+  if (doc.documentName === "JournalEntryPage") doc.parent.sheet.render(true, { pageId: doc.id });
+  else doc.sheet?.render(true);
+  return true;
+}
+
+/**
+ * A name bent along an arc, letter by letter — for a range of mountains or a curving coast.
+ * bend: -1 … 1 (0 = straight; positive bows upward like a hill).
+ */
+function curvedText(text, style, bend) {
+  const box = new PIXI.Container();
+  if (Math.abs(bend) < 0.02 || text.length < 2) {
+    const t = new PIXI.Text(text, style); t.resolution = 3; t.anchor.set(0.5); box.addChild(t); return box;
+  }
+  const ps = new PIXI.TextStyle(style);
+  const widths = [...text].map(ch => PIXI.TextMetrics.measureText(ch, ps).width + (style.letterSpacing ?? 0));
+  const total = widths.reduce((a, b) => a + b, 0);
+  const sweep = bend * Math.PI * 0.9;                // radians covered by the whole word
+  const R = total / Math.abs(sweep);
+  let along = -total / 2;
+  [...text].forEach((ch, i) => {
+    const mid = along + widths[i] / 2; along += widths[i];
+    const a = mid / R * Math.sign(sweep);
+    const t = new PIXI.Text(ch, style); t.resolution = 3; t.anchor.set(0.5);
+    t.position.set(Math.sin(a) * R * Math.sign(sweep), (R - Math.cos(a) * R) * Math.sign(sweep));
+    t.rotation = a;
+    box.addChild(t);
+  });
+  box.pivot.set(0, (R - Math.cos(sweep / 2) * R) * Math.sign(sweep) / 2);
+  return box;
+}

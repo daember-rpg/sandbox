@@ -1,0 +1,75 @@
+<section class="ts-panel ts-harbour">
+  <div class="ts-body">
+    {{#if voyage}}
+      <div class="ts-card {{#if voyage.event}}ts-alert{{/if}}">
+        <h3><i class="fa-solid fa-sailboat"></i> {{#if voyage.event}}{{voyage.event.what}}{{else}}At sea{{/if}}</h3>
+        <p>On a <strong>{{voyage.vessel}}</strong> bound for <strong>{{voyage.to}}</strong>.</p>
+        <div class="ts-meter"><span style="width:{{voyage.pct}}%"></span></div>
+        {{#if voyage.event}}
+          <p class="ts-muted">Weather: {{voyage.event.weather}} · ship safety: {{voyage.event.safety}}.</p>
+          {{#if isGM}}<button type="button" class="ts-btn on" data-action="openEncounter"><i class="fa-solid fa-triangle-exclamation"></i> Open the encounter</button>{{/if}}
+        {{else if voyage.paused}}
+          <p class="ts-muted">The voyage is paused.</p>
+        {{/if}}
+        {{#if isGM}}
+          <div class="ts-row">
+            {{#if voyage.sailing}}<button type="button" class="ts-btn small" data-action="pause"><i class="fa-solid fa-pause"></i> Pause</button>
+            {{else}}<button type="button" class="ts-btn small" data-action="resume"><i class="fa-solid fa-play"></i> Sail on</button>{{/if}}
+            <button type="button" class="ts-btn small" data-action="abandon"><i class="fa-solid fa-anchor"></i> Abandon voyage</button>
+          </div>
+          {{#if voyage.log.length}}<details class="ts-log"><summary>Ship's log</summary>{{#each voyage.log}}<p class="ts-small">{{this}}</p>{{/each}}</details>{{/if}}
+        {{/if}}
+      </div>
+    {{else}}
+      <div class="ts-card">
+        <h3><i class="fa-solid fa-anchor"></i> {{port.name}}</h3>
+        {{#if here}}<p>The party is in port. {{passengers}} passenger{{#unless (eq passengers 1)}}s{{/unless}}.</p>
+        {{else}}<p class="ts-muted">The party must be in {{port.name}} to board a ship here.</p>{{/if}}
+        <label class="ts-field">Sail to
+          <select name="destination" {{#unless canEdit}}disabled{{/unless}}>
+            <option value="">— choose a port —</option>
+            {{#each destinations}}<option value="{{key}}" {{#if selected}}selected{{/if}} {{#if blocked}}disabled{{/if}}>{{name}}{{#if region}} ({{region}}){{/if}}{{#if km}} · {{km}}{{/if}}{{#if blocked}} — no sea route{{/if}}{{#if secret}} · secret{{/if}}</option>{{/each}}
+          </select>
+        </label>
+        {{#if weather}}<p class="ts-muted ts-small"><i class="fa-solid fa-cloud-showers-heavy"></i> {{weather}}</p>{{/if}}
+      </div>
+
+      <div class="ts-vessels">
+        {{#each vessels}}
+          <button type="button" class="ts-vessel {{#if selected}}on{{/if}}" data-action="pickVessel" data-vessel="{{id}}" {{#unless ../canEdit}}disabled{{/unless}}>
+            <span class="ts-vessel-head"><strong>{{label}}</strong><span class="ts-vessel-price">{{fare}}{{#if total}} <em>each · {{total}} total</em>{{/if}}</span></span>
+            <span class="ts-vessel-hint">{{hint}}</span>
+            <span class="ts-vessel-tags">
+              <span title="Travel time"><i class="fa-solid fa-hourglass-half"></i> {{days}}</span>
+              <span title="{{comfort.effect}}"><i class="fa-solid {{comfort.icon}}"></i> {{comfort.label}}</span>
+              <span title="Chance of trouble: {{safety.chance}}% a day"><i class="fa-solid {{safety.icon}}"></i> {{safety.label}}</span>
+            </span>
+          </button>
+        {{/each}}
+      </div>
+
+      {{#if plannedBy}}<p class="ts-muted ts-small">Plan chosen by {{plannedBy}}.</p>{{/if}}
+      {{#if isGM}}
+        <div class="ts-row">
+          <button type="button" class="ts-btn on" data-action="setSail" {{#unless canSail}}disabled{{/unless}}><i class="fa-solid fa-sailboat"></i> Set sail</button>
+          <label class="ts-check"><input type="checkbox" name="charge" checked> Take the fare from each purse</label>
+        </div>
+        {{#unless canSail}}
+          <ul class="ts-checks">
+            {{#each checks}}
+              <li class="{{#if ok}}ok{{else}}no{{/if}}"><i class="fa-solid {{#if ok}}fa-circle-check{{else}}fa-circle-xmark{{/if}}"></i> {{label}}
+                {{#if fix}}<button type="button" class="ts-btn small" data-action="{{fix}}">{{fixLabel}}</button>{{/if}}</li>
+            {{/each}}
+          </ul>
+        {{/unless}}
+        <div class="ts-row ts-row--between">
+          <button type="button" class="ts-btn small" data-action="rename"><i class="fa-solid fa-pen"></i> Rename port</button>
+          <button type="button" class="ts-btn small {{#if secret}}on{{/if}}" data-action="secret" title="Secret ports don't appear as destinations for players"><i class="fa-solid fa-eye-slash"></i> {{#if secret}}Secret{{else}}Make secret{{/if}}</button>
+          <button type="button" class="ts-btn small" data-action="remove"><i class="fa-solid fa-trash"></i> Remove port</button>
+        </div>
+      {{else}}
+        <p class="ts-muted ts-small">{{#if hasDest}}The GM sets sail when you're ready.{{else}}Choose where to sail and on which ship.{{/if}}</p>
+      {{/if}}
+    {{/if}}
+  </div>
+</section>

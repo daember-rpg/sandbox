@@ -1,0 +1,347 @@
+/**
+ * Tarlan Sandbox — immersive exploration for the Tarlan campaign.
+ * Stage 1 (Wayfarer): calibrated maps, world hex terrain, old-map fog, party token, travel limits and routes.
+ */
+import { MODULE_ID, FLAGS } from "./constants.js";
+import * as store from "./store.js";
+import * as overlay from "./overlay.js";
+import { loadPresets, isSandboxScene, transformFor, ensureSharedView } from "./calibration.js";
+import { registerPartyHooks, getPartyToken, partyHexOf, stepTo } from "./party.js";
+import { neighbors } from "./hexmath.js";
+import { registerInput, setTool, tool, onToolChange, setHarbourOpener, setPortTool } from "./input.js";
+import { Harbour } from "./apps/harbour.js";
+import { onVoyageChange, addPort } from "./sea.js";
+import { loadEncounters } from "./encounters.js";
+import { ExplorerPanel } from "./apps/explorer-panel.js";
+import { showDayBanner } from "./apps/banner.js";
+import { ChoicePrompt } from "./apps/choice-prompt.js";
+import { EventCard, PlayerAlert, applyToCombat } from "./apps/event-card.js";
+import { onJourneyChange, currentWeather, estimate } from "./journey.js";
+import { formatDays } from "./pathfinding.js";
+import { registerLauncherSettings, refreshLauncher, onRenderTokenHUD, setPanelOpener } from "./apps/launcher.js";
+import { hexAt, key } from "./hexmath.js";
+import { classifyScene } from "./terrain-classifier.js";
+import { registerSeasonSettings, applySeasons, teardownSeasons, seasonState, noteTodaysWeather, inheritFrom } from "./seasons.js";
+import { initPlaces, teardownPlaces, refreshZoom, drawPlaces } from "./atlas-places.js";
+import { registerCartoInput, onAtlasChanged, teardownCarto, setCartoTool } from "./atlas-tools.js";
+import { Cartographer } from "./apps/cartographer.js";
+import { Gazetteer } from "./apps/gazetteer.js";
+import { registerSmokeSetting } from "./atlas-smoke.js";
+import { atlasOf, today } from "./atlas.js";
+
+/** Exploration & travel (fog, party, routes, journeys, ports, encounters) can be switched off as a whole. */
+const explore = () => { try { return game.settings.get(MODULE_ID, "exploration"); } catch { return false; } };
+
+Hooks.once("init", () => {
+  game.settings.register(MODULE_ID, "exploration", {
+    name: "Exploration & travel", hint: "Fog of the old map, the party token, routes, journeys, ports and encounters. Off: only the living seasons run.",
+    scope: "world", config: true, type: Boolean, default: false, requiresReload: true
+  });
+  store.registerSettings();
+  registerSeasonSettings();
+  registerLauncherSettings();
+  registerCartoInput();
+  registerSmokeSetting();
+  game.keybindings.register(MODULE_ID, "openCartographer", {
+    name: "Open the Cartographer (Tarlan Sandbox)", restricted: true,
+    editable: [{ key: "KeyM", modifiers: ["Shift"] }],
+    onDown: () => { Cartographer.toggle(); return true; }
+  });
+  if (!explore()) return;
+  game.keybindings.register(MODULE_ID, "openPanel", {
+    name: "Open Wayfarer (Tarlan Sandbox)",
+    editable: [{ key: "KeyW", modifiers: ["Shift"] }],
+    onDown: () => { ExplorerPanel.toggle(); return true; }
+  });
+  registerStepKeys();
+  registerPartyHooks();
+  registerInput();
+});
+
+Hooks.once("ready", async () => {
+  await loadPresets();
+  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf } };
+  if (canvas.ready) { await noteTodaysWeather(); applySeasons(); initPlaces(); }
+  if (!explore()) return;
+  await loadEncounters();
+  await store.ensureDefaults();
+  store.onDataChange((what) => {
+    if (what === "lastDay") return showDayBanner();
+    if (what === "journey") { onJourneyChange(); ChoicePrompt.check(); EventCard.check(); }
+    if (what === "voyage") { onVoyageChange(); EventCard.check(); }
+    if (what === "voyage" || what === "ports") Harbour.refresh();
+    overlay.onData(what); ExplorerPanel.refresh();
+  });
+  onToolChange((name, opts) => {
+    ExplorerPanel.refresh();
+    if (!opts?.fromControls) ui.controls?.render({ reset: true });
+  });
+  // Small API for macros and other Tarlan modules.
+  Object.assign(game.modules.get(MODULE_ID).api, {
+    open: () => ExplorerPanel.toggle(),
+    store, overlay, transformFor, hexAt, key, classifyScene
+  });
+  if (canvas.ready) { await overlay.initOverlay(); await ensureSharedView(); }
+  setPanelOpener((forceOpen) => forceOpen ? ExplorerPanel.open() : ExplorerPanel.toggle());
+  refreshLauncher();
+  // A journey left mid-way (reload) resumes on the GM; players get any pending prompt.
+  onJourneyChange(); ChoicePrompt.check(); EventCard.check(); onVoyageChange();
+  setHarbourOpener((port) => Harbour.open(port));
+  setPortTool(async (k) => {
+    const name = await foundry.applications.api.DialogV2.prompt({
+      window: { title: "New port" },
+      content: `<p>Name of the port:</p><input type="text" name="name" placeholder="e.g. Isgard" autofocus>`,
+      ok: { label: "Add port", callback: (_e, b) => b.form.elements.name.value.trim() }
+    }).catch(() => null);
+    if (name) await addPort(k, name);
+  });
+});
+
+Hooks.on("canvasReady", async () => {
+  applySeasons();
+  setCartoTool(null);
+  initPlaces();
+  Cartographer.refresh();
+  if (!explore()) return;
+  if (tool.name) setTool(null, { fromControls: true });
+  await overlay.initOverlay();
+  ExplorerPanel.refresh();
+  ui.controls?.render({ reset: true });
+  refreshLauncher();
+  await ensureSharedView();
+});
+
+Hooks.on("canvasTearDown", () => { teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
+Hooks.on("canvasPan", () => refreshZoom());
+Hooks.on("kronosDayChanged", async () => { await noteTodaysWeather(); applySeasons(); drawPlaces(); Cartographer.refresh(); checkDoom(); });
+
+/** GM: the day the corruption takes the whole land, say so once — and let other modules react. */
+async function checkDoom() {
+  if (!game.user.isGM) return;
+  for (const scene of game.scenes) {
+    const s = scene.getFlag(MODULE_ID, "atlas")?.spread;
+    if (!s?.all || s.announced || today() < s.day1) continue;
+    await scene.update({ [`flags.${MODULE_ID}.atlas.spread.announced`]: true });
+    ChatMessage.create({ whisper: ChatMessage.getWhisperRecipients("GM"), speaker: { alias: "Cartographer" },
+      content: `<p><b>${scene.name}</b>: the corruption has consumed the whole land.</p>` });
+    Hooks.callAll("tarlanSandbox.landConsumed", scene);
+  }
+}
+// corruption spreading by the day also works without Kronos
+let lastDay = null;
+Hooks.on("updateWorldTime", () => {
+  const d = today();
+  if (lastDay === null) { lastDay = d; return; }
+  if (d === lastDay) return;
+  lastDay = d;
+  if (game.modules.get("foundry-kronos")?.active) return;   // Kronos announces the day itself
+  if (atlasOf().spread || inheritFrom) { applySeasons(); drawPlaces(); Cartographer.refresh(); }
+  checkDoom();
+});
+Hooks.on("kronosReady", () => applySeasons());
+// Scenes: switch living seasons on or off from the Scenes sidebar (right-click a scene).
+const seasonMenu = (_app, options) => {
+  options.push({
+    label: "Living seasons: on / off", icon: '<i class="fa-solid fa-leaf"></i>',
+    visible: () => game.user.isGM,
+    onClick: async (_event, li) => {
+      const el = li?.[0] ?? li;
+      const id = el?.dataset?.entryId ?? el?.dataset?.documentId ?? el?.closest?.("[data-entry-id]")?.dataset?.entryId;
+      const scene = game.scenes.get(id); if (!scene) return;
+      const on = seasonsOn(scene);
+      await scene.setFlag(MODULE_ID, "seasons", !on);
+      ui.notifications.info(`Living seasons ${!on ? "on" : "off"} for ${scene.name}.`);
+      if (scene.id === canvas.scene?.id) applySeasons();
+    }
+  });
+};
+Hooks.on("getSceneContextOptions", seasonMenu);
+Hooks.on("getSceneDirectoryEntryContext", seasonMenu);
+function seasonsOn(scene) {
+  const f = scene.getFlag(MODULE_ID, "seasons");
+  return f ?? !!transformFor(scene);
+}
+
+Hooks.on("updateScene", async (scene, changes) => {
+  if (scene.id !== canvas.scene?.id) {
+    // the world map changed: an area map open right now follows its corruption
+    if (!foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.atlas`) || !canvas.scene) return;
+    const links = scene.getFlag(MODULE_ID, "atlas")?.areas?.some(a => a.sceneId === canvas.scene.id);
+    if (links || inheritFrom === scene.id) { applySeasons(); drawPlaces(); Cartographer.refresh(); }
+    return;
+  }
+  if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}`) || "background" in changes) applySeasons();
+  if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.atlas`)) { onAtlasChanged(); Cartographer.refresh(); Gazetteer.refresh(); }
+  if (!explore()) return;
+  if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}`) || "width" in changes || "height" in changes || "padding" in changes) {
+    await overlay.initOverlay();
+    ExplorerPanel.refresh();
+    ui.controls?.render({ reset: true });
+    refreshLauncher();
+  }
+});
+
+Hooks.on("renderTokenHUD", (...a) => { if (explore()) onRenderTokenHUD(...a); });
+// The player list re-renders often (connections, characters): put the button back each time.
+Hooks.on("renderPlayers", () => { if (explore()) refreshLauncher(); });
+Hooks.on("renderPlayerList", () => { if (explore()) refreshLauncher(); });
+
+Hooks.on("updateUser", (user, changes) => {
+  if (!explore()) return;
+  if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}`)) { overlay.onData("routes"); if (user.isSelf) ExplorerPanel.refresh(); }
+});
+Hooks.on("userConnected", () => { if (explore()) overlay.onData("routes"); });
+
+Hooks.on("updateToken", (doc) => {
+  if (!explore()) return;
+  if (doc.parent?.id !== canvas.scene?.id || !doc.getFlag(MODULE_ID, FLAGS.party)) return;
+  overlay.onData("routes"); // the route is recomputed from where the party stands
+  overlay.onData("sea");
+  ExplorerPanel.refresh();
+  Harbour.refresh();
+});
+
+Hooks.on("getSceneControlButtons", (controls) => {
+  if (!game.user.isGM) return;
+  const list = Array.isArray(controls) ? controls : Object.values(controls);
+  for (const name of ["tokens", "notes"]) {
+    const group = controls[name] ?? controls[name.replace(/s$/, "")] ?? list.find(c => c?.name === name || c?.name === name.replace(/s$/, ""));
+    if (!group?.tools) continue;
+    group.tools[`${MODULE_ID}-cartographer`] = {
+      name: `${MODULE_ID}-cartographer`, title: "Cartographer — draw on the map (Shift+M)",
+      icon: "fa-solid fa-feather-pointed", order: Object.keys(group.tools).length + 10, button: true,
+      visible: true, onChange: () => Cartographer.toggle()
+    };
+  }
+});
+
+Hooks.on("getSceneControlButtons", (controls) => {
+  if (!explore()) return;
+  const list = Array.isArray(controls) ? controls : Object.values(controls);
+  const tokens = controls.tokens ?? controls.token ?? list.find(c => c?.name === "tokens" || c?.name === "token");
+  if (!tokens?.tools) { console.warn(`${MODULE_ID} | token controls not found`, controls); return; }
+  const base = Object.keys(tokens.tools).length;
+  const sandbox = isSandboxScene(canvas?.scene);
+  tokens.tools[`${MODULE_ID}-panel`] = {
+    name: `${MODULE_ID}-panel`,
+    title: "Wayfarer (Tarlan Sandbox)",
+    icon: "fa-solid fa-compass",
+    order: base + 1,
+    button: true,
+    visible: game.user.isGM || sandbox,
+    onChange: () => ExplorerPanel.toggle()
+  };
+  tokens.tools[`${MODULE_ID}-planner`] = {
+    name: `${MODULE_ID}-planner`,
+    title: "Plan a route",
+    icon: "fa-solid fa-map-location-dot",
+    order: base + 2,
+    toggle: true,
+    active: tool.name === "planner",
+    visible: sandbox,
+    onChange: (event, active) => setTool(active ? "planner" : null, { fromControls: true })
+  };
+  tokens.tools[`${MODULE_ID}-brush`] = {
+    name: `${MODULE_ID}-brush`,
+    title: "Paint terrain, roads and fog",
+    icon: "fa-solid fa-paintbrush",
+    order: base + 3,
+    toggle: true,
+    active: tool.name === "brush",
+    visible: game.user.isGM && sandbox,
+    onChange: (event, active) => setTool(active ? "brush" : null, { fromControls: true })
+  };
+});
+
+/** A Wayfarer button at the top of the Scenes sidebar, next to Create Scene / Create Folder. */
+Hooks.on("renderSceneDirectory", (app, html) => {
+  if (!explore()) return;
+  const root = html instanceof HTMLElement ? html : html?.[0];
+  const actions = root?.querySelector(".header-actions");
+  if (!actions || actions.querySelector(".tarlan-sandbox-open")) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "tarlan-sandbox-open";
+  btn.innerHTML = `<i class="fa-solid fa-compass"></i> Wayfarer`;
+  btn.addEventListener("click", (ev) => { ev.preventDefault(); ExplorerPanel.toggle(); });
+  actions.append(btn);
+});
+
+// ------------------------------------------------------------------ keyboard steps
+/**
+ * WASD / arrows move the selected party token ONE hex (Foundry's own keys move one grid square,
+ * which on the world map is about three hexes). Hexes have six sides: W/S zig-zag north/south,
+ * A/D go west/east, Q/E/Z/C take the diagonals. Falls through to Foundry when the party token
+ * isn't selected on a Sandbox map.
+ */
+const DIR = { E: 0, NE: 1, NW: 2, W: 3, SW: 4, SE: 5 };
+let zig = false, lastStep = 0;
+
+function keyStep(pick) {
+  if (!isSandboxScene(canvas?.scene) || !store.travel().stepMode) return false;
+  const doc = getPartyToken();
+  if (!doc?.object?.controlled || !doc.isOwner) return false;
+  const now = Date.now();
+  if (now - lastStep < 220) return true; // swallow key repeat while the token animates
+  lastStep = now;
+  const from = partyHexOf(doc);
+  const d = typeof pick === "function" ? pick() : pick;
+  stepTo(doc, neighbors(from.col, from.row)[d]);
+  return true;
+}
+
+function registerStepKeys() {
+  const P = CONST.KEYBINDING_PRECEDENCE.PRIORITY;
+  const bind = (name, label, keys, pick) => game.keybindings.register(MODULE_ID, name, {
+    name: `Step party: ${label}`, hint: "Moves the selected party token one hex on Sandbox maps.",
+    editable: keys.map(key => ({ key })), precedence: P, repeat: true,
+    onDown: () => keyStep(pick)
+  });
+  bind("stepNorth", "north", ["KeyW", "ArrowUp"], () => (zig = !zig) ? DIR.NE : DIR.NW);
+  bind("stepSouth", "south", ["KeyS", "ArrowDown"], () => (zig = !zig) ? DIR.SE : DIR.SW);
+  bind("stepWest", "west", ["KeyA", "ArrowLeft"], DIR.W);
+  bind("stepEast", "east", ["KeyD", "ArrowRight"], DIR.E);
+  bind("stepNorthWest", "north-west", ["KeyQ"], DIR.NW);
+  bind("stepNorthEast", "north-east", ["KeyE"], DIR.NE);
+  bind("stepSouthWest", "south-west", ["KeyZ"], DIR.SW);
+  bind("stepSouthEast", "south-east", ["KeyC"], DIR.SE);
+}
+
+// Stage 2: keep the panel's date, weather and activities current.
+// Weather changes re-plan the remaining days (rain and snow slow the march).
+let lastWeather = null;
+Hooks.on("updateWorldTime", () => {
+  if (!explore()) return;
+  ExplorerPanel.refresh();
+  const wx = currentWeather();
+  const sig = `${wx.condition}:${wx.factor}`;
+  if (sig === lastWeather) return;
+  const first = lastWeather === null;
+  lastWeather = sig;
+  if (first) return;
+  overlay.onData("weather");
+  const j = store.journey();
+  if (game.user.isGM && ["travelling", "camp", "paused"].includes(j.status)) {
+    const est = estimate();
+    const msg = wx.factor < 1
+      ? `${wx.label} slows the party (−${Math.round((1 - wx.factor) * 100)}%).${est ? ` About ${formatDays(est.days)} to go.` : ""}`
+      : `The weather clears.${est ? ` About ${formatDays(est.days)} to go.` : ""}`;
+    ui.notifications.info(msg);
+  }
+});
+Hooks.on("kronosDayChanged", () => { if (explore()) ExplorerPanel.refresh(); });
+Hooks.on("kronosReady", () => { if (explore()) ExplorerPanel.refresh(); });
+Hooks.on("updateActor", (actor, changes) => {
+  if (!explore()) return;
+  if (!foundry.utils.hasProperty(changes, `flags.${MODULE_ID}`)) return;
+  ExplorerPanel.refresh();
+  if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.initRoll`) || foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.checkRoll`)) {
+    EventCard.refresh(); if (!game.user.isGM) PlayerAlert.refresh();
+  }
+});
+// A combat started during an encounter takes the initiatives rolled on the road.
+Hooks.on("createCombatant", (c) => {
+  if (!explore()) return;
+  if (!game.user.isGM || game.users.activeGM?.id !== game.user.id) return;
+  if (store.activeEvent()) setTimeout(() => applyToCombat(false), 250);
+});

@@ -1,0 +1,23 @@
+<div class="ts-gaz">
+  <div class="ts-gaz-search">
+    <input type="search" name="q" value="{{query}}" placeholder="Search places…">
+    <select name="type">{{#each types}}<option value="{{id}}" {{#if sel}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+  </div>
+  <div class="ts-gaz-list">
+    {{#each places}}
+    <div class="ts-gaz-row {{#unless revealed}}hidden-place{{/unless}}" data-id="{{id}}">
+      <span class="ts-gaz-icon"><i class="fa-solid {{fa}}"></i></span>
+      <button type="button" class="ts-gaz-name" data-action="go" data-tooltip="Go to it">{{name}}<small>{{type}}</small></button>
+      {{#if link}}<button type="button" class="ts-gaz-btn" data-action="open" data-tooltip="Open the linked journal or actor"><i class="fa-solid fa-book-open"></i></button>{{else}}<span class="ts-gaz-btn"></span>{{/if}}
+      <button type="button" class="ts-gaz-btn" data-action="eye" data-tooltip="{{#if revealed}}Players see it — click to hide{{else}}Hidden — click to reveal{{/if}}"><i class="fa-solid {{#if revealed}}fa-eye{{else}}fa-eye-slash{{/if}}"></i></button>
+    </div>
+    {{else}}
+    <p class="ts-carto-note">No places yet{{#if query}} matching that{{/if}}.</p>
+    {{/each}}
+  </div>
+  <div class="ts-gaz-foot">
+    <span>{{shown}} of {{total}}</span>
+    <button type="button" data-action="revealAll"><i class="fa-solid fa-eye"></i> Reveal these</button>
+    <button type="button" data-action="hideAll"><i class="fa-solid fa-eye-slash"></i> Hide these</button>
+  </div>
+</div>

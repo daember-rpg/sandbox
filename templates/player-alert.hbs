@@ -1,0 +1,57 @@
+<section class="ts-panel">
+  <div class="ts-body">
+    <div class="ts-card ts-alert">
+      <h3>{{#if story}}{{story.title}}{{else if sea}}Trouble at sea{{else if night}}Something in the night{{else}}Something on the road{{/if}}</h3>
+      {{#if story}}
+        <blockquote class="ts-read">{{story.text}}</blockquote>
+      {{else if sea}}
+        <p>The ship slows. Something is wrong out on the water.</p>
+      {{else if night}}
+        <p>The camp in the <strong>{{e.terrain}}</strong> is disturbed{{#if e.noWatch}} — and nobody was keeping watch{{/if}}.</p>
+      {{else}}
+        <p>The party halts in the <strong>{{e.terrain}}</strong>. Something is ahead.</p>
+      {{/if}}
+    </div>
+
+    {{#if story.chosen}}
+      <div class="ts-card">
+        <h3>{{story.chosen.label}}{{#if story.result.degreeLabel}} — {{story.result.degreeLabel}}{{/if}}</h3>
+        {{#if story.rolling}}
+          <p class="ts-muted ts-small">{{story.chosen.check}}</p>
+          {{#each story.rows}}
+            <div class="ts-init-row ts-init-row--player">
+              <span class="ts-init-name">{{name}}</span>
+              {{#if res}}<strong class="ts-init-total {{#if res.ok}}ts-good{{else}}ts-bad{{/if}}">{{res.total}} · {{res.label}}</strong>
+              {{else if mine}}<button type="button" class="ts-btn on small" data-action="check" data-actor="{{id}}"><i class="fa-solid fa-dice-d20"></i> Roll</button>
+              {{else}}<span class="ts-muted ts-small">waiting…</span>{{/if}}
+            </div>
+          {{/each}}
+        {{/if}}
+        {{#if story.resolved}}
+          {{#each story.result.paragraphs}}<p>{{this}}</p>{{/each}}
+          {{#if story.result.lines.length}}<ul class="ts-effects">{{#each story.result.lines}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+        {{/if}}
+      </div>
+    {{/if}}
+
+    {{#if scouts.length}}
+      <div class="ts-card"><h3>Scouting</h3><p>{{#each scouts}}{{this}}{{#unless @last}}, {{/unless}}{{/each}} spotted it early: +1 initiative for everyone.</p></div>
+    {{/if}}
+    {{#if onWatch.length}}
+      <div class="ts-card"><h3>On watch</h3><p>{{#each onWatch}}{{this}}{{#unless @last}}, {{/unless}}{{/each}} — you were awake when it came.</p></div>
+    {{/if}}
+    {{#if rolls.length}}
+      <div class="ts-card ts-init"><h3>Roll initiative</h3>
+        {{#each rolls}}
+          <div class="ts-init-row ts-init-row--player">
+            <span class="ts-init-name">{{name}}</span>
+            {{#if res}}<strong class="ts-init-total">{{skill}} {{res.total}}</strong>
+            {{else}}<button type="button" class="ts-btn on small" data-action="roll" data-actor="{{id}}"><i class="fa-solid fa-dice-d20"></i> Roll {{skill}}</button>{{/if}}
+          </div>
+        {{/each}}
+      </div>
+    {{/if}}
+    <p class="ts-muted">{{#if story.choosing}}The GM will ask how you react. Talk it over.{{else}}The GM will describe what you see.{{/if}}</p>
+    <div class="ts-row"><button type="button" class="ts-btn small" data-action="ok"><i class="fa-solid fa-check"></i> Close</button></div>
+  </div>
+</section>

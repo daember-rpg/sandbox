@@ -1,0 +1,32 @@
+{
+  "id": "tarlan-sandbox",
+  "title": "Tarlan Sandbox",
+  "description": "Immersive map tools for the Tarlan campaign: the Cartographer (places, rivers, roads and corruption drawn by hand on any map), living seasons, and the Wayfarer exploration and travel tools.",
+  "version": "0.10.1",
+  "authors": [
+    {
+      "name": "Fernando Melo (Hello Melo Design)"
+    },
+    {
+      "name": "Claude",
+      "flags": {
+        "role": "co-author"
+      }
+    }
+  ],
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14"
+  },
+  "esmodules": [
+    "scripts/main.js"
+  ],
+  "styles": [
+    "styles/sandbox.css"
+  ],
+  "languages": [],
+  "flags": {},
+  "url": "https://github.com/daember-rpg/sandbox",
+  "manifest": "https://raw.githubusercontent.com/daember-rpg/sandbox/main/module.json",
+  "download": "https://github.com/daember-rpg/sandbox/raw/main/dist/tarlan-sandbox-0.10.1.zip"
+}

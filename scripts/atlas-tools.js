@@ -1,0 +1,667 @@
+/**
+ * Cartographer tools (GM): place markers, draw rivers and roads, paint and heal corruption, erase.
+ * Like the Sandbox brush, pointer events are taken in the capture phase and only LEFT clicks on
+ * the canvas are swallowed while a tool is on — panning and zooming keep working.
+ * Players: clicking a revealed place opens what it is linked to.
+ */
+import { MODULE_ID } from "./constants.js";
+import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf } from "./atlas.js";
+import { mapTexture, landMask } from "./seasons.js";
+import { placeAt, nudge, openPlace, drawPlaces, refreshZoom, editing, view, setSelected, isText, PLACE_TYPES, ZOOMS } from "./atlas-places.js";
+
+export const carto = {
+  tool: null,            // place | river | road | corrupt | heal | erase | area
+  placeType: "city",
+  width: 2,              // stroke width 1–3
+  brush: 60,             // corruption brush radius, screen pixels
+  strength: 0.5
+};
+const listeners = new Set();
+export const onCartoChange = (fn) => listeners.add(fn);
+const emit = () => { for (const fn of listeners) fn(carto); };
+
+const view = () => canvas?.app?.view ?? canvas?.app?.canvas;
+const onCanvas = (e) => canvas?.ready && e.target === view();
+const cpt = (e) => canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY });
+const swallow = (e) => { e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault(); };
+const px = (n) => n / canvas.stage.scale.x;      // screen pixels → canvas units
+
+/* ---------------------------------------------------------------- undo */
+const undo = [];
+async function save(mutator) {
+  undo.push(JSON.stringify(atlasOf()));
+  if (undo.length > 25) undo.shift();
+  emit();
+  return saveAtlas(mutator);
+}
+export async function undoLast() {
+  const last = undo.pop();
+  if (!last) return ui.notifications.info("Nothing to undo.");
+  emit();
+  await saveAtlas(() => JSON.parse(last));
+  maskFromAtlas();
+}
+export const canUndo = () => undo.length > 0;
+
+/* ---------------------------------------------------------------- tool switching */
+export function setCartoTool(name) {
+  if (name && !game.user.isGM) return;
+  if (name !== "place" && selection.size) { selection = new Set(); setSelected(selection); }
+  if (carto.tool === "corrupt" || carto.tool === "heal") hideBrush();
+  carto.tool = name;
+  editing.on = name === "place" || name === "erase";
+  refreshZoom();
+  drawAreas();
+  if (name === "corrupt" || name === "heal") maskFromAtlas();
+  clearPreview();
+  emit();
+}
+
+/* ---------------------------------------------------------------- previews in the interface layer */
+let preview = null;
+function previewG() {
+  if (preview && !preview.destroyed) return preview;
+  preview = new PIXI.Graphics(); preview.eventMode = "none"; preview.zIndex = 1000;
+  canvas.interface.addChild(preview);
+  return preview;
+}
+function clearPreview() { if (preview && !preview.destroyed) preview.destroy(); preview = null; }
+
+/* ---------------------------------------------------------------- places */
+const PLACE_FIELDS = (p) => {
+  const types = Object.entries(PLACE_TYPES).map(([k, t]) => `<option value="${k}" ${k === p.type ? "selected" : ""}>${t.label}</option>`).join("");
+  const zooms = Object.entries(ZOOMS).map(([k, l]) => `<option value="${k}" ${Number(k) === (p.zoom ?? PLACE_TYPES[p.type]?.zoom ?? 0) ? "selected" : ""}>${l}</option>`).join("");
+  const sizes = [[1, "Small"], [2, "Normal"], [3, "Large"]].map(([v, l]) => `<option value="${v}" ${v === (p.size ?? 2) ? "selected" : ""}>${l}</option>`).join("");
+  const esc = (s) => foundry.utils.escapeHTML?.(String(s ?? "")) ?? String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  return `<div class="ts-place-form">
+    <label>Name <input type="text" name="name" value="${esc(p.name)}" placeholder="e.g. Isgard" autofocus></label>
+    <div class="ts-row2">
+      <label>Type <select name="type">${types}</select></label>
+      <label>Size <select name="size">${sizes}</select></label>
+    </div>
+    <label>Shown <select name="zoom">${zooms}</select></label>
+    <label class="ts-check"><input type="checkbox" name="revealed" ${p.revealed ? "checked" : ""}> Players can see it</label>
+    <label>Linked to <input type="text" name="link" value="${esc(p.link)}" placeholder="Drop a journal, page or actor here"></label>
+    <div class="ts-row2 ts-textonly">
+      <label>Angle <input type="number" name="angle" value="${p.angle ?? 0}" min="-90" max="90" step="5"></label>
+      <label>Curve <input type="range" name="curve" value="${p.curve ?? 0}" min="-100" max="100" step="5"></label>
+    </div>
+    <div class="ts-row2 ts-markeronly">
+      <label class="ts-check"><input type="checkbox" name="ward" ${p.ward ? "checked" : ""}> Ward — holds the corruption back</label>
+      <label>Radius (km) <input type="number" name="wardKm" value="${p.wardKm ?? 30}" min="5" max="400" step="5"></label>
+    </div>
+    ${p.ward ? `<label class="ts-check ts-markeronly"><input type="checkbox" name="wardBroken" ${p.wardBroken ? "checked" : ""}> The ward has fallen</label>` : ""}
+    <label class="ts-check"><input type="checkbox" name="journal" ${p.link ? "disabled" : ""}> ${p.link ? "Already linked" : "Create a journal entry for it"}</label>
+  </div>`;
+};
+function dropUuid(input) {
+  input.addEventListener("dragover", (e) => e.preventDefault());
+  input.addEventListener("drop", (e) => {
+    e.preventDefault();
+    try {
+      const d = JSON.parse(e.dataTransfer.getData("text/plain"));
+      if (d?.uuid) input.value = d.uuid;
+      else if (d?.type && d?.id) input.value = `${d.type}.${d.id}`;
+    } catch {}
+  });
+}
+async function placeDialog(p, isNew) {
+  const buttons = [{ action: "save", label: isNew ? "Add place" : "Save", icon: "fa-solid fa-check", default: true,
+    callback: (_e, b) => {
+      const f = b.form.elements;
+      return { name: f.name.value.trim(), type: f.type.value, size: Number(f.size.value), zoom: Number(f.zoom.value),
+        revealed: f.revealed.checked, link: f.link.value.trim() || null, angle: Number(f.angle.value) || 0, curve: Number(f.curve.value) || 0,
+        ward: !!f.ward?.checked, wardKm: Number(f.wardKm?.value) || 30, wardBroken: !!f.wardBroken?.checked,
+        _journal: f.journal.checked && !f.journal.disabled };
+    } }];
+  if (!isNew) buttons.push({ action: "delete", label: "Delete", icon: "fa-solid fa-trash", callback: () => "delete" });
+  return foundry.applications.api.DialogV2.wait({
+    window: { title: isNew ? "New place" : (p.name || "Place"), icon: "fa-solid fa-location-dot" },
+    classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
+    content: PLACE_FIELDS(p), buttons, rejectClose: false,
+    render: (_e, dialog) => {
+      const root = dialog.element ?? dialog;
+      const el = root.querySelector?.('input[name="link"]'); if (el) dropUuid(el);
+      // angle and curve only matter for names written on the map
+      const sel = root.querySelector?.('select[name="type"]'), box = root.querySelector?.(".ts-textonly");
+      const marks = root.querySelectorAll?.(".ts-markeronly") ?? [];
+      const sync = () => { if (box) box.style.display = isText(sel.value) ? "" : "none"; for (const m of marks) m.style.display = isText(sel.value) ? "none" : ""; };
+      sel?.addEventListener("change", sync); sync();
+    }
+  }).catch(() => null);
+}
+async function createPlace(pt) {
+  const { u, v } = toUV(pt);
+  if (u < 0 || v < 0 || u > 1 || v > 1) return;
+  const draft = { type: carto.placeType, size: 2, revealed: false };
+  const res = await placeDialog(draft, true);
+  if (!res || res === "delete") return;
+  if (!res.name && isText(res.type)) return;
+  carto.placeType = res.type;
+  const place = { id: newId(), u: +u.toFixed(5), v: +v.toFixed(5), ...res };
+  await withJournal(place);
+  await save(a => { a.places.push(place); });
+}
+async function editPlace(place) {
+  if (locked("places")) return;
+  const res = await placeDialog(place, false);
+  if (!res) return;
+  const next = res === "delete" ? null : { ...place, ...res };
+  if (next) await withJournal(next);
+  await save(a => {
+    const i = a.places.findIndex(q => q.id === place.id);
+    if (i < 0) return;
+    if (!next) a.places.splice(i, 1); else a.places[i] = next;
+  });
+  if (next) syncJournal(next);
+}
+
+/* ---------------------------------------------------------------- journals for places */
+/** Make a journal entry for a place (in a "Places — <scene>" folder) and link it. */
+async function withJournal(place) {
+  const want = place._journal; delete place._journal;
+  if (!want || place.link) return;
+  const fname = `Places — ${canvas.scene.name}`;
+  let folder = game.folders.find(f => f.type === "JournalEntry" && f.name === fname);
+  folder ??= await Folder.create({ name: fname, type: "JournalEntry", color: "#7a3f26" });
+  const typeLabel = PLACE_TYPES[place.type]?.label ?? "Place";
+  const entry = await JournalEntry.create({
+    name: place.name || typeLabel, folder: folder.id,
+    ownership: { default: place.revealed ? CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER : CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE },
+    flags: { [MODULE_ID]: { place: place.id } },
+    pages: [{ name: place.name || typeLabel, type: "text", text: { content: `<h2>${place.name ?? ""}</h2><p><em>${typeLabel}</em></p><p></p>` } }]
+  });
+  place.link = entry.uuid;
+}
+/** A journal the Cartographer made follows its place: players can read it once the place is revealed. */
+export async function syncJournal(place) {
+  if (!place?.link) return;
+  const doc = await fromUuid(place.link).catch(() => null);
+  if (!doc || doc.documentName !== "JournalEntry" || doc.getFlag(MODULE_ID, "place") !== place.id) return;
+  const lvl = place.revealed ? CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER : CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE;
+  if ((doc.ownership?.default ?? 0) !== lvl) await doc.update({ "ownership.default": lvl });
+}
+
+/* ---------------------------------------------------------------- locks, selection, player view */
+function locked(layer) {
+  if (!atlasOf().locked?.[layer]) return false;
+  ui.notifications.warn(`The ${layer} layer is locked.`);
+  return true;
+}
+let selection = new Set();
+function select(ids) { selection = new Set(ids); setSelected(selection); emit(); }
+export const selectedCount = () => selection.size;
+export function togglePlayerView() { view.asPlayer = !view.asPlayer; drawPlaces(); emit(); }
+export async function toggleLock(layer) { await save(a => { a.locked = { ...(a.locked ?? {}), [layer]: !a.locked?.[layer] }; }); }
+export async function setOpacity(layer, v) { await saveAtlas(a => { a.opacity = { ...(a.opacity ?? {}), [layer]: v }; }); }
+export async function revealPlaces(ids, revealed) {
+  const set = new Set(ids);
+  await save(a => { for (const p of a.places) if (set.has(p.id)) p.revealed = revealed; });
+  for (const p of atlasOf().places) if (set.has(p.id)) syncJournal(p);
+}
+async function deleteSelected() {
+  if (!selection.size || locked("places")) return;
+  const ids = new Set(selection);
+  await save(a => { a.places = a.places.filter(p => !ids.has(p.id)); });
+  select([]);
+}
+
+/* ---------------------------------------------------------------- corruption mask */
+let mask = null, maskCtx = null, brushSprite = null, ring = null, dirty = false;
+function maskSize() { const r = mapRect(); const k = MASK_LONG / Math.max(r.width, r.height); return [Math.round(r.width * k), Math.round(r.height * k)]; }
+let reachBaked = 0;      // how much spread was folded into the brush mask (saved as 0 on the next stroke)
+function maskFromAtlas() {
+  const [w, h] = maskSize();
+  mask = document.createElement("canvas"); mask.width = w; mask.height = h;
+  maskCtx = mask.getContext("2d", { willReadFrequently: true });
+  const a = atlasOf(), reach = corruptionReach(a);
+  reachBaked = 0;
+  if (!a.corruption) return;
+  if (reach > 0) {
+    // the corruption has spread: paint (or heal) over what the map shows now, not the old outline
+    landMask().catch(() => null).then(li => grownMask(a.corruption, reach, li)).then(g => { if (g) { greyToAlpha(g, maskCtx, w, h); reachBaked = reach; updateBrushSprite(); } });
+  } else {
+    const img = new Image(); img.onload = () => { maskCtx.drawImage(img, 0, 0, w, h); updateBrushSprite(); }; img.src = a.corruption;
+  }
+}
+/** Grey density canvas → white strokes with alpha, the way masks are stored. */
+function greyToAlpha(src, ctx, w, h) {
+  const t = document.createElement("canvas"); t.width = w; t.height = h;
+  const tx = t.getContext("2d", { willReadFrequently: true }); tx.drawImage(src, 0, 0, w, h);
+  const id = tx.getImageData(0, 0, w, h), d = id.data;
+  for (let i = 0; i < d.length; i += 4) { d[i + 3] = d[i]; d[i] = d[i + 1] = d[i + 2] = 255; }
+  ctx.clearRect(0, 0, w, h); ctx.putImageData(id, 0, 0);
+}
+function updateBrushSprite() {
+  if (!brushSprite || brushSprite.destroyed) return;
+  brushSprite.texture.baseTexture.update();
+}
+function showBrushSprite() {
+  if (brushSprite && !brushSprite.destroyed) return;
+  const r = mapRect();
+  brushSprite = new PIXI.Sprite(PIXI.Texture.from(mask));
+  brushSprite.position.set(r.x, r.y); brushSprite.width = r.width; brushSprite.height = r.height;
+  brushSprite.tint = 0x1c0f18; brushSprite.alpha = 0.6; brushSprite.eventMode = "none"; brushSprite.zIndex = 900;
+  canvas.interface.addChild(brushSprite);
+}
+function hideBrush() {
+  if (brushSprite && !brushSprite.destroyed) { brushSprite.texture.destroy(true); brushSprite.destroy(); }
+  brushSprite = null;
+  if (ring && !ring.destroyed) ring.destroy(); ring = null;
+}
+function drawRing(pt) {
+  if (!ring || ring.destroyed) { ring = new PIXI.Graphics(); ring.eventMode = "none"; ring.zIndex = 1001; canvas.interface.addChild(ring); }
+  ring.clear();
+  const col = carto.tool === "heal" ? 0x8fcf7a : 0xb3402a;
+  ring.lineStyle({ width: px(2), color: 0x000000, alpha: 0.5 }).drawCircle(pt.x, pt.y, px(carto.brush) + px(1));
+  ring.lineStyle({ width: px(1.5), color: col, alpha: 0.95 }).drawCircle(pt.x, pt.y, px(carto.brush));
+}
+let lastDab = null;
+function dab(pt) {
+  const r = mapRect(), [w] = maskSize();
+  const x = (pt.x - r.x) / r.width * mask.width, y = (pt.y - r.y) / r.height * mask.height;
+  const rad = Math.max(2, px(carto.brush) / r.width * w);
+  const g = maskCtx.createRadialGradient(x, y, 0, x, y, rad);
+  const a = Math.min(1, carto.strength * 0.35);
+  g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(0.6, `rgba(255,255,255,${a * 0.6})`); g.addColorStop(1, "rgba(255,255,255,0)");
+  maskCtx.globalCompositeOperation = carto.tool === "heal" ? "destination-out" : "source-over";
+  maskCtx.fillStyle = g; maskCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  strokeDabs.push([x / mask.width, y / mask.height, rad / mask.width, a, carto.tool === "heal"]);
+  dirty = true;
+}
+let strokeDabs = [];    // this stroke's dabs in 0–1 map units, replayed on the world map
+function dabAlong(pt) {
+  if (!lastDab) { dab(pt); lastDab = pt; return; }
+  const step = px(carto.brush) * 0.3, d = Math.hypot(pt.x - lastDab.x, pt.y - lastDab.y);
+  if (d < step) return;
+  const n = Math.ceil(d / step);
+  for (let i = 1; i <= n; i++) dab({ x: lastDab.x + (pt.x - lastDab.x) * i / n, y: lastDab.y + (pt.y - lastDab.y) * i / n });
+  lastDab = pt;
+}
+function maskIsEmpty() {
+  const s = 64, c = document.createElement("canvas"); c.width = s; c.height = s;
+  const x = c.getContext("2d"); x.drawImage(mask, 0, 0, s, s);
+  const d = x.getImageData(0, 0, s, s).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 2) return false;
+  return true;
+}
+async function commitMask() {
+  if (!dirty) return;
+  dirty = false;
+  const dabs = strokeDabs; strokeDabs = [];
+  const url = maskIsEmpty() ? null : mask.toDataURL("image/png");
+  const baked = reachBaked; reachBaked = 0;
+  await save(a => {
+    a.corruption = url;
+    if (baked > 0) {
+      // the spread so far is now part of the painting; a running spread carries on from here
+      a.reach = 0;
+      if (a.spread?.r1 !== undefined) a.spread = { ...a.spread, r0: 0, r1: Math.max(0, a.spread.r1 - baked), day0: today() };
+    }
+  });
+  await paintWorld(dabs);
+}
+
+/**
+ * Areas and the world are one land: what is painted on an area map is painted on the world map
+ * too (over the rectangle the area covers), so every other area of that region shows it.
+ */
+async function paintWorld(dabs, clearRect = false) {
+  const w = worldOf();
+  if (!w || (!dabs.length && !clearRect)) return;
+  const ws = w.scene, A = w.area;
+  const aspect = (ws.width && ws.height) ? ws.width / ws.height : 4 / 3;
+  const W = aspect >= 1 ? MASK_LONG : Math.round(MASK_LONG * aspect), H = aspect >= 1 ? Math.round(MASK_LONG / aspect) : MASK_LONG;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  const wr = corruptionReach(w.atlas);
+  let folded = 0;
+  if (w.atlas.corruption) {
+    if (wr > 0) { const g = await grownMask(w.atlas.corruption, wr, await landMask(ws).catch(() => null)); if (g) { greyToAlpha(g, x, W, H); folded = wr; } }
+    else { const img = new Image(); img.src = w.atlas.corruption; await img.decode(); x.drawImage(img, 0, 0, W, H); }
+  }
+  const sx = A.u1 - A.u0, sy = A.v1 - A.v0;
+  if (clearRect) x.clearRect(A.u0 * W, A.v0 * H, sx * W, sy * H);
+  for (const [u, v, r, a, heal] of dabs) {
+    const px0 = (A.u0 + u * sx) * W, py0 = (A.v0 + v * sy) * H, rad = Math.max(1, r * sx * W);
+    const g = x.createRadialGradient(px0, py0, 0, px0, py0, rad);
+    g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(0.6, `rgba(255,255,255,${a * 0.6})`); g.addColorStop(1, "rgba(255,255,255,0)");
+    x.globalCompositeOperation = heal ? "destination-out" : "source-over";
+    x.fillStyle = g; x.fillRect(px0 - rad, py0 - rad, rad * 2, rad * 2);
+  }
+  x.globalCompositeOperation = "source-over";
+  const url = c.toDataURL("image/png");
+  await saveAtlas(a => {
+    a.corruption = url;
+    if (folded > 0) { a.reach = 0; if (a.spread?.r1 !== undefined) a.spread = { ...a.spread, r0: 0, r1: Math.max(0, a.spread.r1 - folded), day0: today() }; }
+  }, ws);
+}
+
+export async function clearCorruption() {
+  await save(a => { a.corruption = null; a.reach = 0; a.spread = null; });
+  await paintWorld([], true);
+  maskFromAtlas();
+}
+export async function setPower(v) { await saveAtlas(a => { a.power = v; }); }
+export async function toggleLayer(layer) { await save(a => { a.hidden[layer] = !a.hidden[layer]; }); }
+
+/* ---------------------------------------------------------------- strokes */
+let drawing = null;   // { kind, pts: [x,y…] canvas units }
+function drawStrokePreview() {
+  const g = previewG(); g.clear();
+  const r = mapRect();
+  const w = (STROKE[drawing.kind].widths[carto.width - 1]) * r.width;
+  const col = drawing.kind === "river" ? 0x3f7f8f : 0x6b4528;
+  g.lineStyle({ width: Math.max(px(2), w * (drawing.kind === "river" ? 1.6 : 1)), color: col, alpha: 0.9, cap: PIXI.LINE_CAP.ROUND, join: PIXI.LINE_JOIN.ROUND });
+  const p = drawing.pts; g.moveTo(p[0], p[1]);
+  for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
+}
+async function commitStroke() {
+  const d = drawing; drawing = null; clearPreview();
+  if (!d || d.pts.length < 4) return;
+  const r = mapRect();
+  const uv = [];
+  for (let i = 0; i < d.pts.length; i += 2) uv.push((d.pts[i] - r.x) / r.width, (d.pts[i + 1] - r.y) / r.height);
+  const pts = simplify(uv, px(1.5) / r.width).map(n => +n.toFixed(5));
+  if (pts.length < 4) return;
+  await save(a => { a.strokes.push({ id: newId(), kind: d.kind, w: carto.width, pts }); });
+}
+function nearestStroke(pt, kinds) {
+  let best = null, bd = px(14);
+  for (const s of atlasOf().strokes) {
+    if (kinds && !kinds.includes(s.kind)) continue;
+    const d = strokeDistance(s, pt);
+    if (d < bd) { bd = d; best = s; }
+  }
+  return best;
+}
+async function removeStroke(s) { await save(a => { a.strokes = a.strokes.filter(q => q.id !== s.id); }); }
+
+/* ---------------------------------------------------------------- pointer handling */
+let dragPlace = null;   // { place, start, moved }
+let areaDrag = null;    // { start, end, hit }
+
+export function registerCartoInput() {
+  window.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !onCanvas(e)) return;
+    const pt = cpt(e);
+    if (!carto.tool) {
+      // anyone: a click on a linked place opens it
+      const place = placeAt(pt);
+      if (place?.link) { swallow(e); openPlace(place); }
+      return;
+    }
+    if (!game.user.isGM) return;
+    swallow(e);
+    switch (carto.tool) {
+      case "place": {
+        if (locked("places")) break;
+        const place = placeAt(pt);
+        if (place && e.shiftKey) { const s2 = new Set(selection); s2.has(place.id) ? s2.delete(place.id) : s2.add(place.id); select(s2); break; }
+        if (place) {
+          // drag a selected place → the whole selection moves; Alt-drag → duplicate
+          const group = selection.has(place.id) ? [...selection] : [place.id];
+          const all = atlasOf().places, start = {};
+          for (const id of group) { const q = all.find(x => x.id === id); if (q) start[id] = { u: q.u, v: q.v }; }
+          dragPlace = { place, start: pt, moved: false, group, origin: start, copy: e.altKey };
+        } else if (selection.size) select([]);
+        else createPlace(pt);
+        break;
+      }
+      case "river": case "road": {
+        if (locked(carto.tool === "river" ? "rivers" : "roads")) break;
+        if (e.altKey) { const s = nearestStroke(pt, [carto.tool]); if (s) removeStroke(s); break; }
+        drawing = { kind: carto.tool, pts: [pt.x, pt.y] };
+        drawStrokePreview();
+        break;
+      }
+      case "corrupt": case "heal": {
+        if (locked("corruption")) break;
+        if (!mask) maskFromAtlas();
+        showBrushSprite(); lastDab = null; dabAlong(pt); updateBrushSprite();
+        painting = true;
+        break;
+      }
+      case "area": {
+        areaDrag = { start: pt, end: pt, hit: areaAt(pt) };
+        break;
+      }
+      case "erase": {
+        const place = placeAt(pt);
+        if (place) { if (!locked("places")) save(a => { a.places = a.places.filter(q => q.id !== place.id); }); break; }
+        const s = nearestStroke(pt);
+        if (s && !locked(s.kind === "road" ? "roads" : "rivers")) removeStroke(s);
+        break;
+      }
+    }
+  }, { capture: true });
+
+  window.addEventListener("pointermove", (e) => {
+    if (!carto.tool || !canvas?.ready || !game.user.isGM) return;
+    const pt = cpt(e);
+    if (carto.tool === "corrupt" || carto.tool === "heal") {
+      if (e.target === view() || painting) drawRing(pt);
+      if (painting) { dabAlong(pt); updateBrushSprite(); }
+      return;
+    }
+    if (areaDrag) { areaDrag.end = pt; drawAreas(); return; }
+    if (dragPlace) {
+      if (!dragPlace.moved && Math.hypot(pt.x - dragPlace.start.x, pt.y - dragPlace.start.y) > px(5)) dragPlace.moved = true;
+      if (dragPlace.moved) {
+        const r = mapRect(), du = (pt.x - dragPlace.start.x) / r.width, dv = (pt.y - dragPlace.start.y) / r.height;
+        for (const id of dragPlace.group) { const o = dragPlace.origin[id]; if (o) nudge(id, fromUV(o.u + du, o.v + dv)); }
+      }
+      return;
+    }
+    if (drawing) {
+      const p = drawing.pts, lx = p[p.length - 2], ly = p[p.length - 1];
+      if (Math.hypot(pt.x - lx, pt.y - ly) >= px(4)) { p.push(pt.x, pt.y); drawStrokePreview(); }
+    }
+  }, { capture: true });
+
+  window.addEventListener("pointerup", (e) => {
+    if (e.button !== 0 || !carto.tool) return;
+    if (dragPlace) {
+      const d = dragPlace; dragPlace = null; swallow(e);
+      if (d.moved) {
+        const end = cpt(e), r = mapRect(), du = (end.x - d.start.x) / r.width, dv = (end.y - d.start.y) / r.height;
+        save(a => {
+          for (const id of d.group) {
+            const q = a.places.find(x => x.id === id), o = d.origin[id];
+            if (!q || !o) continue;
+            if (d.copy) a.places.push({ ...q, id: newId(), u: +(o.u + du).toFixed(5), v: +(o.v + dv).toFixed(5), link: null });
+            else { q.u = +(o.u + du).toFixed(5); q.v = +(o.v + dv).toFixed(5); }
+          }
+        });
+      } else editPlace(d.place);
+      return;
+    }
+    if (drawing) { swallow(e); commitStroke(); return; }
+    if (areaDrag) { swallow(e); const d = areaDrag; areaDrag = null; finishArea(d); return; }
+    if (painting) { swallow(e); painting = false; lastDab = null; commitMask(); }
+  }, { capture: true });
+
+  window.addEventListener("keydown", (e) => {
+    if (!carto.tool || !game.user.isGM) return;
+    if (e.target?.closest?.("input, textarea, [contenteditable]")) return;
+    if (e.key === "Escape") { drawing = null; clearPreview(); if (selection.size) select([]); else setCartoTool(null); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && carto.tool === "place" && selection.size) { e.preventDefault(); e.stopPropagation(); deleteSelected(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.stopPropagation(); undoLast(); }
+    else if (e.key === "[" || e.key === "]") { carto.brush = Math.max(10, Math.min(300, carto.brush * (e.key === "]" ? 1.2 : 1 / 1.2))); emit(); }
+  }, { capture: true });
+}
+let painting = false;
+
+/** After the map was re-baked (the stroke is now in the image), the brush preview can go. */
+export function onAtlasChanged() {
+  drawPlaces();
+  if (brushSprite && !painting) { brushSprite.texture.destroy(true); brushSprite.destroy(); brushSprite = null; }
+}
+export function teardownCarto() { selection = new Set(); view.asPlayer = false; areaDrag = null; areasG = null; drawing = null; dragPlace = null; painting = false; preview = null; brushSprite = null; ring = null; mask = null; carto.tool = null; editing.on = false; }
+
+/* ---------------------------------------------------------------- area maps (world → closer scenes) */
+let areasG = null;
+function areaAt(pt) {
+  const { u, v } = toUV(pt);
+  return atlasOf().areas.find(a => u >= a.u0 && u <= a.u1 && v >= a.v0 && v <= a.v1) ?? null;
+}
+export function drawAreas() {
+  if (areasG && !areasG.destroyed) areasG.destroy({ children: true });
+  areasG = null;
+  if (carto.tool !== "area" || !canvas?.ready) return;
+  areasG = new PIXI.Container(); areasG.eventMode = "none"; areasG.zIndex = 950;
+  canvas.interface.addChild(areasG);
+  const g = new PIXI.Graphics(); areasG.addChild(g);
+  const box = (a, col, fill) => {
+    const p0 = fromUV(a.u0, a.v0), p1 = fromUV(a.u1, a.v1);
+    g.lineStyle({ width: px(2.5), color: 0x000000, alpha: 0.5 }).drawRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+    g.lineStyle({ width: px(1.5), color: col, alpha: 1 }).beginFill(col, fill).drawRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y).endFill();
+    return p0;
+  };
+  for (const a of atlasOf().areas) {
+    const p0 = box(a, 0xe8d9b5, 0.08);
+    const name = game.scenes.get(a.sceneId)?.name ?? "(missing scene)";
+    const t = new PIXI.Text(name, { fontFamily: ["Cinzel", "serif"], fontWeight: "700", fontSize: px(15), fill: 0xf2e4c4, stroke: 0x1a1410, strokeThickness: px(4) });
+    t.resolution = 2; t.position.set(p0.x + px(6), p0.y + px(4)); areasG.addChild(t);
+  }
+  if (areaDrag) {
+    const a = rectOf(areaDrag);
+    box(a, 0xc8743f, 0.15);
+  }
+}
+function rectOf(d) {
+  const a = toUV(d.start), b = toUV(d.end);
+  const c = (x) => Math.max(0, Math.min(1, x));
+  return { u0: c(Math.min(a.u, b.u)), v0: c(Math.min(a.v, b.v)), u1: c(Math.max(a.u, b.u)), v1: c(Math.max(a.v, b.v)) };
+}
+async function finishArea(d) {
+  const r = rectOf(d);
+  const dragged = Math.hypot(d.end.x - d.start.x, d.end.y - d.start.y) > px(12);
+  if (!dragged && d.hit) return editArea(d.hit);
+  drawAreas();
+  if (!dragged) return;
+  const sceneId = await pickScene("Which scene shows this area?", null);
+  if (!sceneId) return drawAreas();
+  await save(a => {
+    a.areas = a.areas.filter(x => x.sceneId !== sceneId);
+    a.areas.push({ id: newId(), sceneId, ...Object.fromEntries(Object.entries(r).map(([k, v]) => [k, +v.toFixed(5)])) });
+  });
+  // the area must not itself point back at this map
+  const other = game.scenes.get(sceneId);
+  if (other?.getFlag(MODULE_ID, FLAG)?.areas?.some(x => x.sceneId === canvas.scene.id)) ui.notifications.warn("That scene also lists this one as its area — remove that link there.");
+  ui.notifications.info(`${other?.name}: it now shows this map's corruption over the area you marked.`);
+  drawAreas();
+}
+async function pickScene(title, current, extra = []) {
+  const opts = game.scenes.filter(s => s.id !== canvas.scene.id)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(s => `<option value="${s.id}" ${s.id === current ? "selected" : ""}>${foundry.utils.escapeHTML?.(s.name) ?? s.name}</option>`).join("");
+  return foundry.applications.api.DialogV2.wait({
+    window: { title, icon: "fa-solid fa-map" }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
+    content: `<div class="ts-place-form"><label>Scene <select name="scene">${opts}</select></label></div>`,
+    buttons: [{ action: "ok", label: "Choose", icon: "fa-solid fa-check", default: true, callback: (_e, b) => b.form.elements.scene.value }, ...extra],
+    rejectClose: false
+  }).catch(() => null);
+}
+async function editArea(area) {
+  const res = await pickScene("Area map", area.sceneId, [{ action: "delete", label: "Unlink", icon: "fa-solid fa-link-slash", callback: () => "delete" }]);
+  if (!res) return;
+  await save(a => {
+    if (res === "delete") a.areas = a.areas.filter(x => x.id !== area.id);
+    else { const x = a.areas.find(q => q.id === area.id); if (x) x.sceneId = res; }
+  });
+  drawAreas();
+}
+
+/* ---------------------------------------------------------------- corruption over time */
+/** Spread outward by `dist` (fraction of the map width) over `days`, keeping the painted density. */
+export async function startSpread(dist, days) {
+  const r0 = corruptionReach(atlasOf());
+  await save(x => { x.spread = { day0: today(), day1: today() + Math.max(1, days), r0, r1: r0 + Math.max(0, dist) }; x.reach = r0; });
+}
+/** The doom clock: the corruption takes the whole land in `days` unless it is stopped. */
+export async function consumeAll(days) {
+  const a = atlasOf();
+  if (!a.corruption) return ui.notifications.warn("Paint where the corruption begins first.");
+  ui.notifications.info("Working out how far it has to spread…");
+  const need = await reachToCover(a.corruption, await landMask(), wardsOf(a));
+  if (need === null) return ui.notifications.warn("Couldn't find the land on this map.");
+  const r0 = corruptionReach(a);
+  if (need <= r0) return ui.notifications.info("The corruption already covers all the land.");
+  await save(x => { x.spread = { day0: today(), day1: today() + Math.max(1, days), r0, r1: need, all: true, announced: false }; x.reach = r0; });
+}
+/** A victory: the corruption falls back to where it stood `days` ago, and the doom day moves that much later. */
+export async function pushBack(days) {
+  const a = atlasOf();
+  if (!a.spread?.r1 && a.spread?.r1 !== 0) return ui.notifications.warn("The corruption isn't spreading right now.");
+  await save(x => { x.spread = { ...x.spread, day0: x.spread.day0 + days, day1: x.spread.day1 + days, announced: false }; });
+  ui.notifications.info(`The corruption recedes — ${days} days won back.`);
+}
+export async function stopSpread() {
+  const r = corruptionReach(atlasOf());
+  await save(x => { x.spread = null; x.reach = +r.toFixed(4); });
+}
+
+/* ---------------------------------------------------------------- map states (acts) */
+const ACTS = "atlasActs";
+export const actsOf = () => canvas.scene?.getFlag(MODULE_ID, ACTS) ?? [];
+const snapshot = () => { const a = foundry.utils.deepClone(atlasOf()); delete a.areas; return a; };
+export async function saveAct() {
+  const name = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Save this map state" }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
+    content: `<div class="ts-place-form"><label>Name <input type="text" name="name" placeholder="e.g. Act 2 — the Blight" autofocus></label></div>`,
+    ok: { label: "Save", callback: (_e, b) => b.form.elements.name.value.trim() }, rejectClose: false
+  }).catch(() => null);
+  if (!name) return;
+  const acts = actsOf().filter(x => x.name !== name);
+  acts.push({ id: newId(), name, at: Date.now(), data: snapshot() });
+  await canvas.scene.update({ [`flags.${MODULE_ID}.${ACTS}`]: acts });
+  ui.notifications.info(`Map state "${name}" saved.`);
+  emit();
+}
+export async function loadAct(id) {
+  const act = actsOf().find(x => x.id === id);
+  if (!act) return;
+  const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: `Load "${act.name}"` }, content: "<p>Replace what is on the map now with this saved state? (Ctrl+Z brings the current one back.)</p>" }).catch(() => false);
+  if (!ok) return;
+  await save(a => ({ ...foundry.utils.deepClone(act.data), areas: a.areas }));
+  maskFromAtlas();
+}
+export async function deleteAct(id) {
+  await canvas.scene.update({ [`flags.${MODULE_ID}.${ACTS}`]: actsOf().filter(x => x.id !== id) });
+  emit();
+}
+
+/* ---------------------------------------------------------------- copy & export */
+export async function copyToScene() {
+  const id = await pickScene("Copy everything drawn here to…", null);
+  if (!id) return;
+  const target = game.scenes.get(id);
+  const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: "Copy the map drawing" },
+    content: `<p>Places, rivers, roads and corruption will replace what is drawn on <b>${target.name}</b>. Positions are kept relative to the map image, so it works best on another version of the same map.</p>` }).catch(() => false);
+  if (!ok) return;
+  await target.update({ [`flags.${MODULE_ID}.${FLAG}`]: { ...snapshot(), areas: target.getFlag(MODULE_ID, FLAG)?.areas ?? [] } });
+  ui.notifications.info(`Copied to ${target.name}.`);
+}
+export async function exportImage() {
+  const tex = mapTexture();
+  if (!tex) return ui.notifications.warn("This scene has no map image to export.");
+  const r = mapRect(), renderer = canvas.app.renderer;
+  const W = tex.width, H = tex.height, kx = W / r.width, ky = H / r.height;
+  const rt = PIXI.RenderTexture.create({ width: W, height: H });
+  const bg = new PIXI.Sprite(tex);
+  renderer.render(bg, { renderTexture: rt, clear: true });
+  const places = canvas.interface.children.find(c => c.name === `${MODULE_ID}-places`);
+  if (places?.visible) {
+    const m = new PIXI.Matrix().translate(-r.x, -r.y).scale(kx, ky);
+    renderer.render(places, { renderTexture: rt, clear: false, transform: m });
+  }
+  const cnv = renderer.extract.canvas(rt);
+  rt.destroy(true); bg.destroy();
+  cnv.toBlob((blob) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = `${(canvas.scene.name || "map").replace(/[^\w\- ]+/g, "")}.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }, "image/png");
+}

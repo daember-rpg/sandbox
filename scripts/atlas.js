@@ -1,0 +1,381 @@
+/**
+ * Cartographer data: what the GM adds to a map by hand, kept on the scene.
+ *
+ *   places     cities, towns, castles, ruins, region labels… drawn as markers above the map
+ *   strokes    rivers and roads, painted INTO the map image (they freeze, get snowed on, rot)
+ *   corruption a soft mask the GM paints; the map darkens and dies where it is
+ *
+ * Everything is stored in the background image's own 0–1 coordinates (u, v), so it stays put
+ * if the scene is resized or padded.
+ */
+import { MODULE_ID } from "./constants.js";
+import { transformFor } from "./calibration.js";
+
+export const FLAG = "atlas";
+export const LAYERS = ["places", "rivers", "roads", "corruption"];
+
+const EMPTY = () => ({ places: [], strokes: [], corruption: null, power: 1, reach: 0, spread: null, areas: [], hidden: {} });
+
+export function atlasOf(scene = canvas?.scene) {
+  const a = scene?.getFlag?.(MODULE_ID, FLAG);
+  return { ...EMPTY(), ...(a ?? {}), hidden: { ...(a?.hidden ?? {}) } };
+}
+export const layerOn = (a, layer) => !a.hidden?.[layer];
+
+/** Write the whole atlas back (arrays are replaced, not merged). */
+let queue = Promise.resolve();
+export function saveAtlas(mutator, scene = canvas?.scene) {
+  queue = queue.then(async () => {
+    if (!scene || !game.user.isGM) return;
+    const a = atlasOf(scene);
+    const out = (await mutator(a)) ?? a;
+    await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: out });
+  }).catch(err => console.error(`${MODULE_ID} | atlas save`, err));
+  return queue;
+}
+export const newId = () => foundry.utils.randomID(10);
+
+/* ---------------------------------------------------------------- corruption over time */
+
+const DAY = 86400;
+export const today = () => Math.floor((game.time?.worldTime ?? 0) / DAY);
+/** How dense the corruption is: what the GM painted, times the density slider. Spreading never changes it. */
+export function corruptionPower(a) { return a.power ?? 1; }
+/**
+ * How far the corruption has crept beyond what was painted, as a fraction of the map width.
+ * A running spread moves it from r0 on day0 to r1 on day1, a little every in-game day.
+ */
+export function corruptionReach(a) {
+  const s = a.spread;
+  if (!s || s.r1 === undefined) return a.reach ?? 0;
+  const t = s.day1 > s.day0 ? Math.max(0, Math.min(1, (today() - s.day0) / (s.day1 - s.day0))) : 1;
+  return s.r0 + (s.r1 - s.r0) * t;
+}
+
+/* ---------------------------------------------------------------- wards */
+/**
+ * Warded places hold the corruption back within a radius (km) while their ward stands.
+ * Returned in map units: { u, v, r } with r a fraction of the map width.
+ */
+export function wardsOf(a, scene = canvas?.scene) {
+  const T = scene ? transformFor(scene) : null;
+  const widthKm = T ? T.kmPerPx * T.rect.width : 1500;
+  return (a?.places ?? []).filter(p => p.ward && !p.wardBroken && (p.wardKm ?? 0) > 0)
+    .map(p => ({ u: p.u, v: p.v, r: p.wardKm / widthKm }));
+}
+
+/* ---------------------------------------------------------------- corruption under a point */
+let blightFn = null;
+/** Set by the places layer each time it reads the corruption (this map's own + its world map's). */
+export function setBlightFn(fn) { blightFn = fn; }
+/** How deep the corruption is at a canvas point right now (0–1, density × strength). */
+export function blightAtCanvas(pt) {
+  if (!blightFn || !pt) return 0;
+  const { u, v } = toUV(pt);
+  return blightFn(u, v);
+}
+export const BLIGHT_DEEP = 0.4;   // above this the land is lost: travel slows, the Blight's own encounters come
+
+/* ---------------------------------------------------------------- area maps */
+
+/**
+ * An area map is a closer scene of part of the world map. The world map's atlas lists them
+ * with the rectangle they cover; the area then shows the world's corruption over that patch.
+ */
+export function worldOf(scene = canvas?.scene) {
+  if (!scene) return null;
+  for (const s of game.scenes) {
+    if (s.id === scene.id) continue;
+    const a = s.getFlag(MODULE_ID, FLAG);
+    const area = a?.areas?.find(x => x.sceneId === scene.id);
+    if (area) return { scene: s, atlas: atlasOf(s), area };
+  }
+  return null;
+}
+
+/* ---------------------------------------------------------------- map coordinates */
+
+/** The rectangle the background image fills, in canvas coordinates. */
+export function mapRect() {
+  const d = canvas.dimensions;
+  return d.sceneRect ?? { x: d.sceneX, y: d.sceneY, width: d.sceneWidth, height: d.sceneHeight };
+}
+export function toUV(p) { const r = mapRect(); return { u: (p.x - r.x) / r.width, v: (p.y - r.y) / r.height }; }
+export function fromUV(u, v) { const r = mapRect(); return { x: r.x + u * r.width, y: r.y + v * r.height }; }
+
+/* ---------------------------------------------------------------- strokes */
+
+export const STROKE = {
+  river: { label: "River", widths: [0.0012, 0.0022, 0.0038] },   // fraction of the map width
+  road:  { label: "Road",  widths: [0.0008, 0.0012, 0.0018] }
+};
+
+/** Ramer–Douglas–Peucker on a flat [x,y,x,y…] list. */
+export function simplify(pts, tol) {
+  if (pts.length <= 4) return pts.slice();
+  const n = pts.length / 2, keep = new Uint8Array(n); keep[0] = keep[n - 1] = 1;
+  const stack = [[0, n - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    const ax = pts[a * 2], ay = pts[a * 2 + 1], bx = pts[b * 2], by = pts[b * 2 + 1];
+    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1e-9;
+    let worst = -1, wd = 0;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs(dy * pts[i * 2] - dx * pts[i * 2 + 1] + bx * ay - by * ax) / len;
+      if (d > wd) { wd = d; worst = i; }
+    }
+    if (wd > tol) { keep[worst] = 1; stack.push([a, worst], [worst, b]); }
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(pts[i * 2], pts[i * 2 + 1]);
+  return out;
+}
+/** Chaikin corner cutting: a hand-drawn line becomes a smooth, natural curve. */
+export function smooth(pts, rounds = 3) {
+  let p = pts;
+  for (let r = 0; r < rounds && p.length >= 6; r++) {
+    const q = [p[0], p[1]];
+    for (let i = 0; i < p.length - 2; i += 2) {
+      const x0 = p[i], y0 = p[i + 1], x1 = p[i + 2], y1 = p[i + 3];
+      q.push(x0 * 0.75 + x1 * 0.25, y0 * 0.75 + y1 * 0.25, x0 * 0.25 + x1 * 0.75, y0 * 0.25 + y1 * 0.75);
+    }
+    q.push(p[p.length - 2], p[p.length - 1]);
+    p = q;
+  }
+  return p;
+}
+/** Distance in canvas units from a point to a stroke. */
+export function strokeDistance(stroke, p) {
+  const r = mapRect(); let best = Infinity;
+  const P = stroke.pts;
+  for (let i = 0; i < P.length - 2; i += 2) {
+    const ax = r.x + P[i] * r.width, ay = r.y + P[i + 1] * r.height, bx = r.x + P[i + 2] * r.width, by = r.y + P[i + 3] * r.height;
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1e-9;
+    const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / l2));
+    best = Math.min(best, Math.hypot(p.x - (ax + t * dx), p.y - (ay + t * dy)));
+  }
+  return best;
+}
+
+/** Tiny stable random from a string id, so a river wiggles the same way on every client. */
+function seeded(id) { let h = 2166136261; for (const c of String(id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296; }
+
+/**
+ * Rivers and roads drawn into a texture the size of the baked map. Channels carry meaning,
+ * the season shader gives them their colour:  R = river water, G = road ink, B = river banks.
+ */
+export function renderDecor(strokes, W, H, renderer) {
+  if (!strokes?.length) return null;
+  const g = new PIXI.Graphics();
+  const line = (width, color, alpha = 1) => g.lineStyle({ width, color, alpha, cap: PIXI.LINE_CAP.ROUND, join: PIXI.LINE_JOIN.ROUND });
+  for (const s of strokes) {
+    const pts = smooth(s.pts.map((v, i) => v * (i % 2 ? H : W)), 3);
+    if (pts.length < 4) continue;
+    const base = (STROKE[s.kind]?.widths ?? STROKE.river.widths)[Math.max(0, Math.min(2, (s.w ?? 2) - 1))] * W;
+    if (s.kind === "road") {
+      // dashes, the way the map paints its roads
+      const dash = base * 4.5, gap = base * 3.2;
+      line(Math.max(1, base), 0x00ff00);
+      let left = dash, on = true;
+      g.moveTo(pts[0], pts[1]);
+      for (let i = 0; i < pts.length - 2; i += 2) {
+        let x = pts[i], y = pts[i + 1];
+        const x1 = pts[i + 2], y1 = pts[i + 3];
+        let seg = Math.hypot(x1 - x, y1 - y);
+        while (seg > 0) {
+          const step = Math.min(seg, left), t = step / seg;
+          x += (x1 - x) * t; y += (y1 - y) * t; seg -= step; left -= step;
+          on ? g.lineTo(x, y) : g.moveTo(x, y);
+          if (left <= 1e-6) { on = !on; left = on ? dash : gap; }
+        }
+      }
+      continue;
+    }
+    // rivers widen from source to mouth (the first point drawn is the source), with a slight wobble
+    const rnd = seeded(s.id), n = pts.length / 2;
+    let len = 0; const acc = [0];
+    for (let i = 1; i < n; i++) { len += Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]); acc.push(len); }
+    const widthAt = (i) => base * (0.45 + 0.75 * (acc[i] / (len || 1))) * (0.92 + rnd() * 0.16);
+    for (const [ch, extra] of [[0x0000ff, 2.1], [0xff0000, 1]]) {      // banks first, then the water
+      for (let i = 0; i < n - 1; i++) {
+        line(Math.max(1, widthAt(i) * extra), ch);
+        g.moveTo(pts[i * 2], pts[i * 2 + 1]); g.lineTo(pts[i * 2 + 2], pts[i * 2 + 3]);
+      }
+    }
+  }
+  g.blendMode = PIXI.BLEND_MODES.ADD;
+  const rt = PIXI.RenderTexture.create({ width: W, height: H });
+  renderer.render(g, { renderTexture: rt, clear: true });
+  g.destroy();
+  return rt;
+}
+
+/* ---------------------------------------------------------------- corruption mask */
+
+export const MASK_LONG = 1536;
+
+/** Tiny stable random, so every client grows the stain the same way. */
+function rng(seed) { let h = seed >>> 0 || 1; return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909) ^ (h += 0x6d2b79f5)) >>> 0) / 4294967296; }
+
+/**
+ * The corruption as the map shows it: the painted mask (grey = density) grown outward by `reach`.
+ * Growing is a creeping dilation — each step the stain takes over its neighbours at the same
+ * density, in a few random directions, so the front advances in uneven tongues, not a circle.
+ */
+const grown = new Map();   // key → canvas
+/**
+ * Where the stain may creep: the land, widened a little so it still crosses rivers and narrow
+ * straits to the islands — but not out over open sea, scroll banners or compass roses.
+ */
+const landCache = new WeakMap();
+function landCanvas(info, W, H) {
+  if (!info?.land) return null;
+  let byKey = landCache.get(info.land);
+  if (!byKey) { byKey = new Map(); landCache.set(info.land, byKey); }
+  const key = `${W}x${H}`;
+  if (byKey.has(key)) return byKey.get(key);
+  const { land, w, h } = info;
+  const src = document.createElement("canvas"); src.width = w; src.height = h;
+  const sx = src.getContext("2d"), id = sx.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) { id.data[i * 4 + 3] = land[i] > 0.4 ? 255 : 0; }
+  sx.putImageData(id, 0, 0);
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.filter = `blur(${Math.max(2, Math.round(W / 110))}px)`; x.drawImage(src, 0, 0, W, H); x.filter = "none";
+  const d = x.getImageData(0, 0, W, H);
+  for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] > 18 ? 255 : 0;   // a hard edge a bit beyond the coast
+  x.putImageData(d, 0, 0);
+  byKey.set(key, c);
+  return c;
+}
+
+/** One growth step on a density canvas: neighbours are taken at the same density, in random directions. */
+function wardStamp(x, wards, W, H) {
+  if (!wards?.length) return;
+  x.globalCompositeOperation = "destination-out";
+  for (const w of wards) {
+    const cx = w.u * W, cy = w.v * H, r = Math.max(2, w.r * W);
+    const g = x.createRadialGradient(cx, cy, r * 0.55, cx, cy, r);
+    g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = g; x.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+}
+function wardBlack(x, wards, W, H) {
+  if (!wards?.length) return;
+  x.globalCompositeOperation = "source-over";
+  for (const w of wards) {
+    const cx = w.u * W, cy = w.v * H, r = Math.max(2, w.r * W);
+    const g = x.createRadialGradient(cx, cy, r * 0.55, cx, cy, r);
+    g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = g; x.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+}
+function grower(c, dataURL, land = null, wards = null) {
+  let seed = 0; for (let i = 0; i < dataURL.length; i += 97) seed = (seed * 31 + dataURL.charCodeAt(i)) | 0;
+  const rnd = rng(seed), x = c.getContext("2d", { willReadFrequently: true });
+  const dirs = [[2, 0], [-2, 0], [0, 2], [0, -2], [1.5, 1.5], [-1.5, 1.5], [1.5, -1.5], [-1.5, -1.5]];
+  return () => {
+    x.globalCompositeOperation = "lighten";
+    for (const [dx, dy] of dirs) if (rnd() < 0.55) x.drawImage(c, dx * (1 + rnd()), dy * (1 + rnd()));
+    if (land) { x.globalCompositeOperation = "destination-in"; x.drawImage(land, 0, 0); }
+    wardStamp(x, wards, c.width, c.height);         // the stain flows around warded places
+    x.globalCompositeOperation = "source-over";
+  };
+}
+/**
+ * Growth that keeps what was painted (even over the sea) and creeps only over land.
+ * The front grows on its own canvas, masked to land each step; the painting is laid back on top.
+ */
+function growFrom(c, dataURL, land, wards = null) {
+  const front = document.createElement("canvas"); front.width = c.width; front.height = c.height;
+  const fx = front.getContext("2d", { willReadFrequently: true });
+  fx.drawImage(c, 0, 0);
+  const painted = document.createElement("canvas"); painted.width = c.width; painted.height = c.height;
+  painted.getContext("2d").drawImage(c, 0, 0);
+  const step = grower(front, dataURL, land, wards);
+  const cx = c.getContext("2d", { willReadFrequently: true });
+  const sync = () => { cx.globalCompositeOperation = "source-over"; cx.drawImage(front, 0, 0); cx.globalCompositeOperation = "lighten"; cx.drawImage(painted, 0, 0); cx.globalCompositeOperation = "source-over"; };
+  const fn = () => { step(); fn.dirty = true; };
+  fn.finish = () => { if (fn.dirty) { sync(); fn.dirty = false; } };
+  // reachToCover reads `c` between steps: keep it in sync there
+  fn.readable = () => fn.finish();
+  return fn;
+}
+
+/**
+ * How far the corruption must spread to cover all the land (fraction of the map width).
+ * Runs the very same growth until (nearly) every land pixel is reached.
+ */
+export async function reachToCover(dataURL, landInfo, wards = null) {
+  if (!dataURL || !landInfo) return null;
+  const img = new Image(); img.src = dataURL; await img.decode();
+  const W = Math.max(1, Math.round(img.width / 2)), H = Math.max(1, Math.round(img.height / 2));
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.fillStyle = "#000"; x.fillRect(0, 0, W, H); x.drawImage(img, 0, 0, W, H);
+  // land pixels on a coarse grid of the density canvas
+  const { land, w: lw, h: lh } = landInfo, pts = [];
+  for (let y = 1; y < H; y += 3) for (let xx = 1; xx < W; xx += 3) {
+    if (land[Math.floor(y / H * lh) * lw + Math.floor(xx / W * lw)] > 0.5) pts.push(y * W + xx);
+  }
+  if (!pts.length) return null;
+  const grow = growFrom(c, dataURL, landCanvas(landInfo, W, H), wards), limit = W * 2;
+  // grow until it stops gaining ground: decorations drawn like land (a banner, a compass) can't
+  // be reached and are ignored. The answer is the step where all reachable land was covered.
+  const history = [];
+  for (let step = 0; step <= limit; step += 6) {
+    grow.readable();
+    const d = x.getImageData(0, 0, W, H).data;
+    let hit = 0; for (const i of pts) if (d[i * 4] >= 13) hit++;
+    history.push([step, hit]);
+    const n = history.length;
+    if (n > 4 && history[n - 1][1] === history[n - 5][1]) {
+      const final = hit;
+      const at = history.find(([, h]) => h >= final * 0.998)[0];
+      return Math.max(at, 6) * 2 / W;
+    }
+    for (let k = 0; k < 6; k++) grow();
+  }
+  return limit * 2 / W;
+}
+export async function grownMask(dataURL, reach = 0, landInfo = null, wards = null) {
+  if (!dataURL) return null;
+  const wkey = (wards ?? []).map(w => `${w.u.toFixed(3)},${w.v.toFixed(3)},${w.r.toFixed(4)}`).join(";");
+  const key = `${dataURL.length}:${dataURL.slice(-48)}:${(reach || 0).toFixed(4)}:${landInfo ? "L" : "-"}:${wkey}`;
+  if (grown.has(key)) return grown.get(key);
+  const img = new Image(); img.src = dataURL; await img.decode();
+  const W = Math.max(1, Math.round(img.width / 2)), H = Math.max(1, Math.round(img.height / 2));
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
+  x.drawImage(img, 0, 0, W, H);                       // white strokes with alpha → grey density on black
+  const steps = Math.round((reach || 0) * W / 2);
+  if (steps > 0) {
+    const grow = growFrom(c, dataURL, landCanvas(landInfo, W, H), wards);
+    for (let i = 0; i < steps; i++) grow();
+    grow.finish();
+  }
+  wardBlack(x, wards, W, H);                         // inside a standing ward the land is clean
+  while (grown.size >= 4) grown.delete(grown.keys().next().value);
+  grown.set(key, c);
+  return c;
+}
+
+const maskTextures = new Map();   // key → PIXI.Texture (this map's mask and its world map's)
+export async function corruptionTexture(dataURL, reach = 0, landInfo = null, wards = null) {
+  const c = await grownMask(dataURL, reach, landInfo, wards);
+  if (!c) return null;
+  if (maskTextures.has(c)) return maskTextures.get(c);
+  const tex = PIXI.Texture.from(c, { scaleMode: PIXI.SCALE_MODES.LINEAR });
+  while (maskTextures.size >= 3) { const [k, t] = maskTextures.entries().next().value; t.destroy(true); maskTextures.delete(k); }
+  maskTextures.set(c, tex);
+  return tex;
+}
+
+/** Read the corruption's density at a point (0–1), for places swallowed by it. */
+export async function maskSampler(dataURL, reach = 0, landInfo = null, wards = null) {
+  const c = await grownMask(dataURL, reach, landInfo, wards);
+  if (!c) return null;
+  const w = c.width, h = c.height, d = c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  return (u, v) => (u < 0 || v < 0 || u > 1 || v > 1) ? 0 : d[(Math.min(h - 1, Math.floor(v * h)) * w + Math.min(w - 1, Math.floor(u * w))) * 4] / 255;
+}
