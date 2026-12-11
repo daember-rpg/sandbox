@@ -59,13 +59,14 @@ export function corruptionReach(a) {
  * washing away all corruption inside the domain (his and the spreading Blight's).
  */
 export const LORD_DEFAULTS = { days: 60, pushDays: 30, cleanseDays: 14 };
+const SEAT = 0.2;
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 export function lordLayers(a) {
   const t = today();
   return (a?.lords ?? []).filter(l => l.domain).map(l => {
     const days = Math.max(1, l.days ?? LORD_DEFAULTS.days);
     const until = l.alive === false && Number.isFinite(l.defeatedDay) ? l.defeatedDay : t;
-    const creep = clamp01((until - (l.day0 ?? t)) / days);
+    const creep = Math.max(SEAT, clamp01((until - (l.day0 ?? t)) / days));   // his seat is tainted from day one
     const cleanse = l.alive === false && Number.isFinite(l.defeatedDay) ? clamp01((t - l.defeatedDay) / Math.max(1, l.cleanseDays ?? LORD_DEFAULTS.cleanseDays)) : 0;
     return { id: l.id, domain: l.domain, u: l.u, v: l.v, creep: +creep.toFixed(3), cleanse: +cleanse.toFixed(3), defeated: l.alive === false };
   });
@@ -396,13 +397,21 @@ async function domainInfo(dataURL) {
   const d = tx.getImageData(0, 0, w, h).data;
   let sx = 0, sy = 0, n = 0, x0 = w, y0 = h, x1 = 0, y1 = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 40) { sx += x; sy += y; n++; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
-  const info = { img, cu: n ? sx / n / w : 0.5, cv: n ? sy / n / h : 0.5, box: n ? [x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h] : [0, 0, 1, 1],
+  // a solid copy: wherever the GM painted at all, the domain is whole
+  const solid = document.createElement("canvas"); solid.width = img.width; solid.height = img.height;
+  const sx2 = solid.getContext("2d", { willReadFrequently: true }); sx2.drawImage(img, 0, 0);
+  const sd = sx2.getImageData(0, 0, solid.width, solid.height);
+  for (let i = 3; i < sd.data.length; i += 4) { const a = sd.data[i]; sd.data[i] = a > 20 ? 255 : a * 12; sd.data[i - 1] = sd.data[i - 2] = sd.data[i - 3] = 255; }
+  sx2.putImageData(sd, 0, 0);
+  const info = { img, solid, cu: n ? sx / n / w : 0.5, cv: n ? sy / n / h : 0.5, box: n ? [x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h] : [0, 0, 1, 1],
     has: (u, v) => { const px = Math.floor(u * w), py = Math.floor(v * h); return px >= 0 && py >= 0 && px < w && py < h && d[(py * w + px) * 4 + 3] > 40; } };
   if (domains.size > 24) domains.delete(domains.keys().next().value);
   domains.set(dataURL, info);
   return info;
 }
 export const domainContains = async (dataURL, u, v) => dataURL ? (await domainInfo(dataURL)).has(u, v) : false;
+/** The heart of a domain (where a lord sits until you move him). */
+export const domainCenter = async (dataURL) => { if (!dataURL) return null; const i = await domainInfo(dataURL); return { u: i.cu, v: i.cv }; };
 
 /** Lords' creep (corruption radiating from them) and, once fallen, the cleansing that follows. */
 async function applyLords(x, lords, W, H, land = null) {
@@ -416,7 +425,7 @@ async function applyLords(x, lords, W, H, land = null) {
       const t = document.createElement("canvas"); t.width = W; t.height = H;
       const tx = t.getContext("2d");
       tx.filter = `blur(${Math.max(1, Math.round(W / 220))}px)`;
-      tx.drawImage(info.img, 0, 0, W, H);                // the domain (white with alpha), edges softened
+      tx.drawImage(info.solid, 0, 0, W, H);              // the domain, solid inside, edges softened
       tx.filter = "none";
       const R = Math.max(2, prog * far * 1.08), g = tx.createRadialGradient(cu * W, cv * H, R * 0.78, cu * W, cv * H, R);
       g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");

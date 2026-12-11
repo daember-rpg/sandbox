@@ -39,6 +39,7 @@
       <button type="button" class="ts-lord-btn" data-action="lordRemove" data-tooltip="Remove"><i class="fa-solid fa-trash"></i></button>
       {{#if selected}}
       <div class="ts-lord-nums">
+        {{#unless dead}}{{#if hasDomain}}<label class="ts-lord-prog">Domain corrupted <input type="range" name="lordProgress" min="0" max="100" step="5" value="{{progress}}"><span>{{progress}}%</span></label>{{/if}}{{/unless}}
         <label>Takes his domain in <input type="number" name="days" value="{{days}}" min="1"> days</label>
         <label>Defeat pushes the Blight back <input type="number" name="pushDays" value="{{pushDays}}" min="1"> days</label>
         <label>His land is cleansed in <input type="number" name="cleanseDays" value="{{cleanseDays}}" min="1"> days</label>

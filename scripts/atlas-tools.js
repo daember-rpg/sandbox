@@ -5,7 +5,7 @@
  * Players: clicking a revealed place opens what it is linked to.
  */
 import { MODULE_ID } from "./constants.js";
-import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, domainContains } from "./atlas.js";
+import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, domainContains, domainCenter } from "./atlas.js";
 import { mapTexture, landMask } from "./seasons.js";
 import { placeAt, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord } from "./atlas-places.js";
 
@@ -271,8 +271,8 @@ function dab(pt) {
   const x = (pt.x - r.x) / r.width * mask.width, y = (pt.y - r.y) / r.height * mask.height;
   const rad = Math.max(2, px(carto.brush) / r.width * w);
   const g = maskCtx.createRadialGradient(x, y, 0, x, y, rad);
-  const a = Math.min(1, carto.strength * 0.35);
-  g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(0.6, `rgba(255,255,255,${a * 0.6})`); g.addColorStop(1, "rgba(255,255,255,0)");
+  const a = paintingDomain() ? 1 : Math.min(1, carto.strength * 0.35);
+  g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(paintingDomain() ? 0.8 : 0.6, `rgba(255,255,255,${paintingDomain() ? 1 : a * 0.6})`); g.addColorStop(1, "rgba(255,255,255,0)");
   const erase = carto.tool === "heal" || (paintingDomain() && eraseStroke);
   maskCtx.globalCompositeOperation = erase ? "destination-out" : "source-over";
   maskCtx.fillStyle = g; maskCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
@@ -303,7 +303,13 @@ async function commitMask() {
   const url = maskIsEmpty() ? null : mask.toDataURL("image/png");
   if (paintingDomain()) {
     const id = carto.lordId;
-    await save(a => { const l = a.lords.find(q => q.id === id); if (l) { if (!l.domain && url) l.day0 = today(); l.domain = url; } });
+    const heart = url ? await domainCenter(url) : null;
+    await save(a => {
+      const l = a.lords.find(q => q.id === id); if (!l) return;
+      if (!l.domain && url) l.day0 = today();
+      l.domain = url;
+      if (heart && !Number.isFinite(l.u)) { l.u = +heart.u.toFixed(5); l.v = +heart.v.toFixed(5); }
+    });
     return;
   }
   const baked = reachBaked; reachBaked = 0;
@@ -729,7 +735,8 @@ export async function removeLord(id) {
 }
 /** Give a lord his NPC: the actor's name and portrait, placed where it was dropped (or the domain's heart). */
 export async function assignLordActor(id, actor, pt = null) {
-  const uv = pt ? toUV(pt) : null;
+  let uv = pt ? toUV(pt) : null;
+  if (!uv) { const l = atlasOf().lords.find(q => q.id === id); if (l && !Number.isFinite(l.u)) uv = await domainCenter(l.domain); }
   await save(a => {
     const l = a.lords.find(q => q.id === id); if (!l) return;
     l.actor = actor.uuid; l.name = actor.name; l.img = actor.prototypeToken?.texture?.src || actor.img;
@@ -750,24 +757,42 @@ export async function defeatLord(id) {
   ChatMessage.create({ speaker: { alias: "The Blight" }, whisper: l.revealed ? [] : ChatMessage.getWhisperRecipients("GM"),
     content: `<p><b>${l.name} has fallen.</b> The ash begins to lift; the corruption recedes from the land he held.</p>` });
 }
+/** Set how far a living lord has already corrupted his domain (0–100%), without waiting for days to pass. */
+export async function setLordProgress(id, pct) {
+  await save(a => { const l = a.lords.find(q => q.id === id); if (l) l.day0 = today() - Math.round(Math.max(0, Math.min(1, pct / 100)) * Math.max(1, l.days)); });
+}
 export async function restoreLord(id) { await updateLord(id, { alive: true, defeatedDay: null }); }
 
 /** Drag an actor from the sidebar onto the map while the Lords tool is on → it becomes that lord. */
 export function registerLordDrops() {
+  window.addEventListener("dragover", (e) => { if (carto.tool === "lords" && onCanvas(e)) e.preventDefault(); }, { capture: true });
+  window.addEventListener("drop", (e) => {
+    if (!game.user.isGM || carto.tool !== "lords" || !onCanvas(e)) return;
+    let data = null; try { data = JSON.parse(e.dataTransfer.getData("text/plain")); } catch {}
+    if (data?.type !== "Actor") return;
+    swallow(e);
+    const pt = cpt(e);
+    dropActor({ ...data, x: pt.x, y: pt.y });
+  }, { capture: true });
   Hooks.on("dropCanvasData", (_canvas, data) => {
     if (!game.user.isGM || carto.tool !== "lords" || data?.type !== "Actor") return;
-    (async () => {
-      const actor = await fromUuid(data.uuid ?? `Actor.${data.id}`).catch(() => null);
-      if (!actor) return;
-      const pt = { x: data.x, y: data.y }, { u, v } = toUV(pt);
-      // the lord whose domain it was dropped into; otherwise the one selected
-      let target = null;
-      for (const l of atlasOf().lords) if (await domainContains(l.domain, u, v)) { target = l.id; break; }
-      target ??= carto.lordId;
-      if (!target) return ui.notifications.info("Create a lord and paint his domain first.");
-      await assignLordActor(target, actor, pt);
-      selectLord(target);
-    })();
+    dropActor(data);
     return false;   // no token
   });
+}
+
+let lastDrop = 0;
+async function dropActor(data) {
+  if (Date.now() - lastDrop < 400) return;   // the hook and our own listener may both see the same drop
+  lastDrop = Date.now();
+  const actor = await fromUuid(data.uuid ?? `Actor.${data.id}`).catch(() => null);
+  if (!actor) return ui.notifications.warn("Couldn't find that actor.");
+  const pt = Number.isFinite(data.x) ? { x: data.x, y: data.y } : null;
+  let target = null;
+  if (pt) { const { u, v } = toUV(pt); for (const l of atlasOf().lords) if (await domainContains(l.domain, u, v)) { target = l.id; break; } }
+  target ??= carto.lordId;
+  if (!target) return ui.notifications.info("Create a lord and paint his domain first.");
+  await assignLordActor(target, actor, pt);
+  selectLord(target);
+  ui.notifications.info(`${actor.name} now rules this domain.`);
 }

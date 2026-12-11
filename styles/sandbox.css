@@ -371,3 +371,6 @@
 .tarlan-sandbox.ts-carto .ts-lord-acts button { flex: 1; height: 28px; background: rgba(0,0,0,.25); border: 1px solid var(--em-line); border-radius: 6px; color: var(--em-parchment); font-size: 12px; cursor: pointer; }
 .tarlan-sandbox.ts-carto .ts-lord-acts .ts-lord-kill { background: #7a1416; border-color: #b3241f; color: #fff2e6; font-family: "Cinzel", serif; font-weight: 700; }
 .tarlan-sandbox.ts-carto .ts-lord-acts button:disabled { opacity: .45; cursor: default; }
+
+.tarlan-sandbox.ts-carto .ts-lord-nums .ts-lord-prog { display: grid; grid-template-columns: auto 1fr 38px; }
+.tarlan-sandbox.ts-carto .ts-lord-nums .ts-lord-prog span { text-align: right; color: var(--em-parchment); }

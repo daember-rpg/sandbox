@@ -263,7 +263,7 @@ function drawLords(a) {
   for (const l of a.lords ?? []) {
     if (!Number.isFinite(l.u) || !Number.isFinite(l.v)) continue;     // placed once an NPC is dragged in
     if (!gmView() && !l.revealed) continue;
-    const u = unit() * 1.15, r = u * 0.75, pos = fromUV(l.u, l.v);
+    const u = unit() * 1.6, r = u * 0.75, pos = fromUV(l.u, l.v);
     const c = new PIXI.Container(); c.position.set(pos.x, pos.y); c.zIndex = 50;
     const dead = l.alive === false;
     const glow = new PIXI.Graphics();
