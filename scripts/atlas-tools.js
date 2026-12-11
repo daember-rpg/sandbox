@@ -54,6 +54,7 @@ export function setCartoTool(name) {
   refreshZoom();
   drawAreas();
   if (name === "corrupt" || name === "heal") maskFromAtlas();
+  if (name === "heal") preloadDomains(atlasOf().lords.map(l => l.domain));
   if (name !== "lords" && name !== "ward") closeAreaHud();
   if (name !== "lords") clearAreaOverlays();
   if (name === "lords") refreshAreaOverlays();
@@ -315,8 +316,14 @@ async function commitMask() {
     return;
   }
   const baked = reachBaked; reachBaked = 0;
+  // healing also rubs the blight areas out under the brush (most corruption lives there now)
+  const healed = carto.tool === "heal" && dabs.length ? await healAreas(dabs) : null;
   await save(a => {
     a.corruption = url;
+    if (healed) {
+      for (const l of a.lords) if (l.id in healed) l.domain = healed[l.id];
+      a.lords = a.lords.filter(l => l.domain || l.actor);   // an area healed away entirely disappears (unless it has a lord)
+    }
     if (baked > 0) {
       // the spread so far is now part of the painting; a running spread carries on from here
       a.reach = 0;
@@ -1095,4 +1102,34 @@ function openWardHud(id, at, keep = false) {
     const img = doc.img ?? doc.thumb ?? "icons/svg/item-bag.svg";
     await updateWard(id, { item: doc.uuid, itemName: doc.name, itemImg: img, name: (w.name === "Circle of protection" ? doc.name : w.name) });
   });
+}
+
+/** Apply heal dabs to every blight area's shape; returns { areaId: newDataURL | null } for the ones that changed. */
+async function healAreas(dabs) {
+  const lords = atlasOf().lords.filter(l => l.domain);
+  if (!lords.length) return null;
+  await preloadDomains(lords.map(l => l.domain));
+  const [w, h] = maskSize(), out = {};
+  for (const l of lords) {
+    const info = domainInfoSync(l.domain); if (!info) continue;
+    // only areas the brush actually touched
+    const touched = dabs.some(([u, v, r]) => { for (const [du, dv] of [[0, 0], [r, 0], [-r, 0], [0, r * w / h], [0, -r * w / h]]) if (info.has(u + du, v + dv)) return true; return false; });
+    if (!touched) continue;
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(info.img, 0, 0, w, h);
+    x.globalCompositeOperation = "destination-out";
+    for (const [u, v, r, a] of dabs) {
+      const px0 = u * w, py0 = v * h, rad = Math.max(2, r * w);
+      const g = x.createRadialGradient(px0, py0, 0, px0, py0, rad);
+      // areas are solid shapes: heal them firmly so a pass clearly opens the land
+      const k = Math.min(1, a * 3);
+      g.addColorStop(0, `rgba(0,0,0,${k})`); g.addColorStop(0.7, `rgba(0,0,0,${k})`); g.addColorStop(1, "rgba(0,0,0,0)");
+      x.fillStyle = g; x.fillRect(px0 - rad, py0 - rad, rad * 2, rad * 2);
+    }
+    const d = x.getImageData(0, 0, w, h).data; let any = false;
+    for (let i = 3; i < d.length; i += 16) if (d[i] > 20) { any = true; break; }
+    out[l.id] = any ? c.toDataURL("image/png") : null;
+  }
+  return Object.keys(out).length ? out : null;
 }
