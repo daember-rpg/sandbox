@@ -369,7 +369,7 @@ async function paintWorld(dabs, clearRect = false) {
 }
 
 export async function clearCorruption() {
-  await save(a => { a.corruption = null; a.reach = 0; a.spread = null; });
+  await save(a => { a.corruption = null; a.reach = 0; a.spread = null; a.lords = a.lords.filter(l => l.actor).map(l => ({ ...l, domain: null })); });
   await paintWorld([], true);
   maskFromAtlas();
 }
@@ -774,7 +774,7 @@ export function selectLord(id) {
 export async function addLord() {
   const id = newId();
   setCartoTool("lords");
-  ui.notifications.info("Paint a blight area on the map. Click inside it afterwards to give it a lord.");
+  ui.notifications.info("Paint corrupted land on the map. Click inside an area afterwards to give it a lord.");
   return id;
 }
 export async function updateLord(id, changes) { await save(a => { const l = a.lords.find(q => q.id === id); if (l) Object.assign(l, changes); }); }
@@ -904,7 +904,7 @@ export async function linkLordRegion(id, regionId) {
     if (domain) {
       if (!l.domain) l.day0 = today();
       l.domain = domain;
-      if (region && (!l.name || /^Blighted area|^Corruption Lord/.test(l.name))) l.name = region.name;
+      if (region && (!l.name || /^Blighted area|^Corrupted area|^Corruption Lord/.test(l.name))) l.name = region.name;
     }
   });
   refreshAreaOverlays();
@@ -922,7 +922,7 @@ export async function lordsFromRegions() {
   }
   await save(a => { a.lords.push(...made); });
   selectLord(made[0].id);
-  ui.notifications.info(`${made.length} blight ${made.length === 1 ? "area" : "areas"} made from regions — click inside one to give it a lord.`);
+  ui.notifications.info(`${made.length} corrupted ${made.length === 1 ? "area" : "areas"} made from regions — click inside one to give it a lord.`);
 }
 /** A region was reshaped or removed: its lord's domain follows (GM only). */
 export function registerRegionSync() {
@@ -965,7 +965,7 @@ async function commitArea(st) {
     else await save(a => { const l = a.lords.find(q => q.id === id); if (l) l.domain = url; });
   } else if (url) {
     const id = newId(), n = atlasOf().lords.length + 1;
-    await save(a => { a.lords.push({ id, name: `Blighted area ${n}`, actor: null, img: null, u: null, v: null, domain: url,
+    await save(a => { a.lords.push({ id, name: `Corrupted area ${n}`, actor: null, img: null, u: null, v: null, domain: url,
       alive: true, day0: today(), revealed: false, ...LORD_DEFAULTS }); });
     carto.lordId = id;
   }

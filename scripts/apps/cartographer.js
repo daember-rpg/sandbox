@@ -11,11 +11,10 @@ const TOOLS = [
   { id: "place",   label: "Places",     icon: "fa-solid fa-location-dot", hint: "Click the map to add a place; click one to edit, drag to move. Shift-click selects several; Alt-drag duplicates; Delete removes the selection." },
   { id: "river",   label: "Rivers",     icon: "fa-solid fa-water",        hint: "Draw from the source to the mouth — rivers widen as they go. Alt-click a river to remove it." },
   { id: "road",    label: "Roads",      icon: "fa-solid fa-road",         hint: "Draw a road; it is painted dashed, like the map's own. Alt-click a road to remove it." },
-  { id: "corrupt", label: "Corruption", icon: "fa-solid fa-skull",        hint: "Paint where the land is dying. Go over it again to deepen it. [ and ] change the brush size." },
-  { id: "heal",    label: "Heal",       icon: "fa-solid fa-seedling",     hint: "Paint the land back to life." },
-  { id: "erase",   label: "Eraser",     icon: "fa-solid fa-eraser",       hint: "Click a place, river or road to remove it." },
-  { id: "lords",   label: "Blight",     icon: "fa-solid fa-skull-crossbones", hint: "Paint blight areas (start inside one to grow it, Alt rubs out). Click inside an area to open it and give it a lord — drag an NPC there. Regions work too." },
+  { id: "lords",   label: "Corruption", icon: "fa-solid fa-skull", hint: "Paint corrupted land: start inside an area to grow it, outside to make a new one (Alt rubs out). Click inside an area to name it, reveal it, or give it a lord — drag an NPC there." },
+  { id: "heal",    label: "Heal",       icon: "fa-solid fa-seedling",     hint: "Paint the land back to life — it rubs out corruption wherever you pass." },
   { id: "ward",    label: "Wards",      icon: "fa-solid fa-shield-halved", hint: "Click the map to raise a circle of protection — a ritual, an artifact, a relic. The corruption cannot touch the land inside. Click a circle to edit it, drag it to move it." },
+  { id: "erase",   label: "Eraser",     icon: "fa-solid fa-eraser",       hint: "Click a place, river or road to remove it." },
   { id: "area",    label: "Area maps",  icon: "fa-solid fa-vector-square", hint: "Drag a rectangle over the part of this map that a closer scene shows, then pick that scene. It will carry this map's corruption. Click a rectangle to change or unlink it." }
 ];
 const LAYER_LABELS = { places: "Places", rivers: "Rivers", roads: "Roads", corruption: "Corruption" };
@@ -88,7 +87,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       tools: TOOLS.map(t => ({ ...t, active: t.id === carto.tool })),
       tool, hint: tool?.hint ?? "Pick a tool. Everything you draw is saved with this scene and seen by everyone.",
       isPlace: carto.tool === "place", isStroke: carto.tool === "river" || carto.tool === "road",
-      isBrush: carto.tool === "corrupt" || carto.tool === "heal" || carto.tool === "lords",
+      isBrush: carto.tool === "heal" || carto.tool === "lords", isHeal: carto.tool === "heal",
       types: Object.entries(PLACE_TYPES).map(([id, t]) => ({ id, label: t.label, fa: t.fa, active: id === carto.placeType })),
       widths: [[1, "Thin"], [2, "Medium"], [3, "Wide"]].map(([w, label]) => ({ w, label, active: carto.width === w })),
       brush: Math.round(carto.brush), strength: Math.round(carto.strength * 100), power: Math.round(corruptionPower(a) * 100),
@@ -96,7 +95,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       acts: actsOf().map(x => ({ id: x.id, name: x.name })),
       world: (() => { const w = worldOf(); return w ? { name: w.scene.name, corrupt: !!w.atlas.corruption } : null; })(),
       areas: (a.areas ?? []).map(x => game.scenes.get(x.sceneId)?.name).filter(Boolean),
-      hasCorruption: !!a.corruption,
+      hasCorruption: !!a.corruption || a.lords.some(l => l.domain),
       layers: LAYERS.map(id => ({ id, label: LAYER_LABELS[id], on: !a.hidden?.[id], locked: !!a.locked?.[id], opacity: Math.round((a.opacity?.[id] ?? 1) * 100) })),
       asPlayer: view.asPlayer, selected: selectedCount(),
       isLords: carto.tool === "lords",

@@ -8,7 +8,7 @@ import { landMask } from "./seasons.js";
 
 export function registerSmokeSetting() {
   game.settings.register(MODULE_ID, "corruptionSmoke", {
-    name: "Animated corruption smoke", hint: "Smoke drifts slowly over corrupted land. Turn off on slower computers.",
+    name: "Animated corruption", hint: "The darkness inside corrupted land slowly moves and swirls. Turn off on slower computers.",
     scope: "client", config: true, type: Boolean, default: true, onChange: () => refreshSmoke()
   });
 }
@@ -27,14 +27,22 @@ void main() {
   float cm = texture2D(uMask, vUv).r * uPow;
   vec2 w = mix(uRect.xy, uRect.zw, vUv);
   if (uPowW > 0.0 && w.x >= 0.0 && w.y >= 0.0 && w.x <= 1.0 && w.y <= 1.0) cm = max(cm, texture2D(uMaskW, w).r * uPowW);
-  if (cm < 0.25) discard;
-  vec2 p = vUv * vec2(uAspect, 1.0);
-  vec2 drift = vec2(uTime * 0.010, uTime * 0.006);
-  float warp = fbm(p * 3.0 + drift * 2.0);
-  float s = fbm(p * 7.0 + vec2(warp * 1.6) - drift * 3.0);
-  float wisps = smoothstep(0.50, 0.80, s) * smoothstep(0.25, 0.60, cm);
-  float a = wisps * 0.42 * uAlpha;
-  gl_FragColor = vec4(vec3(0.045, 0.04, 0.05) * a, a);
+  if (cm < 0.12) discard;
+  vec2 p = vUv * vec2(uAspect, 1.0) * 1.6;
+  float t = uTime;
+  // the darkness flows: noise warped by noise, each layer drifting its own way
+  vec2 q = vec2(fbm(p * 3.0 + vec2(0.0, t * 0.05)), fbm(p * 3.0 + vec2(5.2, -t * 0.04)));
+  vec2 r = vec2(fbm(p * 4.0 + q * 2.5 + vec2(t * 0.03, 1.7)), fbm(p * 4.0 + q * 2.5 + vec2(8.3, t * 0.035)));
+  float f = fbm(p * 6.0 + r * 3.0);
+  float inside = smoothstep(0.30, 0.55, cm);
+  float edge = smoothstep(0.12, 0.30, cm) * (1.0 - inside);
+  float shadow = smoothstep(0.42, 0.82, f) * inside;                                   // pools of deeper dark that swirl
+  float haze = smoothstep(0.60, 0.92, 1.0 - abs(2.0 * r.x - 1.0)) * inside;             // pale ash ribbons drifting over it
+  float tend = smoothstep(0.55, 0.80, f) * edge * (0.75 + 0.25 * sin(t * 0.8 + f * 6.0)); // tendrils breathing at the rim
+  float a = shadow * 0.55 + tend * 0.4;
+  float ha = haze * 0.16;
+  vec3 rgb = vec3(0.015, 0.01, 0.025) * a + vec3(0.36, 0.32, 0.38) * ha;
+  gl_FragColor = vec4(rgb, a + ha) * uAlpha;
 }`;
 const VERT = `
 precision mediump float;
