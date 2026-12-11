@@ -7,7 +7,7 @@
 import { MODULE_ID } from "./constants.js";
 import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, domainContains } from "./atlas.js";
 import { mapTexture, landMask } from "./seasons.js";
-import { placeAt, nudge, openPlace, drawPlaces, refreshZoom, editing, view, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord } from "./atlas-places.js";
+import { placeAt, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord } from "./atlas-places.js";
 
 export const carto = {
   tool: null,            // place | river | road | corrupt | heal | erase | area | lords
@@ -193,7 +193,7 @@ function locked(layer) {
 let selection = new Set();
 function select(ids) { selection = new Set(ids); setSelected(selection); emit(); }
 export const selectedCount = () => selection.size;
-export function togglePlayerView() { view.asPlayer = !view.asPlayer; drawPlaces(); emit(); }
+export function togglePlayerView() { placesView.asPlayer = !placesView.asPlayer; drawPlaces(); emit(); }
 export async function toggleLock(layer) { await save(a => { a.locked = { ...(a.locked ?? {}), [layer]: !a.locked?.[layer] }; }); }
 export async function setOpacity(layer, v) { await saveAtlas(a => { a.opacity = { ...(a.opacity ?? {}), [layer]: v }; }); }
 export async function revealPlaces(ids, revealed) {
@@ -537,7 +537,7 @@ export function onAtlasChanged() {
   if (paintingDomain()) { if (!painting) maskFromAtlas(); return; }   // a domain stays visible while you work on it
   if (brushSprite && !painting) { brushSprite.texture.destroy(true); brushSprite.destroy(); brushSprite = null; }
 }
-export function teardownCarto() { dragLord = null; carto.lordId = null; selection = new Set(); view.asPlayer = false; areaDrag = null; areasG = null; drawing = null; dragPlace = null; painting = false; preview = null; brushSprite = null; ring = null; mask = null; carto.tool = null; editing.on = false; }
+export function teardownCarto() { dragLord = null; carto.lordId = null; selection = new Set(); placesView.asPlayer = false; areaDrag = null; areasG = null; drawing = null; dragPlace = null; painting = false; preview = null; brushSprite = null; ring = null; mask = null; carto.tool = null; editing.on = false; }
 
 /* ---------------------------------------------------------------- area maps (world → closer scenes) */
 let areasG = null;
