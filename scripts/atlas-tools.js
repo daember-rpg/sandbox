@@ -5,7 +5,7 @@
  * Players: clicking a revealed place opens what it is linked to.
  */
 import { MODULE_ID } from "./constants.js";
-import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, domainContains, domainCenter, domainInfoSync, preloadDomains } from "./atlas.js";
+import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains } from "./atlas.js";
 import { mapTexture, landMask } from "./seasons.js";
 import { placeAt, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, WARD_KINDS } from "./atlas-places.js";
 
@@ -799,14 +799,14 @@ export async function assignLordActor(id, actor, pt = null) {
 export async function defeatLord(id) {
   const l = atlasOf().lords.find(q => q.id === id); if (!l) return;
   const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: `${l.name} is defeated` },
-    content: `<p>The corruption lifts from this area (paint more or heal by hand whenever you like).</p>` }).catch(() => false);
+    content: `<p>The corruption starts to lift from where he fell and is gone from this area in <b>${Number.isFinite(l.cleanseDays) ? l.cleanseDays : LORD_DEFAULTS.cleanseDays} days</b> (change this in the area's panel).</p>` }).catch(() => false);
   if (!ok) return;
   await save(a => {
     const q = a.lords.find(x => x.id === id); if (!q) return;
     q.alive = false; q.defeatedDay = today();
   });
   ChatMessage.create({ speaker: { alias: "The Blight" }, whisper: l.revealed ? [] : ChatMessage.getWhisperRecipients("GM"),
-    content: `<p><b>${l.name} has fallen.</b> The ash begins to lift; the corruption recedes from the land he held.</p>` });
+    content: `<p><b>${l.name} has fallen.</b> The ash begins to lift; day by day the corruption recedes from the land he held.</p>` });
 }
 /** Set how far a living lord has already corrupted his domain (0–100%), without waiting for days to pass. */
 export async function setLordProgress(id, pct) {
@@ -1019,7 +1019,9 @@ function openAreaHud(id, at, keep = false) {
       ${l.actor ? `<img src="${esc(l.img)}" alt=""><div><b>${esc(l.name)}</b><small>${dead ? "Fallen" : "Rules this area"}</small></div>`
         : `<i class="fa-solid fa-user-plus"></i><div><b>Add a lord</b><small>Drag an NPC from the sidebar here</small></div>`}
     </div>
-    ${dead ? `<p class="ts-area-status"><i class="fa-solid fa-seedling"></i> The lord has fallen; this land is clean.</p>` : ""}
+    ${dead ? (lordFade(l) >= 1 ? `<p class="ts-area-status"><i class="fa-solid fa-seedling"></i> The lord has fallen; this land is clean.</p>`
+      : `<p class="ts-area-status"><i class="fa-solid fa-seedling"></i> The corruption is lifting — ${Math.round(lordFade(l) * 100)}%, clean in ${lordDaysLeft(l)} ${lordDaysLeft(l) === 1 ? "day" : "days"}. <a data-a="cleannow">Clean now</a></p>`) : ""}
+    ${l.actor ? `<label class="ts-area-fade">Fades over <input type="number" name="cleanseDays" min="0" max="365" value="${Number.isFinite(l.cleanseDays) ? l.cleanseDays : LORD_DEFAULTS.cleanseDays}"> days after he falls</label>` : ""}
     <footer>
       <button type="button" data-a="eye" title="${l.revealed ? "Players see it" : "Hidden from players"}"><i class="fa-solid ${l.revealed ? "fa-eye" : "fa-eye-slash"}"></i></button>
       ${l.actor ? (dead ? `<button type="button" data-a="restore"><i class="fa-solid fa-rotate-left"></i> Rises again</button>`
@@ -1033,6 +1035,8 @@ function openAreaHud(id, at, keep = false) {
   on('[data-a="eye"]', "click", () => updateLord(id, { revealed: !l.revealed }));
   on('[data-a="defeat"]', "click", () => defeatLord(id));
   on('[data-a="restore"]', "click", () => restoreLord(id));
+  on('[data-a="cleannow"]', "click", () => updateLord(id, { defeatedDay: today() - 9999 }));
+  on('[name="cleanseDays"]', "change", (e) => updateLord(id, { cleanseDays: Math.max(0, Math.min(365, Math.round(Number(e.target.value) || 0))) }));
   on('[data-a="delete"]', "click", async () => { await removeLord(id); closeAreaHud(); });
   const drop = hud.querySelector("[data-drop]");
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });

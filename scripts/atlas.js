@@ -56,10 +56,21 @@ export function corruptionReach(_a) { return 0; }   // no automatic spreading: t
 export const LORD_DEFAULTS = { days: 60, pushDays: 30, cleanseDays: 14 };
 const SEAT = 0.2;
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
+/** How far the land has healed since the lord fell (0 = just fell, 1 = clean). It lifts over `cleanseDays` of world time. */
+export function lordFade(l) {
+  if (l?.alive !== false) return 0;
+  const days = Number.isFinite(l.cleanseDays) ? l.cleanseDays : LORD_DEFAULTS.cleanseDays;
+  if (!(days > 0) || !Number.isFinite(l.defeatedDay)) return 1;
+  return clamp01((today() - l.defeatedDay) / days);
+}
+/** Days left until a fallen lord's land is clean. */
+export const lordDaysLeft = (l) => { const d = Number.isFinite(l?.cleanseDays) ? l.cleanseDays : LORD_DEFAULTS.cleanseDays; return Math.max(0, Math.ceil(d * (1 - lordFade(l)))); };
 export function lordLayers(a) {
-  return (a?.lords ?? []).filter(l => l.domain).map(l => ({
-    id: l.id, domain: l.domain, u: l.u, v: l.v, creep: 1, cleanse: l.alive === false ? 1 : 0, defeated: l.alive === false
-  }));
+  return (a?.lords ?? []).filter(l => l.domain).map(l => {
+    const f = lordFade(l);
+    // the cleansing spreads out from where he fell; a little head start so the first day already shows
+    return { id: l.id, domain: l.domain, u: l.u, v: l.v, creep: 1, cleanse: l.alive === false ? (f >= 1 ? 1 : 0.08 + f * 0.92) : 0, defeated: l.alive === false };
+  });
 }
 /** Is there any corruption to show on this map (painted, spreading or from a lord)? */
 export const hasCorruption = (a) => !!(a?.corruption || a?.lords?.some(l => l.domain));

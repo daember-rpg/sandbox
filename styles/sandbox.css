@@ -408,3 +408,6 @@
 .tarlan-sandbox.ts-ward-hud .ts-area-lord img { border-color: #e2b955; border-radius: 8px; }
 .tarlan-sandbox.ts-ward-hud .ts-area-lord.has { border-color: rgba(226,185,85,.5); }
 .tarlan-sandbox.ts-ward-hud footer .kill { background: #5a4310; border-color: #e2b955; }
+.ts-area-hud .ts-area-fade { display: flex; align-items: center; gap: 6px; font-size: 12px; opacity: .85; margin: 4px 0 6px; }
+.ts-area-hud .ts-area-fade input { width: 52px; height: 24px; text-align: center; }
+.ts-area-hud .ts-area-status a { cursor: pointer; text-decoration: underline; margin-left: 4px; }

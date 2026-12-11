@@ -1,5 +1,5 @@
 import { MODULE_ID } from "../constants.js";
-import { atlasOf, LAYERS, worldOf, corruptionPower, today } from "../atlas.js";
+import { atlasOf, LAYERS, worldOf, corruptionPower, today, lordFade, lordDaysLeft } from "../atlas.js";
 import { PLACE_TYPES, view } from "../atlas-places.js";
 import { Gazetteer } from "./gazetteer.js";
 import { carto, setCartoTool, onCartoChange, undoLast, canUndo, clearCorruption, setPower, toggleLayer,
@@ -102,7 +102,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       lords: (a.lords ?? []).map(l => {
         const regions = sceneRegions().map(r => ({ id: r.id, name: r.name, sel: r.id === l.regionId }));
         return { ...l, regions, painted: !l.regionId, selected: l.id === carto.lordId, dead: l.alive === false, hasDomain: !!l.domain, placed: Number.isFinite(l.u),
-          status: l.alive === false ? "Lord fallen — the land is clean" : !l.domain ? "Not painted yet" : l.actor ? `Ruled by ${l.name}` : "No lord" };
+          status: l.alive === false ? (lordFade(l) >= 1 ? "Lord fallen — the land is clean" : `Lord fallen — clean in ${lordDaysLeft(l)} ${lordDaysLeft(l) === 1 ? "day" : "days"}`) : !l.domain ? "Not painted yet" : l.actor ? `Ruled by ${l.name}` : "No lord" };
       }),
       counts: { places: a.places.length, rivers: a.strokes.filter(s => s.kind === "river").length, roads: a.strokes.filter(s => s.kind === "road").length },
       canUndo: canUndo()
