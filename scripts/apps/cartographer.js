@@ -14,7 +14,7 @@ const TOOLS = [
   { id: "corrupt", label: "Corruption", icon: "fa-solid fa-skull",        hint: "Paint where the land is dying. Go over it again to deepen it. [ and ] change the brush size." },
   { id: "heal",    label: "Heal",       icon: "fa-solid fa-seedling",     hint: "Paint the land back to life." },
   { id: "erase",   label: "Eraser",     icon: "fa-solid fa-eraser",       hint: "Click a place, river or road to remove it." },
-  { id: "lords",   label: "Lords",      icon: "fa-solid fa-skull-crossbones", hint: "Each lord rules a domain: a Foundry Region, or one you paint (Alt rubs out). Then drag an NPC from the sidebar into it. Drag his portrait to move him." },
+  { id: "lords",   label: "Blight",     icon: "fa-solid fa-skull-crossbones", hint: "Paint blight areas (start inside one to grow it, Alt rubs out). Click inside an area to open it and give it a lord — drag an NPC there. Regions work too." },
   { id: "area",    label: "Area maps",  icon: "fa-solid fa-vector-square", hint: "Drag a rectangle over the part of this map that a closer scene shows, then pick that scene. It will carry this map's corruption. Click a rectangle to change or unlink it." }
 ];
 const LAYER_LABELS = { places: "Places", rivers: "Rivers", roads: "Roads", corruption: "Corruption" };
@@ -52,6 +52,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       addLord: () => addLord(),
       lordsFromRegions: () => lordsFromRegions(),
       pickLord: (_e, el) => selectLord(el.closest("[data-lord]").dataset.lord),
+      openArea: (_e, el) => { const id = el.closest("[data-lord]").dataset.lord; selectLord(id); },
       lordEye: (_e, el) => { const id = el.closest("[data-lord]").dataset.lord; const l = atlasOf().lords.find(q => q.id === id); updateLord(id, { revealed: !l?.revealed }); },
       lordDefeat: (_e, el) => defeatLord(el.closest("[data-lord]").dataset.lord),
       lordRestore: (_e, el) => restoreLord(el.closest("[data-lord]").dataset.lord),
@@ -90,10 +91,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       types: Object.entries(PLACE_TYPES).map(([id, t]) => ({ id, label: t.label, fa: t.fa, active: id === carto.placeType })),
       widths: [[1, "Thin"], [2, "Medium"], [3, "Wide"]].map(([w, label]) => ({ w, label, active: carto.width === w })),
       brush: Math.round(carto.brush), strength: Math.round(carto.strength * 100), power: Math.round(corruptionPower(a) * 100),
-      spread: a.spread ? {
-        day: Math.max(0, Math.min(a.spread.day1 - a.spread.day0, today() - a.spread.day0)), days: a.spread.day1 - a.spread.day0,
-        left: Math.max(0, a.spread.day1 - today()), all: !!a.spread.all, done: today() >= a.spread.day1
-      } : null,
+      spread: null,
       acts: actsOf().map(x => ({ id: x.id, name: x.name })),
       world: (() => { const w = worldOf(); return w ? { name: w.scene.name, corrupt: !!w.atlas.corruption } : null; })(),
       areas: (a.areas ?? []).map(x => game.scenes.get(x.sceneId)?.name).filter(Boolean),
@@ -102,12 +100,9 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       asPlayer: view.asPlayer, selected: selectedCount(),
       isLords: carto.tool === "lords",
       lords: (a.lords ?? []).map(l => {
-        const t = today(), creep = Math.max(0, Math.min(1, ((l.alive === false ? l.defeatedDay : t) - (l.day0 ?? t)) / Math.max(1, l.days)));
-        const cleanse = l.alive === false ? Math.max(0, Math.min(1, (t - l.defeatedDay) / Math.max(1, l.cleanseDays))) : 0;
         const regions = sceneRegions().map(r => ({ id: r.id, name: r.name, sel: r.id === l.regionId }));
-        return { ...l, regions, painted: !l.regionId, progress: Math.round(creep * 100), selected: l.id === carto.lordId, dead: l.alive === false, hasDomain: !!l.domain, placed: Number.isFinite(l.u),
-          status: l.alive === false ? (cleanse >= 1 ? "Fallen — his land is clean" : `Fallen — cleansing ${Math.round(cleanse * 100)}%`)
-            : !l.domain ? "Paint his domain" : !l.actor ? "Drag an NPC into his domain" : `Corrupting his domain: ${Math.round(creep * 100)}%` };
+        return { ...l, regions, painted: !l.regionId, selected: l.id === carto.lordId, dead: l.alive === false, hasDomain: !!l.domain, placed: Number.isFinite(l.u),
+          status: l.alive === false ? "Lord fallen — the land is clean" : !l.domain ? "Not painted yet" : l.actor ? `Ruled by ${l.name}` : "No lord" };
       }),
       counts: { places: a.places.length, rivers: a.strokes.filter(s => s.kind === "river").length, roads: a.strokes.filter(s => s.kind === "road").length },
       canUndo: canUndo()

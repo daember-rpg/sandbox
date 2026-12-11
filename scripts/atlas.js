@@ -45,12 +45,7 @@ export function corruptionPower(a) { return a.power ?? 1; }
  * How far the corruption has crept beyond what was painted, as a fraction of the map width.
  * A running spread moves it from r0 on day0 to r1 on day1, a little every in-game day.
  */
-export function corruptionReach(a) {
-  const s = a.spread;
-  if (!s || s.r1 === undefined) return a.reach ?? 0;
-  const t = s.day1 > s.day0 ? Math.max(0, Math.min(1, (today() - s.day0) / (s.day1 - s.day0))) : 1;
-  return s.r0 + (s.r1 - s.r0) * t;
-}
+export function corruptionReach(_a) { return 0; }   // no automatic spreading: the GM paints the progression
 
 /* ---------------------------------------------------------------- corruption lords */
 /**
@@ -62,14 +57,9 @@ export const LORD_DEFAULTS = { days: 60, pushDays: 30, cleanseDays: 14 };
 const SEAT = 0.2;
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 export function lordLayers(a) {
-  const t = today();
-  return (a?.lords ?? []).filter(l => l.domain).map(l => {
-    const days = Math.max(1, l.days ?? LORD_DEFAULTS.days);
-    const until = l.alive === false && Number.isFinite(l.defeatedDay) ? l.defeatedDay : t;
-    const creep = Math.max(SEAT, clamp01((until - (l.day0 ?? t)) / days));   // his seat is tainted from day one
-    const cleanse = l.alive === false && Number.isFinite(l.defeatedDay) ? clamp01((t - l.defeatedDay) / Math.max(1, l.cleanseDays ?? LORD_DEFAULTS.cleanseDays)) : 0;
-    return { id: l.id, domain: l.domain, u: l.u, v: l.v, creep: +creep.toFixed(3), cleanse: +cleanse.toFixed(3), defeated: l.alive === false };
-  });
+  return (a?.lords ?? []).filter(l => l.domain).map(l => ({
+    id: l.id, domain: l.domain, u: l.u, v: l.v, creep: 1, cleanse: l.alive === false ? 1 : 0, defeated: l.alive === false
+  }));
 }
 /** Is there any corruption to show on this map (painted, spreading or from a lord)? */
 export const hasCorruption = (a) => !!(a?.corruption || a?.lords?.some(l => l.domain));
@@ -419,6 +409,9 @@ async function domainInfo(dataURL) {
   domains.set(dataURL, info);
   return info;
 }
+/** Already-decoded domain (for instant hit tests and drawing); null until preloaded. */
+export const domainInfoSync = (dataURL) => (dataURL && domains.get(dataURL)) || null;
+export async function preloadDomains(list) { for (const d of list) if (d) await domainInfo(d).catch(() => null); }
 export const domainContains = async (dataURL, u, v) => dataURL ? (await domainInfo(dataURL)).has(u, v) : false;
 /** The heart of a domain (where a lord sits until you move him). */
 export const domainCenter = async (dataURL) => { if (!dataURL) return null; const i = await domainInfo(dataURL); return { u: i.cu, v: i.cv }; };

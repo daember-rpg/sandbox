@@ -122,7 +122,7 @@ function buildMarker(p, blighted = false) {
     const st = TEXT_STYLE[p.type];
     const style = {
       fontFamily: SERIF, fontWeight: st.weight, fontStyle: st.italic ? "italic" : "normal", fontSize: u * st.size,
-      fill: st.fill, letterSpacing: u * st.spacing, stroke: PARCHMENT, strokeThickness: u * 0.1
+      fill: st.fill, letterSpacing: u * st.spacing, lineJoin: "round", stroke: PARCHMENT, strokeThickness: u * 0.1
     };
     const text = st.upper ? String(p.name ?? "").toUpperCase() : String(p.name ?? "");
     const t = curvedText(text, style, (p.curve ?? 0) / 100);
@@ -148,7 +148,7 @@ function buildMarker(p, blighted = false) {
     if (p.name) {
       const t = new PIXI.Text(p.name, {
         fontFamily: SERIF, fontWeight: "700", fontSize: u * 0.78, fill: blighted ? 0x1c1a19 : INK,
-        stroke: blighted ? 0x8f8981 : PARCHMENT, strokeThickness: u * 0.2, align: "center"
+        lineJoin: "round", stroke: blighted ? 0x8f8981 : PARCHMENT, strokeThickness: u * 0.2, align: "center"
       });
       t.resolution = 3; t.anchor.set(0.5, 0); t.position.set(0, r * 1.25);
       c.addChild(t);
@@ -172,7 +172,7 @@ function buildMarker(p, blighted = false) {
   if (gmView() && !p.revealed) {
     // hidden from players: the GM sees it faded, with a closed eye
     c.alpha = 0.55;
-    const eye = new PIXI.Text("", { fontFamily: FA, fontWeight: "900", fontSize: u * 0.42, fill: 0xb3402a, stroke: PARCHMENT, strokeThickness: u * 0.08 });
+    const eye = new PIXI.Text("", { fontFamily: FA, fontWeight: "900", fontSize: u * 0.42, fill: 0xb3402a, lineJoin: "round", stroke: PARCHMENT, strokeThickness: u * 0.08 });
     eye.resolution = 3; eye.anchor.set(0.5); eye.position.set(u * 0.55, -u * 0.5);
     c.addChild(eye);
   }
@@ -261,41 +261,51 @@ const loadTex = async (src) => {
 };
 function drawLords(a) {
   for (const l of a.lords ?? []) {
-    if (!Number.isFinite(l.u) || !Number.isFinite(l.v)) continue;     // placed once an NPC is dragged in
+    if (!l.actor || !Number.isFinite(l.u) || !Number.isFinite(l.v)) continue;     // an area shows a seal once it has a lord
     if (!gmView() && !l.revealed) continue;
-    const u = unit() * 1.6, r = u * 0.75, pos = fromUV(l.u, l.v);
+    // a seal the size of a capital's: dark rim, crimson inner ring, the lord's portrait filling it
+    const u = unit(), r = u * 0.48, pos = fromUV(l.u, l.v);
     const c = new PIXI.Container(); c.position.set(pos.x, pos.y); c.zIndex = 50;
     const dead = l.alive === false;
     const glow = new PIXI.Graphics();
-    glow.beginFill(dead ? 0x000000 : 0x7a0f12, dead ? 0.25 : 0.35).drawCircle(0, 0, r * 1.45).endFill();
+    if (!dead) glow.beginFill(0x8a1414, 0.18).drawCircle(0, 0, r * 1.75).endFill().beginFill(0x8a1414, 0.22).drawCircle(0, 0, r * 1.35).endFill();
     c.addChild(glow);
-    const ring = new PIXI.Graphics();
-    ring.lineStyle({ width: r * 0.16, color: dead ? 0x5a5550 : 0xb3241f }).beginFill(0x120c0c).drawCircle(0, 0, r).endFill();
-    c.addChild(ring);
+    const back = new PIXI.Graphics();
+    back.beginFill(0x000000, 0.35).drawCircle(r * 0.06, r * 0.12, r * 1.08).endFill();
+    back.beginFill(0x140c0c).drawCircle(0, 0, r).endFill();
+    c.addChild(back);
     const holder = new PIXI.Container(); c.addChild(holder);
     if (l.img) loadTex(l.img).then(tex => {
       if (!tex || holder.destroyed) return;
       const sp = new PIXI.Sprite(tex); sp.anchor.set(0.5);
-      const k = (r * 1.84) / Math.max(1, Math.min(tex.width, tex.height)); sp.scale.set(k);
-      const m = new PIXI.Graphics().beginFill(0xffffff).drawCircle(0, 0, r * 0.9).endFill();
+      const w = tex.orig?.width || tex.width, h = tex.orig?.height || tex.height;
+      sp.scale.set((r * 2.0) / Math.max(1, Math.min(w, h)));          // cover the whole seal
+      const m = new PIXI.Graphics().beginFill(0xffffff).drawCircle(0, 0, r * 0.93).endFill();
       holder.addChild(sp, m); sp.mask = m;
-      if (dead) { sp.tint = 0x6f6a66; sp.alpha = 0.75; }
+      if (dead) { sp.tint = 0x77716c; sp.alpha = 0.8; }
     });
     else {
       const sk = new PIXI.Text("\uf54c", { fontFamily: FA, fontWeight: "900", fontSize: r * 0.95, fill: dead ? 0x6f6a66 : 0xd8483c });
       sk.resolution = 3; sk.anchor.set(0.5); holder.addChild(sk);
     }
+    const rim = new PIXI.Graphics();
+    rim.lineStyle({ width: r * 0.2, color: 0x1a0d0d }).drawCircle(0, 0, r);
+    rim.lineStyle({ width: r * 0.09, color: dead ? 0x5f5954 : 0xa31f1f }).drawCircle(0, 0, r * 0.97);
+    c.addChild(rim);
     if (dead) {
-      const crack = new PIXI.Graphics().lineStyle({ width: r * 0.1, color: 0x0d0a0a, alpha: 0.95 });
+      const crack = new PIXI.Graphics().lineStyle({ width: r * 0.09, color: 0x0d0a0a, alpha: 0.95 });
       crack.moveTo(-r * 0.8, -r * 0.5).lineTo(-r * 0.15, -r * 0.1).lineTo(-r * 0.3, r * 0.2).lineTo(r * 0.35, r * 0.55).lineTo(r * 0.8, r * 0.45);
       c.addChild(crack);
     }
-    const t = new PIXI.Text(l.name ?? "", { fontFamily: SERIF, fontWeight: "700", fontSize: u * 0.62, fill: dead ? 0x3a3532 : 0x5c0f0f, stroke: PARCHMENT, strokeThickness: u * 0.16 });
-    t.resolution = 3; t.anchor.set(0.5, 0); t.position.set(0, r * 1.3); c.addChild(t);
+    // the name only shows while the pointer rests on him
+    const t = new PIXI.Text(l.name ?? "", { fontFamily: SERIF, fontWeight: "700", fontSize: u * 0.5, fill: dead ? 0x3a3532 : 0x6b1010,
+      lineJoin: "round", stroke: PARCHMENT, strokeThickness: u * 0.11, align: "center" });
+    t.resolution = 2; t.anchor.set(0.5, 0); t.position.set(0, r * 1.3); t.visible = false; c.addChild(t);
+    c.nameLabel = t;
     c.coreBounds = new PIXI.Rectangle(-r * 1.1, -r * 1.1, r * 2.2, r * 2.2);
     if (gmView() && !l.revealed) {
       c.alpha = 0.6;
-      const eye = new PIXI.Text("\uf070", { fontFamily: FA, fontWeight: "900", fontSize: u * 0.42, fill: 0xb3402a, stroke: PARCHMENT, strokeThickness: u * 0.08 });
+      const eye = new PIXI.Text("\uf070", { fontFamily: FA, fontWeight: "900", fontSize: u * 0.42, fill: 0xb3402a, lineJoin: "round", stroke: PARCHMENT, strokeThickness: u * 0.08 });
       eye.resolution = 3; eye.anchor.set(0.5); eye.position.set(r * 0.85, -r * 0.85); c.addChild(eye);
     }
     root.addChild(c);
@@ -321,4 +331,21 @@ export async function openLord(lord) {
   if (!actor) return;
   if (!game.user.isGM && !actor.testUserPermission(game.user, "LIMITED")) return ui.notifications.info(`${lord.name}: little is known of this one.`);
   actor.sheet?.render(true);
+}
+
+/** Show a lord's name while the pointer is over his seal (everyone). */
+let hovered = null;
+export function registerLordHover() {
+  let last = 0;
+  window.addEventListener("pointermove", (e) => {
+    const now = performance.now(); if (now - last < 50) return; last = now;
+    if (!canvas?.ready || !lordSprites.size) return;
+    const v = canvas.app?.view ?? canvas.app?.canvas;
+    const pt = e.target === v ? canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY }) : null;
+    const lord = pt ? lordAt(pt) : null;
+    if (lord?.id === hovered) return;
+    if (hovered) { const s0 = lordSprites.get(hovered); if (s0?.c?.nameLabel && !s0.c.destroyed) s0.c.nameLabel.visible = false; }
+    hovered = lord?.id ?? null;
+    if (hovered) { const s1 = lordSprites.get(hovered); if (s1?.c?.nameLabel) { s1.c.nameLabel.visible = true; s1.c.zIndex = 60; } }
+  }, { passive: true });
 }
