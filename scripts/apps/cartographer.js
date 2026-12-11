@@ -15,6 +15,7 @@ const TOOLS = [
   { id: "heal",    label: "Heal",       icon: "fa-solid fa-seedling",     hint: "Paint the land back to life." },
   { id: "erase",   label: "Eraser",     icon: "fa-solid fa-eraser",       hint: "Click a place, river or road to remove it." },
   { id: "lords",   label: "Blight",     icon: "fa-solid fa-skull-crossbones", hint: "Paint blight areas (start inside one to grow it, Alt rubs out). Click inside an area to open it and give it a lord — drag an NPC there. Regions work too." },
+  { id: "ward",    label: "Wards",      icon: "fa-solid fa-shield-halved", hint: "Click the map to raise a circle of protection — a ritual, an artifact, a relic. The corruption cannot touch the land inside. Click a circle to edit it, drag it to move it." },
   { id: "area",    label: "Area maps",  icon: "fa-solid fa-vector-square", hint: "Drag a rectangle over the part of this map that a closer scene shows, then pick that scene. It will carry this map's corruption. Click a rectangle to change or unlink it." }
 ];
 const LAYER_LABELS = { places: "Places", rivers: "Rivers", roads: "Roads", corruption: "Corruption" };

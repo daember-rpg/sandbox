@@ -400,3 +400,11 @@
 .tarlan-sandbox.ts-area-hud details input { width: 52px; height: 24px; text-align: center; }
 .tarlan-sandbox.ts-area-hud footer { display: grid; grid-template-columns: 34px 1fr 34px; gap: 6px; }
 .tarlan-sandbox.ts-area-hud footer .kill { background: #7a1416; border-color: #b3241f; color: #fff2e6; font-family: "Cinzel", serif; font-weight: 700; }
+
+.tarlan-sandbox.ts-ward-hud { border-color: rgba(226,185,85,.55); }
+.tarlan-sandbox.ts-ward-hud .ts-ward-kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.tarlan-sandbox.ts-ward-hud .ts-ward-kinds button.on { background: #6e5216; border-color: #e2b955; color: #fff6dc; }
+.tarlan-sandbox.ts-ward-hud .ts-area-lord i { color: #e2b955; }
+.tarlan-sandbox.ts-ward-hud .ts-area-lord img { border-color: #e2b955; border-radius: 8px; }
+.tarlan-sandbox.ts-ward-hud .ts-area-lord.has { border-color: rgba(226,185,85,.5); }
+.tarlan-sandbox.ts-ward-hud footer .kill { background: #5a4310; border-color: #e2b955; }

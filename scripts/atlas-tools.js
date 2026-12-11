@@ -7,10 +7,10 @@
 import { MODULE_ID } from "./constants.js";
 import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, domainContains, domainCenter, domainInfoSync, preloadDomains } from "./atlas.js";
 import { mapTexture, landMask } from "./seasons.js";
-import { placeAt, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord } from "./atlas-places.js";
+import { placeAt, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, WARD_KINDS } from "./atlas-places.js";
 
 export const carto = {
-  tool: null,            // place | river | road | corrupt | heal | erase | area | lords
+  tool: null,            // place | river | road | corrupt | heal | erase | area | lords | ward
   lordId: null,          // the lord whose domain the Lords tool paints
   placeType: "city",
   width: 2,              // stroke width 1–3
@@ -54,7 +54,8 @@ export function setCartoTool(name) {
   refreshZoom();
   drawAreas();
   if (name === "corrupt" || name === "heal") maskFromAtlas();
-  if (name !== "lords") { closeAreaHud(); clearAreaOverlays(); }
+  if (name !== "lords" && name !== "ward") closeAreaHud();
+  if (name !== "lords") clearAreaOverlays();
   if (name === "lords") refreshAreaOverlays();
   clearPreview();
   emit();
@@ -404,6 +405,7 @@ async function removeStroke(s) { await save(a => { a.strokes = a.strokes.filter(
 let dragPlace = null;   // { place, start, moved }
 let areaDrag = null;    // { start, end, hit }
 let dragLord = null;    // { lord, start, moved }
+let dragWard = null;    // { ward, start, moved, client }
 let areaStroke = null;  // { target (area id | null = new), start, moved, client }
 
 export function registerCartoInput() {
@@ -414,6 +416,8 @@ export function registerCartoInput() {
       // anyone: a click on a linked place opens it
       const lord = lordAt(pt);
       if (lord?.actor) { swallow(e); openLord(lord); return; }
+      const ward = wardAt(pt);
+      if (ward?.item) { swallow(e); fromUuid(ward.item).then(d => d?.sheet?.render(true)).catch(() => {}); return; }
       const place = placeAt(pt);
       if (place?.link) { swallow(e); openPlace(place); }
       return;
@@ -453,6 +457,13 @@ export function registerCartoInput() {
         areaDrag = { start: pt, end: pt, hit: areaAt(pt) };
         break;
       }
+      case "ward": {
+        closeAreaHud();
+        const w = wardAt(pt);
+        if (w) { dragWard = { ward: w, start: pt, moved: false, client: { x: e.clientX, y: e.clientY } }; break; }
+        createWard(pt, { x: e.clientX, y: e.clientY });
+        break;
+      }
       case "lords": {
         // blight areas: drag to paint (inside an area = it grows, outside = a new area), click an area to open it
         closeAreaHud();
@@ -481,6 +492,11 @@ export function registerCartoInput() {
   window.addEventListener("pointermove", (e) => {
     if (!carto.tool || !canvas?.ready || !game.user.isGM) return;
     const pt = cpt(e);
+    if (dragWard) {
+      if (!dragWard.moved && Math.hypot(pt.x - dragWard.start.x, pt.y - dragWard.start.y) > px(5)) dragWard.moved = true;
+      if (dragWard.moved) nudgeWard(dragWard.ward.id, pt);
+      return;
+    }
     if (dragLord) {
       if (!dragLord.moved && Math.hypot(pt.x - dragLord.start.x, pt.y - dragLord.start.y) > px(5)) dragLord.moved = true;
       if (dragLord.moved) nudgeLord(dragLord.lord.id, pt);
@@ -517,6 +533,12 @@ export function registerCartoInput() {
 
   window.addEventListener("pointerup", (e) => {
     if (e.button !== 0 || !carto.tool) return;
+    if (dragWard) {
+      const d = dragWard; dragWard = null; swallow(e);
+      if (d.moved) { const { u, v } = toUV(cpt(e)); save(a => { const w = a.wards.find(q => q.id === d.ward.id); if (w) { w.u = +u.toFixed(5); w.v = +v.toFixed(5); } }); }
+      else openWardHud(d.ward.id, d.client);
+      return;
+    }
     if (dragLord) {
       const d = dragLord; dragLord = null; swallow(e);
       if (d.moved) { const { u, v } = toUV(cpt(e)); save(a => { const l = a.lords.find(q => q.id === d.lord.id); if (l) { l.u = +u.toFixed(5); l.v = +v.toFixed(5); } }); }
@@ -564,9 +586,10 @@ let painting = false;
 export function onAtlasChanged() {
   drawPlaces();
   if (paintingDomain()) { if (!painting) hideBrush(); refreshAreaOverlays(); refreshAreaHud(); return; }
+  if (carto.tool === "ward") { refreshAreaHud(); return; }
   if (brushSprite && !painting) { brushSprite.texture.destroy(true); brushSprite.destroy(); brushSprite = null; }
 }
-export function teardownCarto() { areaStroke = null; areaOverlay = null; closeAreaHud(); dragLord = null; carto.lordId = null; selection = new Set(); placesView.asPlayer = false; areaDrag = null; areasG = null; drawing = null; dragPlace = null; painting = false; preview = null; brushSprite = null; ring = null; mask = null; carto.tool = null; editing.on = false; }
+export function teardownCarto() { dragWard = null; areaStroke = null; areaOverlay = null; closeAreaHud(); dragLord = null; carto.lordId = null; selection = new Set(); placesView.asPlayer = false; areaDrag = null; areasG = null; drawing = null; dragPlace = null; painting = false; preview = null; brushSprite = null; ring = null; mask = null; carto.tool = null; editing.on = false; }
 
 /* ---------------------------------------------------------------- area maps (world → closer scenes) */
 let areasG = null;
@@ -969,7 +992,9 @@ export async function refreshAreaOverlays() {
 /* the panel that opens where you click inside an area */
 let hud = null, hudId = null;
 export function closeAreaHud() { hud?.remove(); hud = null; hudId = null; }
-function refreshAreaHud() { if (hudId) { const pos = hud ? { x: parseFloat(hud.style.left), y: parseFloat(hud.style.top) } : null; openAreaHud(hudId, pos, true); } }
+function refreshAreaHud() {
+  if (hudId?.startsWith?.("ward:")) { openWardHud(hudId.slice(5), null, true); return; }
+  if (hudId) { const pos = hud ? { x: parseFloat(hud.style.left), y: parseFloat(hud.style.top) } : null; openAreaHud(hudId, pos, true); } }
 function openAreaHud(id, at, keep = false) {
   const l = atlasOf().lords.find(q => q.id === id);
   if (!l) return closeAreaHud();
@@ -1015,3 +1040,59 @@ function openAreaHud(id, at, keep = false) {
   refreshAreaOverlays(); emit();
 }
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && hud) closeAreaHud(); });
+
+/* ---------------------------------------------------------------- circles of protection (rituals, artifacts, relics) */
+async function createWard(pt, client) {
+  const { u, v } = toUV(pt);
+  if (u < 0 || v < 0 || u > 1 || v > 1) return;
+  const id = newId();
+  await save(a => { a.wards.push({ id, name: "Circle of protection", kind: "ritual", km: 25, u: +u.toFixed(5), v: +v.toFixed(5), item: null, broken: false, revealed: true }); });
+  openWardHud(id, client);
+}
+export async function updateWard(id, changes) { await save(a => { const w = a.wards.find(q => q.id === id); if (w) Object.assign(w, changes); }); }
+function openWardHud(id, at, keep = false) {
+  const w = atlasOf().wards.find(q => q.id === id);
+  if (!w) return closeAreaHud();
+  const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const pos = keep && hud ? { x: parseFloat(hud.style.left), y: parseFloat(hud.style.top) } : { x: (at?.x ?? 200) + 14, y: (at?.y ?? 200) - 20 };
+  hud?.remove();
+  hudId = `ward:${id}`;
+  hud = document.createElement("div");
+  hud.className = "tarlan-sandbox embermark ts-area-hud ts-ward-hud";
+  hud.style.left = `${Math.min(pos.x, window.innerWidth - 300)}px`; hud.style.top = `${Math.min(Math.max(10, pos.y), window.innerHeight - 340)}px`;
+  const kinds = Object.entries(WARD_KINDS).map(([k, d]) => `<button type="button" data-kind="${k}" class="${w.kind === k ? "on" : ""}"><i class="fa-solid ${d.fa}"></i> ${d.label}</button>`).join("");
+  hud.innerHTML = `
+    <header><input type="text" name="name" value="${esc(w.name)}"><button type="button" data-a="close" title="Close"><i class="fa-solid fa-xmark"></i></button></header>
+    <div class="ts-ward-kinds">${kinds}</div>
+    <label class="ts-area-row">Radius <input type="range" name="km" min="5" max="200" step="5" value="${w.km}"><span>${w.km} km</span></label>
+    <div class="ts-area-lord ${w.item ? "has" : ""}" data-drop>
+      ${w.item ? `<img src="${esc(w.itemImg)}" alt=""><div><b>${esc(w.itemName)}</b><small>Players click the circle to see it</small></div>`
+        : `<i class="fa-solid fa-gem"></i><div><b>Link the artifact</b><small>Drag an item or journal here (optional)</small></div>`}
+    </div>
+    <footer>
+      <button type="button" data-a="eye" title="${w.revealed ? "Players see it" : "Hidden from players"}"><i class="fa-solid ${w.revealed ? "fa-eye" : "fa-eye-slash"}"></i></button>
+      <button type="button" class="${w.broken ? "" : "kill"}" data-a="fall">${w.broken ? `<i class="fa-solid fa-rotate-left"></i> Restore the ward` : `<i class="fa-solid fa-heart-crack"></i> The ward falls`}</button>
+      <button type="button" data-a="delete" title="Remove"><i class="fa-solid fa-trash"></i></button>
+    </footer>`;
+  document.body.appendChild(hud);
+  const on = (sel, ev, fn) => hud.querySelector(sel)?.addEventListener(ev, fn);
+  on('[name="name"]', "change", (e) => updateWard(id, { name: e.target.value.trim() || w.name }));
+  on('[name="km"]', "input", (e) => { e.target.nextElementSibling.textContent = `${e.target.value} km`; });
+  on('[name="km"]', "change", (e) => updateWard(id, { km: Number(e.target.value) }));
+  for (const b of hud.querySelectorAll("[data-kind]")) b.addEventListener("click", () => updateWard(id, { kind: b.dataset.kind }));
+  on('[data-a="close"]', "click", () => closeAreaHud());
+  on('[data-a="eye"]', "click", () => updateWard(id, { revealed: !w.revealed }));
+  on('[data-a="fall"]', "click", () => updateWard(id, { broken: !w.broken }));
+  on('[data-a="delete"]', "click", async () => { await save(a => { a.wards = a.wards.filter(q => q.id !== id); }); closeAreaHud(); });
+  const drop = hud.querySelector("[data-drop]");
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", async (e) => {
+    e.preventDefault(); drop.classList.remove("over");
+    let d = null; try { d = JSON.parse(e.dataTransfer.getData("text/plain")); } catch {}
+    const doc = d?.uuid ? await fromUuid(d.uuid).catch(() => null) : null;
+    if (!doc) return ui.notifications.info("Drag an item (or a journal) from the sidebar.");
+    const img = doc.img ?? doc.thumb ?? "icons/svg/item-bag.svg";
+    await updateWard(id, { item: doc.uuid, itemName: doc.name, itemImg: img, name: (w.name === "Circle of protection" ? doc.name : w.name) });
+  });
+}

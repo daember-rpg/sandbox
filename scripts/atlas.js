@@ -14,7 +14,7 @@ import { transformFor } from "./calibration.js";
 export const FLAG = "atlas";
 export const LAYERS = ["places", "rivers", "roads", "corruption"];
 
-const EMPTY = () => ({ places: [], strokes: [], corruption: null, power: 1, reach: 0, spread: null, areas: [], lords: [], hidden: {} });
+const EMPTY = () => ({ places: [], strokes: [], corruption: null, power: 1, reach: 0, spread: null, areas: [], lords: [], wards: [], hidden: {} });
 
 export function atlasOf(scene = canvas?.scene) {
   const a = scene?.getFlag?.(MODULE_ID, FLAG);
@@ -69,11 +69,15 @@ export const hasCorruption = (a) => !!(a?.corruption || a?.lords?.some(l => l.do
  * Warded places hold the corruption back within a radius (km) while their ward stands.
  * Returned in map units: { u, v, r } with r a fraction of the map width.
  */
+export const kmToPx = (km, scene = canvas?.scene) => { const T = scene ? transformFor(scene) : null; return T ? km / T.kmPerPx : km / 1500 * mapRect().width; };
 export function wardsOf(a, scene = canvas?.scene) {
   const T = scene ? transformFor(scene) : null;
   const widthKm = T ? T.kmPerPx * T.rect.width : 1500;
-  return (a?.places ?? []).filter(p => p.ward && !p.wardBroken && (p.wardKm ?? 0) > 0)
+  const fromPlaces = (a?.places ?? []).filter(p => p.ward && !p.wardBroken && (p.wardKm ?? 0) > 0)
     .map(p => ({ u: p.u, v: p.v, r: p.wardKm / widthKm }));
+  // circles of protection the players won (rituals, artifacts, relics)
+  const circles = (a?.wards ?? []).filter(w => !w.broken && (w.km ?? 0) > 0).map(w => ({ u: w.u, v: w.v, r: w.km / widthKm }));
+  return [...fromPlaces, ...circles];
 }
 
 /* ---------------------------------------------------------------- corruption under a point */

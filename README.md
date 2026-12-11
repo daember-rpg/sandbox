@@ -44,7 +44,8 @@ Open it from the feather button in the Token or Notes controls (GM), or press **
 - **Roads** — painted dashed, like the map's own, and dusted with snow in winter.
 - **Corruption / Heal** — a soft brush. It soaks into the map like the Blight on Final Fantasy XVI's world map: an ink stain with a near-black heart, darker pooled edges and smoky wisps, surrounded by a withered, bleached halo. An intensity slider per map lets it creep in over the campaign.
 - **Blight areas and lords** — paint blight areas (start inside one to grow it, Alt to rub out) or make them from Foundry Regions. Click inside an area to open its panel: name it, reveal it, and drag an NPC there to give it a lord — areas don't need one. When a lord is defeated, his area is cleansed. The progression is yours to paint.
-- **Wards** — a place can hold a ward with a radius in km: the corruption flows around it and the land inside stays clean, until you mark the ward as fallen.
+- **Circles of protection** — the Wards tool raises a golden circle anywhere (a ritual, an artifact, a relic) with a radius in km; the corruption can't touch the land inside. Link the artifact's item and players click the circle to see it. Mark it fallen and the Blight returns.
+- **Wards on places** — a place can hold a ward with a radius in km: the corruption flows around it and the land inside stays clean, until you mark the ward as fallen.
 - **The Blight on the road** (exploration on) — travel through corrupted land is 30% slower, encounters come more often and are drawn from the Blight's own table, and a night camped inside it asks everyone for a Fortitude save.
 - **Smoke** — slow smoke drifts over corrupted land (client setting, can be turned off).
 - **Area maps** — on the world map, drag a rectangle over the region a closer scene shows and pick that scene. World and areas are one land: corruption painted on either shows on both, and on every other area of that region.

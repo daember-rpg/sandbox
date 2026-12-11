@@ -7,7 +7,7 @@ import { MODULE_ID } from "./constants.js";
 import { landMask } from "./seasons.js";
 import { refreshSmoke, teardownSmoke } from "./atlas-smoke.js";
 import { transformFor } from "./calibration.js";
-import { atlasOf, layerOn, fromUV, mapRect, maskSampler, corruptionPower, corruptionReach, worldOf, wardsOf, setBlightFn, lordLayers } from "./atlas.js";
+import { atlasOf, layerOn, fromUV, mapRect, maskSampler, corruptionPower, corruptionReach, worldOf, wardsOf, setBlightFn, lordLayers, kmToPx } from "./atlas.js";
 
 /** icon: Font Awesome solid glyph. */
 export const PLACE_TYPES = {
@@ -91,11 +91,12 @@ export async function drawPlaces() {
   refreshSmoke();
   if (seq !== drawSeq || !root || root.destroyed) return;
   for (const ch of root.removeChildren()) ch.destroy({ children: true });
-  sprites.clear(); lordSprites.clear();
+  sprites.clear(); lordSprites.clear(); wardSprites.clear();
   const a = atlasOf();
   root.alpha = a.opacity?.places ?? 1;
   if (!layerOn(a, "places")) return;
   drawLords(a);
+  drawWards(a);
   for (const p of a.places) {
     if (!gmView() && !p.revealed) continue;
     const c = buildMarker(p, !isText(p.type) && blight(p.u, p.v) > 0.42);
@@ -339,13 +340,64 @@ export function registerLordHover() {
   let last = 0;
   window.addEventListener("pointermove", (e) => {
     const now = performance.now(); if (now - last < 50) return; last = now;
-    if (!canvas?.ready || !lordSprites.size) return;
+    if (!canvas?.ready || (!lordSprites.size && !wardSprites.size)) return;
     const v = canvas.app?.view ?? canvas.app?.canvas;
     const pt = e.target === v ? canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY }) : null;
-    const lord = pt ? lordAt(pt) : null;
-    if (lord?.id === hovered) return;
-    if (hovered) { const s0 = lordSprites.get(hovered); if (s0?.c?.nameLabel && !s0.c.destroyed) s0.c.nameLabel.visible = false; }
-    hovered = lord?.id ?? null;
-    if (hovered) { const s1 = lordSprites.get(hovered); if (s1?.c?.nameLabel) { s1.c.nameLabel.visible = true; s1.c.zIndex = 60; } }
+    const hit = pt ? (lordAt(pt) ?? wardAt(pt)) : null;
+    if (hit?.id === hovered) return;
+    const spriteOf = (id) => lordSprites.get(id) ?? wardSprites.get(id);
+    if (hovered) { const s0 = spriteOf(hovered); if (s0?.c?.nameLabel && !s0.c.destroyed) s0.c.nameLabel.visible = false; }
+    hovered = hit?.id ?? null;
+    if (hovered) { const s1 = spriteOf(hovered); if (s1?.c?.nameLabel) { s1.c.nameLabel.visible = true; s1.c.zIndex = 60; } }
   }, { passive: true });
 }
+
+/* ---------------------------------------------------------------- circles of protection */
+export const WARD_KINDS = {
+  ritual:   { label: "Ritual",   icon: "\uf890", fa: "fa-hand-sparkles" },
+  artifact: { label: "Artifact", icon: "\uf3a5", fa: "fa-gem" },
+  relic:    { label: "Relic",    icon: "\uf3ed", fa: "fa-shield-halved" }
+};
+const wardSprites = new Map();   // id → { c, ward }
+function drawWards(a) {
+  for (const w of a.wards ?? []) {
+    if (!gmView() && !w.revealed) continue;
+    const pos = fromUV(w.u, w.v), R = kmToPx(w.km ?? 25), u = unit(), r = u * 0.42;
+    const broken = !!w.broken, gold = broken ? 0x6b625a : 0xe2b955;
+    const c = new PIXI.Container(); c.position.set(pos.x, pos.y); c.zIndex = 40;
+    const g = new PIXI.Graphics();
+    if (!broken) g.beginFill(0xffe6a8, 0.06).drawCircle(0, 0, R).endFill();
+    g.lineStyle({ width: u * 0.12, color: gold, alpha: broken ? 0.45 : 0.9 }).drawCircle(0, 0, R);
+    g.lineStyle({ width: u * 0.05, color: gold, alpha: broken ? 0.3 : 0.6 }).drawCircle(0, 0, R * 0.94);
+    // runes: small marks around the ring
+    const n = Math.max(12, Math.round(R / (u * 0.9)));
+    for (let i = 0; i < n; i++) {
+      const t = i / n * Math.PI * 2, x0 = Math.cos(t) * R * 0.94, y0 = Math.sin(t) * R * 0.94, x1 = Math.cos(t) * R, y1 = Math.sin(t) * R;
+      if (broken && i % 3 === 0) continue;
+      g.lineStyle({ width: u * 0.07, color: gold, alpha: broken ? 0.35 : 0.85 }).moveTo(x0, y0).lineTo(x1, y1);
+    }
+    c.addChild(g);
+    const seal = new PIXI.Graphics();
+    seal.beginFill(0x000000, 0.3).drawCircle(r * 0.06, r * 0.12, r * 1.08).endFill();
+    seal.lineStyle({ width: r * 0.16, color: 0x2e2018 }).beginFill(broken ? 0x8a837b : 0xf2e4c4).drawCircle(0, 0, r).endFill();
+    seal.lineStyle({ width: r * 0.08, color: gold }).drawCircle(0, 0, r * 0.8);
+    c.addChild(seal);
+    const icon = new PIXI.Text((WARD_KINDS[w.kind] ?? WARD_KINDS.ritual).icon, { fontFamily: FA, fontWeight: "900", fontSize: r * 0.95, fill: broken ? 0x3a3532 : 0x7a5412 });
+    icon.resolution = 3; icon.anchor.set(0.5); c.addChild(icon);
+    const t = new PIXI.Text(w.name ?? "", { fontFamily: SERIF, fontWeight: "700", fontSize: u * 0.45, fill: broken ? 0x3a3532 : 0x5c3d0c, lineJoin: "round", stroke: PARCHMENT, strokeThickness: u * 0.1 });
+    t.resolution = 2; t.anchor.set(0.5, 0); t.position.set(0, r * 1.3); t.visible = false; c.addChild(t);
+    c.nameLabel = t;
+    c.coreBounds = new PIXI.Rectangle(-r * 1.2, -r * 1.2, r * 2.4, r * 2.4);
+    if (gmView() && !w.revealed) c.alpha = 0.6;
+    root.addChild(c);
+    wardSprites.set(w.id, { c, ward: w });
+  }
+}
+export function wardAt(pt) {
+  for (const { c, ward } of wardSprites.values()) {
+    const b = c.coreBounds, lx = pt.x - c.x, ly = pt.y - c.y;
+    if (lx >= b.x && lx <= b.x + b.width && ly >= b.y && ly <= b.y + b.height) return ward;
+  }
+  return null;
+}
+export function nudgeWard(id, pt) { const s = wardSprites.get(id); if (s) s.c.position.set(pt.x, pt.y); }
