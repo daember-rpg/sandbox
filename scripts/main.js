@@ -23,7 +23,7 @@ import { hexAt, key } from "./hexmath.js";
 import { classifyScene } from "./terrain-classifier.js";
 import { registerSeasonSettings, applySeasons, teardownSeasons, seasonState, noteTodaysWeather, inheritFrom } from "./seasons.js";
 import { initPlaces, teardownPlaces, refreshZoom, drawPlaces } from "./atlas-places.js";
-import { registerCartoInput, onAtlasChanged, teardownCarto, setCartoTool, registerLordDrops } from "./atlas-tools.js";
+import { registerCartoInput, onAtlasChanged, teardownCarto, setCartoTool, registerLordDrops, registerRegionSync } from "./atlas-tools.js";
 import { Cartographer } from "./apps/cartographer.js";
 import { Gazetteer } from "./apps/gazetteer.js";
 import { registerSmokeSetting } from "./atlas-smoke.js";
@@ -42,6 +42,7 @@ Hooks.once("init", () => {
   registerLauncherSettings();
   registerCartoInput();
   registerLordDrops();
+  registerRegionSync();
   registerSmokeSetting();
   game.keybindings.register(MODULE_ID, "openCartographer", {
     name: "Open the Cartographer (Tarlan Sandbox)", restricted: true,

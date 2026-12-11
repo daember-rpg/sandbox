@@ -796,3 +796,98 @@ async function dropActor(data) {
   selectLord(target);
   ui.notifications.info(`${actor.name} now rules this domain.`);
 }
+
+/* ---------------------------------------------------------------- lords on Foundry Regions */
+/** The regions of this scene a lord can rule. */
+export const sceneRegions = () => [...(canvas.scene?.regions ?? [])];
+
+/** Draw a Region's shape into a domain mask (white = domain), the same size as painted domains. */
+function rasterRegion(region) {
+  const [w, h] = maskSize(), r = mapRect();
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const x = c.getContext("2d");
+  const X = (px) => (px - r.x) / r.width * w, Y = (py) => (py - r.y) / r.height * h;
+  x.fillStyle = "#fff";
+  const polys = region.polygons ?? region.object?.polygons ?? null;
+  if (polys?.length) {
+    // Foundry has already merged the shapes and cut the holes: even-odd keeps the holes empty
+    const path = new Path2D();
+    for (const poly of polys) {
+      const pts = poly.points ?? [];
+      if (pts.length < 6) continue;
+      path.moveTo(X(pts[0]), Y(pts[1]));
+      for (let i = 2; i < pts.length; i += 2) path.lineTo(X(pts[i]), Y(pts[i + 1]));
+      path.closePath();
+    }
+    x.fill(path, "evenodd");
+  } else {
+    for (const sh of region.shapes ?? []) {
+      x.globalCompositeOperation = sh.hole ? "destination-out" : "source-over";
+      x.beginPath();
+      if (sh.type === "polygon" && sh.points?.length >= 6) {
+        x.moveTo(X(sh.points[0]), Y(sh.points[1]));
+        for (let i = 2; i < sh.points.length; i += 2) x.lineTo(X(sh.points[i]), Y(sh.points[i + 1]));
+        x.closePath();
+      } else if (sh.type === "rectangle") {
+        x.save(); x.translate(X(sh.x), Y(sh.y)); x.rotate((sh.rotation ?? 0) * Math.PI / 180);
+        x.rect(0, 0, sh.width / r.width * w, sh.height / r.height * h); x.restore();
+      } else if (sh.type === "ellipse" || sh.type === "circle") {
+        const rx = (sh.radiusX ?? sh.radius) / r.width * w, ry = (sh.radiusY ?? sh.radius) / r.height * h;
+        x.ellipse(X(sh.x), Y(sh.y), rx, ry, (sh.rotation ?? 0) * Math.PI / 180, 0, Math.PI * 2);
+      }
+      x.fill();
+    }
+    x.globalCompositeOperation = "source-over";
+  }
+  return c.toDataURL("image/png");
+}
+
+/** Make a Region the lord's domain (null = back to a painted domain, keeping the current shape). */
+export async function linkLordRegion(id, regionId) {
+  const region = regionId ? canvas.scene.regions.get(regionId) : null;
+  const domain = region ? rasterRegion(region) : undefined;
+  const heart = domain ? await domainCenter(domain) : null;
+  await save(a => {
+    const l = a.lords.find(q => q.id === id); if (!l) return;
+    l.regionId = region?.id ?? null;
+    if (domain) {
+      if (!l.domain) l.day0 = today();
+      l.domain = domain;
+      if (region && (!l.name || l.name === "Corruption Lord")) l.name = `Lord of ${region.name}`;
+      if (heart && !Number.isFinite(l.u)) { l.u = +heart.u.toFixed(5); l.v = +heart.v.toFixed(5); }
+    }
+  });
+  if (carto.lordId === id) { hideBrush(); maskFromAtlas(); showBrushSprite(); }
+}
+/** One lord for every region that has none yet. */
+export async function lordsFromRegions() {
+  const taken = new Set(atlasOf().lords.map(l => l.regionId).filter(Boolean));
+  const free = sceneRegions().filter(r => !taken.has(r.id));
+  if (!free.length) return ui.notifications.info(sceneRegions().length ? "Every region already has a lord." : "This scene has no regions yet — draw some with Foundry's Regions tool.");
+  const made = [];
+  for (const region of free) {
+    const domain = rasterRegion(region), heart = await domainCenter(domain);
+    made.push({ id: newId(), name: `Lord of ${region.name}`, actor: null, img: null, regionId: region.id, domain,
+      u: heart ? +heart.u.toFixed(5) : null, v: heart ? +heart.v.toFixed(5) : null,
+      alive: true, day0: today(), revealed: false, ...LORD_DEFAULTS });
+  }
+  await save(a => { a.lords.push(...made); });
+  selectLord(made[0].id);
+  ui.notifications.info(`${made.length} ${made.length === 1 ? "lord" : "lords"} created — drag an NPC onto each.`);
+}
+/** A region was reshaped or removed: its lord's domain follows (GM only). */
+export function registerRegionSync() {
+  const resync = foundry.utils.debounce(async (scene) => {
+    if (!game.user.isGM || scene?.id !== canvas.scene?.id) return;
+    const a = atlasOf(), linked = a.lords.filter(l => l.regionId);
+    if (!linked.length) return;
+    const fresh = {};
+    for (const l of linked) {
+      const region = canvas.scene.regions.get(l.regionId);
+      fresh[l.id] = region ? rasterRegion(region) : null;
+    }
+    await saveAtlas(x => { for (const l of x.lords) if (l.id in fresh) { if (fresh[l.id]) l.domain = fresh[l.id]; else l.regionId = null; } });
+  }, 400);
+  Hooks.on("updateRegion", (region, changes) => { if ("shapes" in changes || "name" in changes) resync(region.parent); });
+  Hooks.on("deleteRegion", (region) => resync(region.parent));
+}

@@ -3,7 +3,7 @@ import { atlasOf, LAYERS, worldOf, corruptionPower, today } from "../atlas.js";
 import { PLACE_TYPES, view } from "../atlas-places.js";
 import { Gazetteer } from "./gazetteer.js";
 import { carto, setCartoTool, onCartoChange, undoLast, canUndo, clearCorruption, setPower, toggleLayer,
-  startSpread, stopSpread, consumeAll, pushBack, selectLord, addLord, updateLord, removeLord, defeatLord, restoreLord, assignLordActor, setLordProgress, togglePlayerView, toggleLock, setOpacity, selectedCount, actsOf, saveAct, loadAct, deleteAct, copyToScene, exportImage } from "../atlas-tools.js";
+  startSpread, stopSpread, consumeAll, pushBack, selectLord, addLord, updateLord, removeLord, defeatLord, restoreLord, assignLordActor, setLordProgress, linkLordRegion, lordsFromRegions, sceneRegions, togglePlayerView, toggleLock, setOpacity, selectedCount, actsOf, saveAct, loadAct, deleteAct, copyToScene, exportImage } from "../atlas-tools.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -14,7 +14,7 @@ const TOOLS = [
   { id: "corrupt", label: "Corruption", icon: "fa-solid fa-skull",        hint: "Paint where the land is dying. Go over it again to deepen it. [ and ] change the brush size." },
   { id: "heal",    label: "Heal",       icon: "fa-solid fa-seedling",     hint: "Paint the land back to life." },
   { id: "erase",   label: "Eraser",     icon: "fa-solid fa-eraser",       hint: "Click a place, river or road to remove it." },
-  { id: "lords",   label: "Lords",      icon: "fa-solid fa-skull-crossbones", hint: "Each lord rules a domain. Pick a lord, paint his domain (Alt rubs it out), then drag an NPC from the sidebar into it. Drag his portrait to move him." },
+  { id: "lords",   label: "Lords",      icon: "fa-solid fa-skull-crossbones", hint: "Each lord rules a domain: a Foundry Region, or one you paint (Alt rubs out). Then drag an NPC from the sidebar into it. Drag his portrait to move him." },
   { id: "area",    label: "Area maps",  icon: "fa-solid fa-vector-square", hint: "Drag a rectangle over the part of this map that a closer scene shows, then pick that scene. It will carry this map's corruption. Click a rectangle to change or unlink it." }
 ];
 const LAYER_LABELS = { places: "Places", rivers: "Rivers", roads: "Roads", corruption: "Corruption" };
@@ -50,6 +50,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       pushBack: function () { const d = Number(this.element.querySelector('[name="pushDays"]').value); if (d > 0) pushBack(d); },
       saveAct: () => saveAct(),
       addLord: () => addLord(),
+      lordsFromRegions: () => lordsFromRegions(),
       pickLord: (_e, el) => selectLord(el.closest("[data-lord]").dataset.lord),
       lordEye: (_e, el) => { const id = el.closest("[data-lord]").dataset.lord; const l = atlasOf().lords.find(q => q.id === id); updateLord(id, { revealed: !l?.revealed }); },
       lordDefeat: (_e, el) => defeatLord(el.closest("[data-lord]").dataset.lord),
@@ -103,7 +104,8 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       lords: (a.lords ?? []).map(l => {
         const t = today(), creep = Math.max(0, Math.min(1, ((l.alive === false ? l.defeatedDay : t) - (l.day0 ?? t)) / Math.max(1, l.days)));
         const cleanse = l.alive === false ? Math.max(0, Math.min(1, (t - l.defeatedDay) / Math.max(1, l.cleanseDays))) : 0;
-        return { ...l, progress: Math.round(creep * 100), selected: l.id === carto.lordId, dead: l.alive === false, hasDomain: !!l.domain, placed: Number.isFinite(l.u),
+        const regions = sceneRegions().map(r => ({ id: r.id, name: r.name, sel: r.id === l.regionId }));
+        return { ...l, regions, painted: !l.regionId, progress: Math.round(creep * 100), selected: l.id === carto.lordId, dead: l.alive === false, hasDomain: !!l.domain, placed: Number.isFinite(l.u),
           status: l.alive === false ? (cleanse >= 1 ? "Fallen — his land is clean" : `Fallen — cleansing ${Math.round(cleanse * 100)}%`)
             : !l.domain ? "Paint his domain" : !l.actor ? "Drag an NPC into his domain" : `Corrupting his domain: ${Math.round(creep * 100)}%` };
       }),
@@ -123,6 +125,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
     for (const card of el.querySelectorAll("[data-lord]")) {
       const id = card.dataset.lord;
       card.querySelector('[name="lordName"]')?.addEventListener("change", (e) => updateLord(id, { name: e.target.value.trim() || "Corruption Lord" }));
+      card.querySelector('[name="lordRegion"]')?.addEventListener("change", (e) => linkLordRegion(id, e.target.value || null));
       card.querySelector('[name="lordProgress"]')?.addEventListener("input", (e) => { e.target.nextElementSibling.textContent = e.target.value + "%"; });
       card.querySelector('[name="lordProgress"]')?.addEventListener("change", (e) => setLordProgress(id, Number(e.target.value)));
       for (const f of ["days", "pushDays", "cleanseDays"]) card.querySelector(`[name="${f}"]`)?.addEventListener("change", (e) => updateLord(id, { [f]: Math.max(1, Number(e.target.value) || 1) }));

@@ -403,7 +403,17 @@ async function domainInfo(dataURL) {
   const sd = sx2.getImageData(0, 0, solid.width, solid.height);
   for (let i = 3; i < sd.data.length; i += 4) { const a = sd.data[i]; sd.data[i] = a > 20 ? 255 : a * 12; sd.data[i - 1] = sd.data[i - 2] = sd.data[i - 3] = 255; }
   sx2.putImageData(sd, 0, 0);
-  const info = { img, solid, cu: n ? sx / n / w : 0.5, cv: n ? sy / n / h : 0.5, box: n ? [x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h] : [0, 0, 1, 1],
+  // the heart: the centroid, or the nearest point that is really inside (a ring-shaped domain has a hollow centre)
+  let hx = n ? sx / n : w / 2, hy = n ? sy / n : h / 2;
+  const inside = (x, y) => d[(Math.round(y) * w + Math.round(x)) * 4 + 3] > 40;
+  if (n && !inside(hx, hy)) {
+    let best = Infinity, bx = hx, by = hy;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 40) { const dd = (x - hx) ** 2 + (y - hy) ** 2; if (dd < best) { best = dd; bx = x; by = y; } }
+    // step a little further in, so he doesn't sit on the very edge
+    hx = bx + (bx - hx) * 0.15 * Math.sign(1); hy = by + (by - hy) * 0.15;
+    if (!inside(hx, hy)) { hx = bx; hy = by; }
+  }
+  const info = { img, solid, cu: hx / w, cv: hy / h, box: n ? [x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h] : [0, 0, 1, 1],
     has: (u, v) => { const px = Math.floor(u * w), py = Math.floor(v * h); return px >= 0 && py >= 0 && px < w && py < h && d[(py * w + px) * 4 + 3] > 40; } };
   if (domains.size > 24) domains.delete(domains.keys().next().value);
   domains.set(dataURL, info);

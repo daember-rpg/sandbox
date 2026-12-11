@@ -39,6 +39,7 @@
       <button type="button" class="ts-lord-btn" data-action="lordRemove" data-tooltip="Remove"><i class="fa-solid fa-trash"></i></button>
       {{#if selected}}
       <div class="ts-lord-nums">
+        <label class="ts-lord-region">Domain <select name="lordRegion"><option value="" {{#if painted}}selected{{/if}}>Painted by hand</option>{{#each regions}}<option value="{{id}}" {{#if sel}}selected{{/if}}>Region: {{name}}</option>{{/each}}</select></label>
         {{#unless dead}}{{#if hasDomain}}<label class="ts-lord-prog">Domain corrupted <input type="range" name="lordProgress" min="0" max="100" step="5" value="{{progress}}"><span>{{progress}}%</span></label>{{/if}}{{/unless}}
         <label>Takes his domain in <input type="number" name="days" value="{{days}}" min="1"> days</label>
         <label>Defeat pushes the Blight back <input type="number" name="pushDays" value="{{pushDays}}" min="1"> days</label>
@@ -52,7 +53,10 @@
       {{/if}}
     </div>
     {{/each}}
-    <button type="button" class="ts-carto-small" data-action="addLord"><i class="fa-solid fa-plus"></i> Lord</button>
+    <div class="ts-carto-row ts-carto-row2">
+      <button type="button" class="ts-carto-small" data-action="addLord"><i class="fa-solid fa-plus"></i> Lord</button>
+      <button type="button" class="ts-carto-small" data-action="lordsFromRegions" data-tooltip="A lord for every Region on this scene that has none yet"><i class="fa-solid fa-draw-polygon"></i> Lords from regions</button>
+    </div>
   </div>
   {{/if}}
 

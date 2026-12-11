@@ -374,3 +374,7 @@
 
 .tarlan-sandbox.ts-carto .ts-lord-nums .ts-lord-prog { display: grid; grid-template-columns: auto 1fr 38px; }
 .tarlan-sandbox.ts-carto .ts-lord-nums .ts-lord-prog span { text-align: right; color: var(--em-parchment); }
+
+.tarlan-sandbox.ts-carto .ts-carto-row2 { grid-template-columns: 1fr 1.6fr; }
+.tarlan-sandbox.ts-carto .ts-lord-nums .ts-lord-region { display: grid; grid-template-columns: auto 1fr; }
+.tarlan-sandbox.ts-carto .ts-lord-nums .ts-lord-region select { height: 26px; font-size: 12px; }
