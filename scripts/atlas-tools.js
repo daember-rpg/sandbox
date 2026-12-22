@@ -8,7 +8,7 @@ import { MODULE_ID } from "./constants.js";
 import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains, visibleOn, homeOf, toArea, toWorldUV } from "./atlas.js";
 import { mapTexture, landMask, applySeasons } from "./seasons.js";
 import { tellMoment, askToShow, turnOf } from "./moments.js";
-import { placeAt, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, WARD_KINDS } from "./atlas-places.js";
+import { placeAt, hitPlace, previewPlace, NAME_SPOTS, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, WARD_KINDS } from "./atlas-places.js";
 
 export const carto = {
   tool: null,            // place | river | road | corrupt | heal | erase | area | lords | ward
@@ -87,6 +87,11 @@ const PLACE_FIELDS = (p) => {
       <label>Type <select name="type">${types}</select></label>
       <label>Size <select name="size">${sizes}</select></label>
     </div>
+    <div class="ts-row2">
+      <label class="ts-markeronly">Name goes <select name="nameSpot">${Object.entries(NAME_SPOTS).map(([k, l]) => `<option value="${k}" ${k === (p.nameSpot ?? "below") ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label>Name size <span class="ts-namesize"><input type="range" name="nameSize" value="${p.nameSize ?? 100}" min="40" max="300" step="5"><output>${p.nameSize ?? 100}%</output></span></label>
+    </div>
+    <label class="ts-check ts-markeronly"><input type="checkbox" name="nameAll"> Use this name position and size for every place</label>
     <label>Shown <select name="zoom">${zooms}</select></label>
     <label class="ts-check"><input type="checkbox" name="revealed" ${p.revealed ? "checked" : ""}> Players can see it</label>
     <label>Linked to <input type="text" name="link" value="${esc(p.link)}" placeholder="Drop a journal, page or actor here"></label>
@@ -118,6 +123,7 @@ async function placeDialog(p, isNew) {
     callback: (_e, b) => {
       const f = b.form.elements;
       return { name: f.name.value.trim(), type: f.type.value, size: Number(f.size.value), zoom: Number(f.zoom.value),
+        nameSpot: f.nameSpot.value, nameSize: Number(f.nameSize.value) || 100, _nameAll: f.nameAll.checked && !isText(f.type.value),
         revealed: f.revealed.checked, link: f.link.value.trim() || null, angle: Number(f.angle.value) || 0, curve: Number(f.curve.value) || 0,
         ward: !!f.ward?.checked, wardKm: Number(f.wardKm?.value) || 30, wardBroken: !!f.wardBroken?.checked,
         _journal: f.journal.checked && !f.journal.disabled };
@@ -136,32 +142,49 @@ async function placeDialog(p, isNew) {
       const marks = root.querySelectorAll?.(".ts-markeronly") ?? [];
       const sync = () => { if (box) box.style.display = isText(sel.value) ? "" : "none"; for (const m of marks) m.style.display = isText(sel.value) ? "none" : ""; };
       sel?.addEventListener("change", sync); sync();
+      // the map follows along while the window is open
+      const show = () => {
+        const size = root.querySelector('[name="nameSize"]'), out = size?.nextElementSibling; if (out) out.textContent = `${size.value}%`;
+        if (!isNew) previewPlace(p.id, { name: root.querySelector('[name="name"]').value, size: Number(root.querySelector('[name="size"]').value), nameSpot: root.querySelector('[name="nameSpot"]').value, nameSize: Number(size.value),
+          angle: Number(root.querySelector('[name="angle"]').value) || 0, curve: Number(root.querySelector('[name="curve"]').value) || 0 });
+      };
+      for (const n of ["name", "size", "nameSpot", "nameSize", "angle", "curve"]) root.querySelector?.(`[name="${n}"]`)?.addEventListener("input", show);
     }
   }).catch(() => null);
+}
+let lastName = {};       // a new place starts with the name position and size used last
+/** Take the name settings out of a dialog's answer: remember them, and spread them to every place if asked. */
+function nameSettings(res) {
+  const all = res._nameAll; delete res._nameAll;
+  if (!isText(res.type)) lastName = { nameSpot: res.nameSpot === "free" ? "below" : res.nameSpot, nameSize: res.nameSize };
+  return (a) => { if (all) for (const q of a.places) if (!isText(q.type)) { q.nameSize = res.nameSize; if (res.nameSpot !== "free") q.nameSpot = res.nameSpot; } };
 }
 async function createPlace(pt) {
   const { u, v } = toUV(pt);
   if (u < 0 || v < 0 || u > 1 || v > 1) return;
-  const draft = { type: carto.placeType, size: 2, revealed: false };
+  const draft = { type: carto.placeType, size: 2, revealed: false, ...lastName };
   const res = await placeDialog(draft, true);
   if (!res || res === "delete") return;
   if (!res.name && isText(res.type)) return;
   carto.placeType = res.type;
+  const spread = nameSettings(res);
   const place = { id: newId(), u: +u.toFixed(5), v: +v.toFixed(5), ...res };
   await withJournal(place);
-  await save(a => { a.places.push(place); });
+  await save(a => { a.places.push(place); spread(a); });
 }
 async function editPlace(place) {
   if (locked("places")) return;
   const res = await placeDialog(place, false);
+  if (!res || res === "show") drawPlaces();          // drop the preview
   if (!res) return;
   if (res === "show") return showPlace(place.id);
+  const spread = res === "delete" ? null : nameSettings(res);
   const next = res === "delete" ? null : { ...place, ...res };
   if (next) await withJournal(next);
   await save(a => {
     const i = a.places.findIndex(q => q.id === place.id);
     if (i < 0) return;
-    if (!next) a.places.splice(i, 1); else a.places[i] = next;
+    if (!next) a.places.splice(i, 1); else { a.places[i] = next; spread(a); }
   });
   if (next) syncJournal(next);
 }
@@ -422,6 +445,7 @@ async function removeStroke(s) { await save(a => { a.strokes = a.strokes.filter(
 
 /* ---------------------------------------------------------------- pointer handling */
 let dragPlace = null;   // { place, start, moved }
+let dragName = null;    // { place, start, at, unit, moved } — the name alone, not the place
 let areaDrag = null;    // { start, end, hit }
 let dragLord = null;    // { lord, start, moved }
 let dragWard = null;    // { ward, start, moved, client }
@@ -446,7 +470,8 @@ export function registerCartoInput() {
     switch (carto.tool) {
       case "place": {
         if (locked("places")) break;
-        const place = placeAt(pt);
+        const hit = hitPlace(pt), place = hit?.place;
+        if (hit?.name && !e.shiftKey && !e.altKey && !selection.has(place.id)) { dragName = { place, start: pt, at: hit.at, unit: hit.unit, moved: false }; break; }
         if (place && e.shiftKey) { const s2 = new Set(selection); s2.has(place.id) ? s2.delete(place.id) : s2.add(place.id); select(s2); break; }
         if (place) {
           // drag a selected place → the whole selection moves; Alt-drag → duplicate
@@ -513,6 +538,12 @@ export function registerCartoInput() {
   window.addEventListener("pointermove", (e) => {
     if (!carto.tool || !canvas?.ready || !game.user.isGM) return;
     const pt = cpt(e);
+    if (dragName) {
+      const d = dragName;
+      if (!d.moved && Math.hypot(pt.x - d.start.x, pt.y - d.start.y) > px(5)) d.moved = true;
+      if (d.moved) previewPlace(d.place.id, d.to = { nameSpot: "free", nameX: +(d.at[0] + (pt.x - d.start.x) / d.unit).toFixed(3), nameY: +(d.at[1] + (pt.y - d.start.y) / d.unit).toFixed(3) });
+      return;
+    }
     if (dragWard) {
       if (!dragWard.moved && Math.hypot(pt.x - dragWard.start.x, pt.y - dragWard.start.y) > px(5)) dragWard.moved = true;
       if (dragWard.moved) nudgeWard(dragWard.ward.id, pt);
@@ -557,6 +588,12 @@ export function registerCartoInput() {
 
   window.addEventListener("pointerup", (e) => {
     if (e.button !== 0 || !carto.tool) return;
+    if (dragName) {
+      const d = dragName; dragName = null; swallow(e);
+      if (d.to) save(a => { const q = a.places.find(x => x.id === d.place.id); if (q) Object.assign(q, d.to); });
+      else editPlace(d.place);
+      return;
+    }
     if (dragWard) {
       const d = dragWard; dragWard = null; swallow(e);
       if (d.moved) { const { u, v } = toUV(cpt(e)); moveHome("wards", d.ward.id, u, v); }
@@ -614,7 +651,7 @@ export function onAtlasChanged() {
   if (carto.tool === "ward") { refreshAreaHud(); return; }
   if (brushSprite && !painting) { brushSprite.texture.destroy(true); brushSprite.destroy(); brushSprite = null; }
 }
-export function teardownCarto() { dragWard = null; areaStroke = null; areaOverlay = null; closeAreaHud(); dragLord = null; carto.lordId = null; selection = new Set(); placesView.asPlayer = false; areaDrag = null; areasG = null; drawing = null; dragPlace = null; painting = false; preview = null; brushSprite = null; ring = null; mask = null; carto.tool = null; editing.on = false; }
+export function teardownCarto() { dragName = null; dragWard = null; areaStroke = null; areaOverlay = null; closeAreaHud(); dragLord = null; carto.lordId = null; selection = new Set(); placesView.asPlayer = false; areaDrag = null; areasG = null; drawing = null; dragPlace = null; painting = false; preview = null; brushSprite = null; ring = null; mask = null; carto.tool = null; editing.on = false; }
 
 /* ---------------------------------------------------------------- area maps (world → closer scenes) */
 let areasG = null;

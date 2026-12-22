@@ -437,3 +437,6 @@
 #tarlan-sandbox-moment.blood .tsm-rule { background: linear-gradient(90deg, transparent, #b3241f, transparent); }
 body.ts-moment-on #interface, body.ts-moment-on .application, body.ts-moment-on .ts-area-hud { opacity: 0 !important; pointer-events: none !important; transition: opacity .6s; }
 @media (prefers-reduced-motion: reduce) { #tarlan-sandbox-moment *, #tarlan-sandbox-moment::before, #tarlan-sandbox-moment::after { transition-duration: .01s !important; } }
+
+.ts-place-form .ts-namesize { display: grid; grid-template-columns: 1fr 42px; gap: 6px; align-items: center; min-height: 28px; }
+.ts-place-form .ts-namesize output { text-align: right; font-size: 12px; opacity: .8; }

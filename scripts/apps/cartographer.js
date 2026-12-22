@@ -8,7 +8,7 @@ import { carto, setCartoTool, onCartoChange, undoLast, canUndo, clearCorruption,
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
 const TOOLS = [
-  { id: "place",   label: "Places",     icon: "fa-solid fa-location-dot", hint: "Click the map to add a place; click one to edit, drag to move. Shift-click selects several; Alt-drag duplicates; Delete removes the selection." },
+  { id: "place",   label: "Places",     icon: "fa-solid fa-location-dot", hint: "Click the map to add a place; click one to edit, drag to move. Drag its name to put it wherever you like. Shift-click selects several; Alt-drag duplicates; Delete removes the selection." },
   { id: "river",   label: "Rivers",     icon: "fa-solid fa-water",        hint: "Draw from the source to the mouth — rivers widen as they go. Alt-click a river to remove it." },
   { id: "road",    label: "Roads",      icon: "fa-solid fa-road",         hint: "Draw a road; it is painted dashed, like the map's own. Alt-click a road to remove it." },
   { id: "lords",   label: "Corruption", icon: "fa-solid fa-skull", hint: "Paint corrupted land: start inside an area to grow it, outside to make a new one (Alt rubs out). Click inside an area to name it, reveal it, or give it a lord — drag an NPC there." },

@@ -8,7 +8,7 @@ import { landMask } from "./seasons.js";
 import { refreshSmoke, teardownSmoke } from "./atlas-smoke.js";
 import { refreshNight, teardownNight } from "./night.js";
 import { transformFor } from "./calibration.js";
-import { atlasOf, layerOn, fromUV, mapRect, maskSampler, corruptionPower, corruptionReach, worldOf, wardsOf, setBlightFn, lordLayers, kmToPx, eyes, visibleOn, wardRadius } from "./atlas.js";
+import { atlasOf, layerOn, fromUV, mapRect, maskSampler, corruptionPower, corruptionReach, worldOf, wardsOf, setBlightFn, lordLayers, kmToPx, eyes, visibleOn, wardRadius, blightAtCanvas } from "./atlas.js";
 
 /** icon: Font Awesome solid glyph. */
 export const PLACE_TYPES = {
@@ -38,6 +38,9 @@ const TEXT_STYLE = {
   mountain: { upper: true,  size: 0.95, weight: "700", italic: false, fill: 0x5a3a22, spacing: 0.55, alpha: 0.85 },
   note:     { upper: false, size: 0.75, weight: "400", italic: true,  fill: 0x2e2018, spacing: 0.05, alpha: 0.9 }
 };
+/** Where a place's name sits around its seal ("free": wherever the GM dragged it). */
+export const NAME_SPOTS = { below: "Below", above: "Above", right: "Right", left: "Left", free: "Where I drag it", none: "No name" };
+export const nameScale = (p) => Math.max(0.3, Math.min(4, (p.nameSize ?? 100) / 100));
 export const ZOOMS = { 0: "Always", 1: "From medium zoom", 2: "Only up close" };
 
 const INK = 0x2e2018, PARCHMENT = 0xf2e4c4;
@@ -101,14 +104,25 @@ export async function drawPlaces() {
   drawWards(a);
   for (const p of a.places) {
     if (!gmView() && !p.revealed) continue;
-    const c = buildMarker(p, !isText(p.type) && blight(p.u, p.v) > 0.42);
-    root.addChild(c);
-    // selection ring for the GM's multi-select
-    const b = c.coreBounds ?? c.getLocalBounds(), ring = new PIXI.Graphics();
-    ring.lineStyle({ width: unit() * 0.08, color: 0xc8743f, alpha: 1 }).drawRoundedRect(b.x - unit() * 0.15, b.y - unit() * 0.15, b.width + unit() * 0.3, b.height + unit() * 0.3, unit() * 0.25);
-    ring.visible = selected.has(p.id); c.addChild(ring);
-    sprites.set(p.id, { c, place: p, ring });
+    putMarker(p, blight(p.u, p.v));
   }
+  refreshZoom();
+}
+function putMarker(p, depth) {
+  const c = buildMarker(p, !isText(p.type) && depth > 0.42);
+  root.addChild(c);
+  // selection ring for the GM's multi-select
+  const b = c.coreBounds ?? c.getLocalBounds(), ring = new PIXI.Graphics();
+  ring.lineStyle({ width: unit() * 0.08, color: 0xc8743f, alpha: 1 }).drawRoundedRect(b.x - unit() * 0.15, b.y - unit() * 0.15, b.width + unit() * 0.3, b.height + unit() * 0.3, unit() * 0.25);
+  ring.visible = selected.has(p.id); c.addChild(ring);
+  sprites.set(p.id, { c, place: p, ring });
+}
+/** Show a place with changes that aren't saved yet (while its window is open, or its name is dragged). */
+export function previewPlace(id, changes) {
+  const s = sprites.get(id); if (!s || !root || root.destroyed) return;
+  const p = { ...(atlasOf().places.find(q => q.id === id) ?? s.place), ...changes };
+  s.c.destroy({ children: true });
+  putMarker(p, blightAtCanvas(fromUV(p.u, p.v)));
   refreshZoom();
 }
 
@@ -124,8 +138,8 @@ function buildMarker(p, blighted = false) {
   if (isText(p.type)) {
     const st = TEXT_STYLE[p.type];
     const style = {
-      fontFamily: SERIF, fontWeight: st.weight, fontStyle: st.italic ? "italic" : "normal", fontSize: u * st.size,
-      fill: st.fill, letterSpacing: u * st.spacing, lineJoin: "round", stroke: PARCHMENT, strokeThickness: u * 0.1
+      fontFamily: SERIF, fontWeight: st.weight, fontStyle: st.italic ? "italic" : "normal", fontSize: u * st.size * nameScale(p),
+      fill: st.fill, letterSpacing: u * st.spacing * nameScale(p), lineJoin: "round", stroke: PARCHMENT, strokeThickness: u * 0.1
     };
     const text = st.upper ? String(p.name ?? "").toUpperCase() : String(p.name ?? "");
     const t = curvedText(text, style, (p.curve ?? 0) / 100);
@@ -148,13 +162,19 @@ function buildMarker(p, blighted = false) {
     const icon = new PIXI.Text(T.icon, { fontFamily: FA, fontWeight: "900", fontSize: r * 1.0, fill: ink });
     if (blighted) icon.alpha = 0.75;
     icon.resolution = 3; icon.anchor.set(0.5); c.addChild(icon);
-    if (p.name) {
+    c.sealBounds = c.getLocalBounds().clone();
+    const spot = p.nameSpot ?? "below", k = nameScale(p);
+    if (p.name && spot !== "none") {
       const t = new PIXI.Text(p.name, {
-        fontFamily: SERIF, fontWeight: "700", fontSize: u * 0.78, fill: blighted ? 0x1c1a19 : INK,
-        lineJoin: "round", stroke: blighted ? 0x8f8981 : PARCHMENT, strokeThickness: u * 0.2, align: "center"
+        fontFamily: SERIF, fontWeight: "700", fontSize: u * 0.78 * k, fill: blighted ? 0x1c1a19 : INK,
+        lineJoin: "round", stroke: blighted ? 0x8f8981 : PARCHMENT, strokeThickness: u * 0.2 * Math.sqrt(k), align: "center"
       });
-      t.resolution = 3; t.anchor.set(0.5, 0); t.position.set(0, r * 1.25);
+      t.resolution = 3; t.anchor.set(0.5);
+      const w = t.width / 2, h = t.height / 2;
+      const at = { below: [0, r * 1.25 + h], above: [0, -r * 1.2 - h], right: [r * 1.35 + w, 0], left: [-r * 1.35 - w, 0], free: [(p.nameX ?? 0) * u, (p.nameY ?? 1.3) * u] }[spot] ?? [0, r * 1.25 + h];
+      t.position.set(...at);
       c.addChild(t);
+      c.nameBounds = new PIXI.Rectangle(at[0] - w, at[1] - h, w * 2, h * 2); c.nameUnit = u;
     }
   }
   c.coreBounds = c.getLocalBounds().clone();   // clicks and the selection ring use the marker, not its ward
@@ -198,16 +218,18 @@ export function refreshZoom() {
   }
 }
 
-/** The place under a canvas point (markers only, the visible ones). */
-export function placeAt(pt) {
+/** The place under a canvas point (the visible ones): its seal or its name, whichever is closest. */
+export function placeAt(pt) { return hitPlace(pt)?.place ?? null; }
+/** The same, telling whether the name itself was hit: { place, name, at: [x, y] of the name in marker units }. */
+export function hitPlace(pt) {
   let best = null, bd = Infinity;
   for (const { c, place } of sprites.values()) {
     if (!c.visible) continue;
-    const b = c.coreBounds ?? c.getLocalBounds();
     const lx = pt.x - c.x, ly = pt.y - c.y;
-    if (lx >= b.x && lx <= b.x + b.width && ly >= b.y && ly <= b.y + b.height) {
-      const d = Math.hypot(lx, ly);
-      if (d < bd) { bd = d; best = place; }
+    for (const [b, name] of c.sealBounds ? [[c.sealBounds, false], [c.nameBounds, true]] : [[c.coreBounds ?? c.getLocalBounds(), false]]) {
+      if (!b || lx < b.x || lx > b.x + b.width || ly < b.y || ly > b.y + b.height) continue;
+      const cx = b.x + b.width / 2, cy = b.y + b.height / 2, d = Math.hypot(lx - cx, ly - cy) * (name ? 1 : 0.5);   // where they overlap, the seal wins
+      if (d < bd) { bd = d; best = { place, name, unit: c.nameUnit, at: name ? [cx / c.nameUnit, cy / c.nameUnit] : null }; }
     }
   }
   return best;
