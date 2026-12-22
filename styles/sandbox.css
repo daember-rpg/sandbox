@@ -456,3 +456,15 @@ body.ts-moment-on #interface, body.ts-moment-on .application, body.ts-moment-on 
 .ts-ward-hud .ts-rune-tools input[type="color"] { width: 34px; height: 24px; padding: 0; }
 .ts-ward-hud .ts-rune-tools a { cursor: pointer; text-decoration: underline; }
 .tarlan-sandbox.ts-ward-hud .ts-rune-tools button { padding: 0 10px; }
+
+.tarlan-sandbox.ts-area-hud:not(.ts-ward-hud) .ts-show { background: linear-gradient(#8f2018, #4d0f0f); border-color: #d8483c; color: #ffe9dc; }
+.tarlan-sandbox.ts-area-hud .ts-area-land { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center; font-size: 12px; color: rgba(232,217,181,.75); }
+.tarlan-sandbox.ts-area-hud .ts-area-land input { height: 26px; }
+.tarlan-sandbox.ts-area-hud .ts-area-past { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 12px; color: rgba(232,217,181,.65); }
+.tarlan-sandbox.ts-area-hud .ts-area-past img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; border: 1px solid #7a5a34; }
+.tarlan-sandbox.ts-area-hud .ts-area-past img.fell { filter: grayscale(1) brightness(.75); }
+#tarlan-sandbox-moment .tsm-face { width: clamp(84px, 13vh, 150px); aspect-ratio: 1; margin: 0 auto 1.6vh; border-radius: 50%; overflow: hidden; border: 3px solid #b3241f; box-shadow: 0 0 0 4px rgba(10,6,6,.85), 0 0 44px rgba(190,40,25,.55); transform: scale(.86); transition: transform 1.8s cubic-bezier(.2,.7,.2,1); }
+#tarlan-sandbox-moment.named .tsm-face { transform: none; }
+#tarlan-sandbox-moment .tsm-face img { display: block; width: 100%; height: 100%; object-fit: cover; border: 0; }
+#tarlan-sandbox-moment .tsm-face.dead { border-color: #8d8375; box-shadow: 0 0 0 4px rgba(10,6,6,.85), 0 0 40px rgba(255,214,130,.35); }
+#tarlan-sandbox-moment .tsm-face.dead img { filter: grayscale(1) contrast(.95) brightness(.8); }

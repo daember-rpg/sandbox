@@ -11,7 +11,7 @@ const TOOLS = [
   { id: "place",   label: "Places",     icon: "fa-solid fa-location-dot", hint: "Click the map to add a place; click one to edit, drag to move. Drag its name to put it wherever you like. Shift-click selects several; Alt-drag duplicates; Delete removes the selection." },
   { id: "river",   label: "Rivers",     icon: "fa-solid fa-water",        hint: "Draw from the source to the mouth — rivers widen as they go. Alt-click a river to remove it." },
   { id: "road",    label: "Roads",      icon: "fa-solid fa-road",         hint: "Draw a road; it is painted dashed, like the map's own. Alt-click a road to remove it." },
-  { id: "lords",   label: "Corruption", icon: "fa-solid fa-skull", hint: "Paint corrupted land: start inside an area to grow it, outside to make a new one (Alt rubs out). Click inside an area to name it, reveal it, or give it a lord — drag an NPC there." },
+  { id: "lords",   label: "Corruption", icon: "fa-solid fa-skull", hint: "Paint corrupted land: start inside an area to grow it, outside to make a new one (Alt rubs out). Click inside an area to name it, reveal it, give it a lord (drag an NPC there) and unleash it before your players — until then only you see it." },
   { id: "heal",    label: "Heal",       icon: "fa-solid fa-seedling",     hint: "Paint the land back to life — it rubs out corruption wherever you pass." },
   { id: "ward",    label: "Wards",      icon: "fa-solid fa-shield-halved", hint: "Click the map to raise a circle of protection — a ritual, an artifact, a relic. The corruption cannot touch the land inside. Click a circle to edit it, drag it to move it." },
   { id: "erase",   label: "Eraser",     icon: "fa-solid fa-eraser",       hint: "Click a place, river or road to remove it." },

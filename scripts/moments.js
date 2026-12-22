@@ -7,8 +7,9 @@
  * do its work, and the name appear. Then their view goes back to where it was.
  */
 import { MODULE_ID } from "./constants.js";
-import { fromUV, mapRect, worldOf, toArea, kmToPx, newId } from "./atlas.js";
+import { atlasOf, fromUV, mapRect, worldOf, toArea, kmToPx, newId, grownMask, wardsOf } from "./atlas.js";
 import { SCRIPTS, scriptOf, colorOf, inscriptionOf, layRunes, drawGlyph } from "./runes.js";
+import { landMask } from "./seasons.js";
 import { transformFor } from "./calibration.js";
 
 const FLAG = "moment";
@@ -18,7 +19,8 @@ const KINDS = {
   ward:     { id: 1, secs: 6.4, fit: 2.9, min: 0.02, tone: "gold" },
   place:    { id: 2, secs: 5.2, fit: 5.5, min: 0.03, tone: "gold" },
   wardfall: { id: 3, secs: 5.6, fit: 2.9, min: 0.02, tone: "blood" },
-  rise:     { id: 4, secs: 6.0, fit: 2.7, min: 0.06, tone: "blood" }
+  rise:     { id: 4, secs: 6.6, fit: 2.7, min: 0.06, tone: "blood" },   // a lord takes (or takes back) his land
+  emerge:   { id: 5, secs: 6.6, fit: 2.7, min: 0.06, tone: "blood" }    // corruption breaks out, with or without a lord
 };
 const setting = (k, d) => { try { return game.settings.get(MODULE_ID, k); } catch { return d; } };
 
@@ -49,10 +51,10 @@ export async function askToShow(title, html, show = true) {
 /** GM: play a moment for everyone looking at this map. u, v (and r) are in that scene's map coordinates. */
 export async function tellMoment(m, scene = canvas.scene) {
   if (!game.user.isGM || !scene) return;
-  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, ...m, id: newId() } });
+  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, img: null, grow: false, lord: null, far: null, ...m, id: newId() } });
 }
 /** When, after a moment is told, the map itself should change: under the flash, never before it (ms). */
-export const TURN = { fall: 2750, rise: 2600, ward: 3300, wardfall: 2600, place: 1800 };
+export const TURN = { fall: 2750, rise: 4600, emerge: 4600, ward: 3300, wardfall: 2600, place: 1800 };
 export const turnOf = (kind) => new Promise(r => setTimeout(r, TURN[kind] ?? 0));
 /** Does this scene change carry a moment? And is it nothing but a moment (so the map needn't be repainted)? */
 export function momentIn(changes) {
@@ -67,6 +69,7 @@ export function onMoment(scene) {
   if (!m || !canvas?.ready) return;
   const kind = KINDS[m.kind]; if (!kind) return;
   let { u, v } = m, frac = m.r;
+  const spread = m.grow ? { scene, id: m.lord, u: m.u, v: m.v, far: m.far, area: scene.id === canvas.scene.id ? null : worldOf()?.area ?? null } : null;
   if (m.km && scene.id !== canvas.scene.id) { const T = transformFor(scene); frac = m.km / (T ? T.kmPerPx * T.rect.width : 1500); }
   if (scene.id !== canvas.scene.id) {
     const w = worldOf(); if (w?.scene.id !== scene.id) return;
@@ -74,7 +77,7 @@ export function onMoment(scene) {
     if (u < 0 || v < 0 || u > 1 || v > 1) return;
     if (frac) frac = Math.min(0.5, frac / (w.area.u1 - w.area.u0));
   } else if (m.km) frac = kmToPx(m.km) / mapRect().width;
-  play({ ...m, u, v, R: Math.max(kind.min, frac ?? 0) * mapRect().width, exact: !!m.km && frac ? frac * mapRect().width : null });
+  play({ ...m, spread, u, v, R: Math.max(kind.min, frac ?? 0) * mapRect().width, exact: !!m.km && frac ? frac * mapRect().width : null });
 }
 
 /* ---------------------------------------------------------------- the effect */
@@ -88,7 +91,7 @@ void main() { vP = aUv; gl_Position = vec4((projectionMatrix * translationMatrix
 const FRAG = `
 precision highp float;
 varying vec2 vP;
-uniform float uT, uKind, uSeed;
+uniform float uT, uKind, uSeed, uBlob;
 uniform vec3 uGold;
 #define TAU 6.2831853
 float h(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -164,16 +167,69 @@ void main() {
     dark = ss(edge - 0.10, edge + 0.30, r + (f - 0.5) * 0.75) * ss(1.6, 2.3, t) * (1.0 - ss(1.05, 1.45, r)) * (1.0 - ss(4.4, 5.5, t)) * 0.9;
   } else {                                            // a lord rises again
     float b = max(0.0, t - 0.5), front = 1.45 * (1.0 - exp(-b * 0.8)), f = fbm(dir * (2.0 + r * 1.2 - t * 0.55) + uSeed);
-    dark = ss(front + 0.12, front - 0.40, r + (f - 0.5) * 0.7) * ss(0.2, 0.8, t) * (1.0 - ss(4.2, 5.9, t)) * 0.94;
+    dark = ss(front + 0.12, front - 0.40, r + (f - 0.5) * 0.7) * ss(0.2, 0.8, t) * (1.0 - ss(3.4, 5.4, t)) * 0.94 * uBlob;
     float beat = pow(max(0.0, sin(t * 3.4)), 6.0);
-    add += blood * exp(-r * r * 16.0) * (0.35 + 0.9 * beat) * ss(0.3, 1.0, t) * (1.0 - ss(4.4, 5.8, t));
-    add += blood * ring(r, front, 0.05) * exp(-b * 0.8) * 0.5;
+    add += blood * exp(-r * r * 22.0) * (0.35 + 0.9 * beat) * (uKind > 4.5 ? 0.45 : 1.0) * ss(0.3, 1.0, t) * (1.0 - ss(4.4, 5.8, t));
+    add += blood * ring(r, front, 0.05) * exp(-b * 0.8) * 0.5 * uBlob;
   }
   dark = clamp(dark * fade, 0.0, 1.0); add *= fade;
   // premultiplied: darkness covers; light adds, but covers a little too, so gold stays gold over green land
   float cover = clamp(max(add.r, max(add.g, add.b)) * 0.55, 0.0, 0.8);
   gl_FragColor = vec4(vec3(0.02, 0.013, 0.022) * dark + add * 0.92, max(dark, cover));
 }`;
+
+/**
+ * The stain itself, in the very shape the GM painted: it wells up at its heart and runs outwards in
+ * tongues, a red-hot rim ahead of it, until it lies exactly where the map will show it from now on.
+ */
+const GROW_VERT = `
+precision mediump float;
+attribute vec2 aVertexPosition; attribute vec2 aUv;
+uniform mat3 translationMatrix, projectionMatrix;
+varying vec2 vUv;
+void main() { vUv = aUv; gl_Position = vec4((projectionMatrix * translationMatrix * vec3(aVertexPosition, 1.0)).xy, 0.0, 1.0); }`;
+const GROW_FRAG = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uLand;       // the finished stain (red = density)
+uniform vec2 uHeart; uniform float uFar, uAspect, uT, uFade;
+float h(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float n(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h(i), h(i + vec2(1, 0)), u.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), u.x), u.y); }
+float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n(p); p = p * 2.03 + 3.7; a *= 0.5; } return s; }
+void main() {
+  if (vUv.x < 0.0 || vUv.y < 0.0 || vUv.x > 1.0 || vUv.y > 1.0) discard;
+  float d = texture2D(uLand, vUv).r;
+  if (d < 0.10) discard;
+  vec2 p = vUv * vec2(uAspect, 1.0), to = (vUv - uHeart) * vec2(1.0, 1.0 / uAspect);
+  float grain = fbm(p * 26.0), veins = 1.0 - abs(2.0 * fbm(p * 14.0 + 5.0) - 1.0);
+  float r = length(to) / uFar + (grain - 0.5) * 0.34 - pow(veins, 4.0) * 0.20;    // it runs ahead along veins
+  float x = clamp((uT - 0.30) / 3.6, 0.0, 1.0), front = -0.25 + 1.65 * (1.0 - pow(1.0 - x, 1.35));
+  float body = smoothstep(0.27, 0.42, d + (grain - 0.5) * 0.35), in0 = smoothstep(front + 0.015, front - 0.05, r) * body;
+  float rim = exp(-pow((r - front) / 0.045, 2.0)) * body * (1.0 - smoothstep(0.86, 1.0, x));
+  float churn = fbm(p * 9.0 + vec2(uT * 0.25, -uT * 0.18));
+  vec3 ink = vec3(0.045, 0.040, 0.048) + churn * 0.05;
+  float a = in0 * 0.93 * uFade;
+  vec3 hot = vec3(0.95, 0.20, 0.07) * rim * 0.95 + vec3(1.0, 0.55, 0.25) * pow(rim, 5.0) * 0.5;
+  vec3 crack = vec3(0.75, 0.12, 0.05) * pow(veins, 9.0) * exp(-max(0.0, front - r) * 5.0) * in0 * (1.0 - smoothstep(0.8, 1.0, x)) * 0.9;
+  gl_FragColor = vec4(ink * a + (hot + crack) * uFade, max(a, rim * 0.5 * uFade));
+}`;
+async function growMesh({ scene, id, u, v, far, area }) {
+  const a = atlasOf(scene), l = a.lords.find(q => q.id === id); if (!l?.domain) return null;
+  const land = await landMask(scene).catch(() => null);
+  const cnv = await grownMask(null, 0, land, wardsOf(a, scene), [{ id, domain: l.domain, u: l.u, v: l.v, creep: 1, cleanse: 0 }]);
+  if (!cnv || !canvas?.ready) return null;
+  // a copy of our own: the mask cache may let go of its canvas while this is still on screen
+  const own = document.createElement("canvas"); own.width = cnv.width; own.height = cnv.height; own.getContext("2d").drawImage(cnv, 0, 0);
+  const r = mapRect(), A = area ?? { u0: 0, v0: 0, u1: 1, v1: 1 };
+  const geom = new PIXI.Geometry()
+    .addAttribute("aVertexPosition", [r.x, r.y, r.x + r.width, r.y, r.x + r.width, r.y + r.height, r.x, r.y + r.height], 2)
+    .addAttribute("aUv", [A.u0, A.v0, A.u1, A.v0, A.u1, A.v1, A.u0, A.v1], 2).addIndex([0, 1, 2, 0, 2, 3]);
+  const tex = PIXI.Texture.from(own), mesh = new PIXI.Mesh(geom, PIXI.Shader.from(GROW_VERT, GROW_FRAG, { uLand: tex, uHeart: new Float32Array([u, v]), uFar: Math.max(0.02, far ?? 0.2), uAspect: own.width / own.height, uT: 0, uFade: 1 }));
+  mesh.eventMode = "none"; mesh.name = `${MODULE_ID}-growth`;
+  mesh.once("destroyed", () => tex.destroy(true));
+  return mesh;
+}
 
 let playing = null;
 export const momentPlaying = () => !!playing;
@@ -187,7 +243,14 @@ function stage(m) {
   const kind = KINDS[m.kind], quiet = !setting("moments", true);
   const at = fromUV(m.u, m.v), R = m.exact ?? m.R;
   const back = { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x };
-  const timers = []; let done = false, mesh = null, tick = null;
+  const timers = []; let done = false, mesh = null, tick = null, growth = null;
+  if (m.spread) growMesh(m.spread).then(g => {
+    if (!g) return; if (done) return g.destroy();
+    growth = g;
+    // on the land, under the seals and names
+    const under = canvas.interface.children.findIndex(c => c.name === `${MODULE_ID}-places`);
+    canvas.interface.addChildAt(g, Math.max(0, under));
+  }).catch(err => console.warn(`${MODULE_ID} | moment`, err));
   const after = (ms, fn) => timers.push(setTimeout(fn, ms));
   const me = playing = { skip: (replaced = false) => end(replaced) };
 
@@ -207,7 +270,7 @@ function stage(m) {
     const s = R * 2, geom = new PIXI.Geometry()
       .addAttribute("aVertexPosition", [-s, -s, s, -s, s, s, -s, s], 2)
       .addAttribute("aUv", [-2, -2, 2, -2, 2, 2, -2, 2], 2).addIndex([0, 1, 2, 0, 2, 3]);
-    mesh = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uT: 0, uKind: kind.id, uGold: hue, uSeed: (m.id?.charCodeAt(0) ?? 7) % 17 }));
+    mesh = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uT: 0, uKind: kind.id, uGold: hue, uBlob: m.spread ? 0 : 1, uSeed: (m.id?.charCodeAt(0) ?? 7) % 17 }));
     mesh.position.set(at.x, at.y); mesh.eventMode = "none"; mesh.name = `${MODULE_ID}-moment`; mesh.zIndex = 2000;
     canvas.interface.addChild(mesh);
     // the runes of this very circle catch fire one after the other as the line passes them
@@ -224,6 +287,7 @@ function stage(m) {
     }
     tick = (dt) => { if (mesh && !mesh.destroyed) {
       const t = mesh.shader.uniforms.uT += Math.min(dt, 6) / 60;
+      if (growth && !growth.destroyed) { growth.shader.uniforms.uT = t; growth.shader.uniforms.uFade = 1 - Math.min(1, Math.max(0, (t - 4.6) / 1.3)); }
       for (const q of runes) { const k = t - q.when; q.c.alpha = k < 0 ? 0 : Math.min(1, k * 5) * (1 - Math.min(1, Math.max(0, (t - 4.6) / 1.4))); q.c.scale.set(1 + 0.7 * Math.exp(-Math.max(0, k) * 5)); q.halo.alpha = 0.5 + 1.5 * Math.exp(-Math.max(0, k) * 2.2); }
     } };
     canvas.app.ticker.add(tick);
@@ -236,6 +300,7 @@ function stage(m) {
     timers.forEach(clearTimeout);
     if (tick) canvas?.app?.ticker?.remove(tick);
     if (mesh && !mesh.destroyed) mesh.destroy({ children: true });
+    if (growth && !growth.destroyed) growth.destroy();
     document.getElementById("tarlan-sandbox-moment")?.classList.add("out");
     document.body.classList.remove("ts-moment-on");
     setTimeout(() => { if (playing === null || playing === me) document.getElementById("tarlan-sandbox-moment")?.remove(); }, 900);
@@ -253,6 +318,7 @@ function curtain(m, kind, lead) {
   el.id = "tarlan-sandbox-moment"; el.className = kind.tone; el.setAttribute("role", "status");
   const title = document.createElement("div"); title.className = "tsm-title";
   const add = (cls, text) => { if (!text) return; const d = document.createElement("div"); d.className = cls; d.textContent = text; title.append(d); };
+  if (m.img) { const f = document.createElement("div"), i = document.createElement("img"); f.className = `tsm-face ${m.kind === "fall" ? "dead" : ""}`; i.alt = ""; i.onerror = () => f.remove(); i.src = m.img; f.append(i); title.append(f); }
   add("tsm-over", m.over); add("tsm-name", m.name); title.append(Object.assign(document.createElement("i"), { className: "tsm-rule" })); add("tsm-sub", m.sub);
   el.append(title);
   document.body.append(el);
@@ -297,5 +363,6 @@ export function score(ctx, out, kind, vol, pitch = 1) {
   else if (kind === "ward") { pad(0, [196, 293.7], 5.4); bells(0.1, [392, 440, 493.9, 587.3, 659.3, 784], 0.08, 0.36); boom(2.3, 0.45); bells(2.35, [784, 987.8, 1174.7], 0.12, 0.05); }
   else if (kind === "place") { pad(0, [174.6, 261.6, 349.2], 4.6, 0.08); bells(0.7, [523.3, 698.5, 1046.5], 0.11, 0.16); }
   else if (kind === "wardfall") { bells(0, [784, 740], 0.08, 0.5); for (let i = 0; i < 7; i++) tone(1300 + i * 217, 1 + i * 0.12, 0.5, 0.05, { type: "triangle", to: 700 + i * 90 }); boom(1.8, 0.7); pad(1.9, [73.4, 77.8, 110], 3.4, 0.14); }
+  else if (kind === "rise" || kind === "emerge") { wind(0, 3.4, 0.42, 60, 520, 0.8); boom(0.3, 0.7); boom(1.7, 0.55); boom(3.4, 0.95); pad(0.3, kind === "rise" ? [65.4, 69.3, 98, 138.6] : [65.4, 69.3, 98], 5.6, 0.15); }
   else { boom(0.4, 0.8); boom(2.3, 0.6); boom(4.1, 0.45); pad(0.4, [65.4, 69.3, 98], 5.2, 0.15); wind(0.4, 4, 0.25, 90, 420, 0.5); }
 }

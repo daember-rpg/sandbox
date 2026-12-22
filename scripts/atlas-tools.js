@@ -604,6 +604,7 @@ export function registerCartoInput() {
     if (dragLord) {
       const d = dragLord; dragLord = null; swallow(e);
       if (d.moved) { const { u, v } = toUV(cpt(e)); moveHome("lords", d.lord.id, u, v); }
+      else openAreaHud(d.lord.id, { x: e.clientX, y: e.clientY });
       return;
     }
     if (dragPlace) {
@@ -626,6 +627,7 @@ export function registerCartoInput() {
       const st = areaStroke; areaStroke = null;
       if (!st.moved) { if (st.hit) openAreaHud(st.hit, st.client); return; }
       if (st.frozen) return;
+      st.end = { x: e.clientX, y: e.clientY };
       commitArea(st);
       return;
     }
@@ -850,25 +852,60 @@ export async function removeLord(id) {
   await save(a => { a.lords = a.lords.filter(q => q.id !== id); }, h.scene);
   return true;
 }
-/** Give a lord his NPC: the actor's name and portrait, placed where it was dropped (or the area's heart). */
+const DEFAULT_NAME = /^(Corrupted|Blighted) area|^Corruption Lord/;
+/** What the players may call this land: the name the GM gave it, never "Corrupted area 3". */
+const landOf = (l) => l.land || (!l.actor && !DEFAULT_NAME.test(l.name ?? "") ? l.name : "") || "";
+/**
+ * An NPC takes a corrupted area: the first lord of a land without one, a usurper in place of a living
+ * lord, or — on land whose lord has fallen — a new one, and the corruption comes back with him.
+ */
 export async function assignLordActor(id, actor, pt = null) {
   const h = homeOf("lords", id); if (!h) return;
+  const l = h.item, fallen = l.alive === false, other = l.actor && l.actor !== actor.uuid;
+  if (fallen && !other && l.actor) return restoreLord(id);
+  let show = false;
+  if (fallen || other) {
+    const land = landOf(l) || "this land";
+    const ask = await askToShow(fallen ? `${actor.name} claims ${land}` : `${actor.name} overthrows ${l.name}`,
+      fallen ? `<p><b>${esc(l.name)}</b> has fallen here. With <b>${esc(actor.name)}</b> the corruption takes the whole area back.</p>` : `<p><b>${esc(actor.name)}</b> rules here from now on, in place of <b>${esc(l.name)}</b>.</p>`, l.revealed && !l.secret);
+    if (!ask) return;
+    show = ask.show;
+  }
   let at = null;
   if (pt) { const { u, v } = toUV(pt); at = homeUV(h, u, v); }
-  else if (!Number.isFinite(h.item.u)) {
-    at = await domainCenter(h.item.domain);
+  else if (!Number.isFinite(l.u) || fallen) {
+    at = await domainCenter(l.domain);
     // on an area map the heart may lie elsewhere in the world: seat him where the panel was opened instead
     if (at && h.area && hudAt) { const q = toArea(h.area, at.u, at.v); if (q.u < 0 || q.v < 0 || q.u > 1 || q.v > 1) at = homeUV(h, hudAt.u, hudAt.v); }
   }
   const portrait = (actor.img && !actor.img.includes("mystery-man")) ? actor.img : (actor.prototypeToken?.texture?.src || actor.img);   // the portrait, not the framed token
-  await updateHome("lords", id, { actor: actor.uuid, name: actor.name, img: portrait, ...(at ? { u: +at.u.toFixed(5), v: +at.v.toFixed(5) } : {}) });
+  const next = { actor: actor.uuid, name: actor.name, img: portrait, land: landOf(l), alive: true, defeatedDay: null,
+    ...(at ? { u: +at.u.toFixed(5), v: +at.v.toFixed(5) } : {}), ...(show ? { revealed: true, secret: false } : other || fallen ? { revealed: false } : {}),
+    past: other ? [...(l.past ?? []), { name: l.name, img: l.img, actor: l.actor, fell: fallen, day: fallen ? l.defeatedDay ?? today() : today() }].slice(-12) : l.past ?? [] };
+  if (show) {
+    await tellMoment({ kind: "rise", ...await stageOf({ ...h, item: { ...l, ...next } }), grow: fallen, name: actor.name, img: portrait, sub: fallen ? `claims ${next.land || "the land of the fallen"}` : `overthrows ${l.name}` }, h.scene);
+    await turnOf("rise");
+  }
+  await updateHome("lords", id, next, h);
+}
+/** Everyone watches the corruption break out in the shape it was painted (and meets its lord, if he is to be seen). */
+export async function unleashArea(id) {
+  const h = homeOf("lords", id); if (!h) return;
+  const l = h.item, land = landOf(l), hidden = !!l.secret, lord = !!l.actor;
+  closeAreaHud(); setCartoTool(null);
+  const words = lord ? { name: l.name, img: l.img, sub: hidden ? `takes ${land || "this land"}` : `rules ${land || "this land"}` } : land ? { name: land, sub: "is lost to the corruption" } : { name: "The corruption spreads", sub: "" };
+  const kind = lord ? "rise" : "emerge";
+  await tellMoment({ kind, ...await stageOf(h), grow: hidden || !lord, ...words }, h.scene);
+  await turnOf(kind);
+  await updateHome("lords", id, { secret: false, ...(lord ? { revealed: true } : {}) }, h);
 }
 /** Where a lord sits and how far his land reaches, for the camera (world map coordinates of his home scene). */
 async function stageOf(h) {
   const l = h.item, info = l.domain ? (await preloadDomains([l.domain]), domainInfoSync(l.domain)) : null;
   const u = Number.isFinite(l.u) ? l.u : info?.cu ?? 0.5, v = Number.isFinite(l.v) ? l.v : info?.cv ?? 0.5;
   const [x0, y0, x1, y1] = info?.box ?? [u - 0.05, v - 0.05, u + 0.05, v + 0.05];
-  return { u, v, r: Math.max(0.03, Math.min(0.35, Math.hypot(x1 - x0, y1 - y0) * 0.5)) };
+  const k = h.scene.width / h.scene.height || 4 / 3, far = Math.max(...[[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([a, b]) => Math.hypot(a - u, (b - v) / k)));
+  return { u, v, far: +far.toFixed(4), lord: l.id, r: Math.max(0.03, Math.min(0.35, Math.hypot(x1 - x0, y1 - y0) * 0.5)) };
 }
 /** The lord falls: his land starts to heal from where he fell — and everyone may watch it happen. */
 export async function defeatLord(id) {
@@ -876,7 +913,7 @@ export async function defeatLord(id) {
   const l = h.item, days = Number.isFinite(l.cleanseDays) ? l.cleanseDays : LORD_DEFAULTS.cleanseDays;
   const ask = await askToShow(`${l.name} is defeated`, `<p>The corruption starts to lift from where he fell and is gone from this area ${days > 0 ? `in <b>${days} days</b>` : "<b>at once</b>"} (change this in the area's panel).</p>`, l.revealed && !l.secret);
   if (!ask) return;
-  if (ask.show) { await tellMoment({ kind: "fall", ...await stageOf(h), name: l.name, sub: "has fallen — the land begins to heal" }, h.scene); await turnOf("fall"); }
+  if (ask.show) { await tellMoment({ kind: "fall", ...await stageOf(h), name: l.name, img: l.img, sub: `has fallen — ${landOf(l) || "the land"} begins to heal` }, h.scene); await turnOf("fall"); }
   await updateHome("lords", id, { alive: false, defeatedDay: today(), ...(ask.show ? { revealed: true, secret: false } : {}) }, h);
   ChatMessage.create({ speaker: { alias: "The Corruption" }, whisper: (ask.show || (l.revealed && !l.secret)) ? [] : ChatMessage.getWhisperRecipients("GM"),
     content: `<p><b>${esc(l.name)} has fallen.</b> The ash begins to lift; day by day the corruption recedes from the land he held.</p>` });
@@ -889,7 +926,7 @@ export async function restoreLord(id) {
   const h = homeOf("lords", id); if (!h) return;
   const ask = await askToShow(`${h.item.name} rises again`, "<p>The corruption takes this whole area back.</p>", false);
   if (!ask) return;
-  if (ask.show) { await tellMoment({ kind: "rise", ...await stageOf(h), name: h.item.name, sub: "rises again" }, h.scene); await turnOf("rise"); }
+  if (ask.show) { await tellMoment({ kind: "rise", ...await stageOf(h), grow: true, name: h.item.name, img: h.item.img, sub: landOf(h.item) ? `rises again in ${landOf(h.item)}` : "rises again" }, h.scene); await turnOf("rise"); }
   await updateHome("lords", id, { alive: true, defeatedDay: null, ...(ask.show ? { revealed: true, secret: false } : {}) }, h);
 }
 
@@ -924,7 +961,6 @@ async function dropActor(data) {
   if (!target) return ui.notifications.info("Drop him inside a corrupted area.");
   await assignLordActor(target, actor, pt);
   selectLord(target);
-  ui.notifications.info(`${actor.name} now rules this domain.`);
 }
 
 /* ---------------------------------------------------------------- lords on Foundry Regions */
@@ -997,7 +1033,7 @@ export async function lordsFromRegions() {
   for (const region of free) {
     const domain = rasterRegion(region), heart = await domainCenter(domain);
     made.push({ id: newId(), name: region.name, actor: null, img: null, regionId: region.id, domain,
-      u: null, v: null, alive: true, day0: today(), revealed: false, ...LORD_DEFAULTS });
+      u: null, v: null, alive: true, day0: today(), revealed: false, secret: true, ...LORD_DEFAULTS });
   }
   await save(a => { a.lords.push(...made); });
   selectLord(made[0].id);
@@ -1062,12 +1098,22 @@ async function commitArea(st) {
     const id = newId(), names = new Set(atlasOf(scene).lords.map(l => l.name));
     let n = 1; while (names.has(`Corrupted area ${n}`)) n++;
     await save(a => { a.lords.push({ id, name: `Corrupted area ${n}`, actor: null, img: null, u: null, v: null, domain: url,
-      alive: true, day0: today(), revealed: false, ...LORD_DEFAULTS }); }, scene);
-    carto.lordId = id;
+      alive: true, day0: today(), revealed: false, secret: true, ...LORD_DEFAULTS }); }, scene);
+    carto.lordId = id; st.made = id;
   }
   hideBrush();
   await preloadDomains(visibleOn("lords").map(l => l.domain));
   refreshAreaOverlays(); emit();
+  if (st.made && !areaStroke && carto.tool === "lords") openAreaHud(st.made, besideArea(st.made) ?? st.end ?? st.client);
+}
+/** A spot on screen next to an area, so its panel never covers what is being painted. */
+function besideArea(id) {
+  const h = homeOf("lords", id), info = domainInfoSync(h?.item.domain); if (!info) return null;
+  const [x0, y0, x1] = info.box, m = canvas.stage.worldTransform;
+  const at = (u, v) => { const q = h.area ? toArea(h.area, u, v) : { u, v }, p = fromUV(q.u, q.v); return m.apply(new PIXI.Point(p.x, p.y)); };
+  const a = at(x0, y0), b = at(x1, y0), y = Math.max(40, a.y);
+  if (b.x + 320 < window.innerWidth) return { x: b.x, y };
+  return a.x > 330 ? { x: a.x - 330, y } : null;
 }
 
 /** While the tool is on, every area shows as a red wash (the selected one stronger) so you can see what you painted. */
@@ -1115,9 +1161,11 @@ function openAreaHud(id, at, keep = false) {
   hud.innerHTML = `
     <header><input type="text" name="name" value="${esc(l.name)}"><button type="button" data-a="close" title="Close"><i class="fa-solid fa-xmark"></i></button></header>
     <div class="ts-area-lord ${l.actor ? "has" : ""}" data-drop>
-      ${l.actor ? `<img src="${esc(l.img)}" alt=""><div><b>${esc(l.name)}</b><small>${dead ? "Fallen" : "Rules this area"}</small></div>`
+      ${l.actor ? `<img src="${esc(l.img)}" alt=""><div><b>${esc(l.name)}</b><small>${dead ? "Fallen. Drag another NPC here and he claims this land" : "Rules this area. Drag another NPC here to overthrow him"}</small></div>`
         : `<i class="fa-solid fa-user-plus"></i><div><b>Add a lord</b><small>Drag an NPC from the sidebar here</small></div>`}
     </div>
+    ${l.actor ? `<label class="ts-area-land">His land <input type="text" name="land" value="${esc(l.land)}" placeholder="e.g. The Vale of Ash"></label>` : ""}
+    ${l.past?.length ? `<div class="ts-area-past"><span>Before him</span>${l.past.map(q => `<img src="${esc(q.img)}" alt="" class="${q.fell ? "fell" : ""}" title="${esc(q.name)} — ${q.fell ? "fallen" : "overthrown"}">`).join("")}</div>` : ""}
     ${dead ? (lordFade(l) >= 1 ? `<p class="ts-area-status"><i class="fa-solid fa-seedling"></i> The lord has fallen; this land is clean.</p>`
       : `<p class="ts-area-status"><i class="fa-solid fa-seedling"></i> The corruption is lifting — ${Math.round(lordFade(l) * 100)}%, clean in ${lordDaysLeft(l)} ${lordDaysLeft(l) === 1 ? "day" : "days"}. <a data-a="cleannow">Clean now</a></p>`) : ""}
     ${l.actor ? `<label class="ts-area-fade">Fades over <input type="number" name="cleanseDays" min="0" max="365" value="${Number.isFinite(l.cleanseDays) ? l.cleanseDays : LORD_DEFAULTS.cleanseDays}"> days after he falls</label>` : ""}
@@ -1125,6 +1173,7 @@ function openAreaHud(id, at, keep = false) {
       <button type="button" data-a="secret" class="${l.secret ? "" : "on"}" title="${l.secret ? "Only you see this corruption" : "Players see the corrupted land"}"><i class="fa-solid ${l.secret ? "fa-eye-slash" : "fa-eye"}"></i> The land</button>
       ${l.actor ? `<button type="button" data-a="eye" class="${l.revealed && !l.secret ? "on" : ""}" ${l.secret ? "disabled" : ""} title="${l.revealed ? "Players see the lord's seal" : "Players don't know who rules here"}"><i class="fa-solid ${l.revealed && !l.secret ? "fa-eye" : "fa-eye-slash"}"></i> The lord</button>` : ""}
     </div>
+    ${dead ? "" : `<button type="button" class="ts-show" data-a="unleash"><i class="fa-solid fa-wand-sparkles"></i> ${l.secret ? "Unleash it before everyone" : l.actor && !l.revealed ? "Reveal its lord to everyone" : "Show it to everyone again"}</button>`}
     <footer>
       <span></span>
       ${l.actor ? (dead ? `<button type="button" data-a="restore"><i class="fa-solid fa-rotate-left"></i> Rises again</button>`
@@ -1132,9 +1181,12 @@ function openAreaHud(id, at, keep = false) {
       <button type="button" data-a="delete" title="Delete this area"><i class="fa-solid fa-trash"></i></button>
     </footer>`;
   document.body.appendChild(hud);
+  hud.style.top = `${Math.max(10, Math.min(parseFloat(hud.style.top), window.innerHeight - hud.offsetHeight - 10))}px`;
   const on = (sel, ev, fn) => hud.querySelector(sel)?.addEventListener(ev, fn);
   on('[name="name"]', "change", (e) => updateLord(id, { name: e.target.value.trim() || l.name }));
   on('[data-a="close"]', "click", () => { closeAreaHud(); refreshAreaOverlays(); });
+  on('[data-a="unleash"]', "click", () => unleashArea(id));
+  on('[name="land"]', "change", (e) => updateLord(id, { land: e.target.value.trim() }));
   on('[data-a="secret"]', "click", () => updateLord(id, { secret: !l.secret }));
   on('[data-a="eye"]', "click", () => updateLord(id, { revealed: !l.revealed }));
   on('[data-a="defeat"]', "click", () => defeatLord(id));
