@@ -7,6 +7,7 @@
 import { MODULE_ID } from "./constants.js";
 import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains, visibleOn, homeOf, toArea, toWorldUV } from "./atlas.js";
 import { mapTexture, landMask, applySeasons } from "./seasons.js";
+import { SCRIPTS, scriptOf, colorOf, runesSVG, plain, downloadAlphabet } from "./runes.js";
 import { tellMoment, askToShow, turnOf } from "./moments.js";
 import { placeAt, hitPlace, previewPlace, NAME_SPOTS, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, WARD_KINDS } from "./atlas-places.js";
 
@@ -1156,11 +1157,12 @@ function openAreaHud(id, at, keep = false) {
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && hud) closeAreaHud(); });
 
 /* ---------------------------------------------------------------- circles of protection (rituals, artifacts, relics) */
+let lastScript = "dwarven";
 async function createWard(pt, client) {
   const { u, v } = toUV(pt);
   if (u < 0 || v < 0 || u > 1 || v > 1) return;
   const id = newId(), w = worldOf(), at = homeUV(w, u, v);   // on an area map the circle stands on the world map
-  await save(a => { a.wards.push({ id, name: "Circle of protection", kind: "ritual", km: 25, ...at, item: null, broken: false, revealed: false }); }, w?.scene ?? canvas.scene);
+  await save(a => { a.wards.push({ id, name: "Circle of protection", kind: "ritual", script: lastScript, inscription: "", color: null, km: 25, ...at, item: null, broken: false, revealed: false }); }, w?.scene ?? canvas.scene);
   openWardHud(id, client);
 }
 export const updateWard = (id, changes) => updateHome("wards", id, changes);
@@ -1168,7 +1170,7 @@ export const updateWard = (id, changes) => updateHome("wards", id, changes);
 async function raiseWard(id) {
   const h = homeOf("wards", id); if (!h) return;
   closeAreaHud();
-  await tellMoment({ kind: "ward", u: h.item.u, v: h.item.v, km: h.item.km, name: h.item.name, sub: "The darkness cannot cross this line" }, h.scene);
+  await tellMoment({ kind: "ward", u: h.item.u, v: h.item.v, km: h.item.km, script: scriptOf(h.item), inscription: h.item.inscription ?? null, color: h.item.color ?? null, name: h.item.name, sub: "The darkness cannot cross this line" }, h.scene);
   await turnOf("ward");
   await updateHome("wards", id, { revealed: true, broken: false }, h);
 }
@@ -1177,7 +1179,7 @@ async function toggleWard(id) {
   if (h.item.broken) return updateWard(id, { broken: false });
   const ask = await askToShow(`${h.item.name} falls`, "<p>The circle breaks and the corruption may enter again.</p>", h.item.revealed);
   if (!ask) return;
-  if (ask.show) { await tellMoment({ kind: "wardfall", u: h.item.u, v: h.item.v, km: h.item.km, name: h.item.name, sub: "The circle is broken" }, h.scene); await turnOf("wardfall"); }
+  if (ask.show) { await tellMoment({ kind: "wardfall", u: h.item.u, v: h.item.v, km: h.item.km, script: scriptOf(h.item), inscription: h.item.inscription ?? null, color: h.item.color ?? null, name: h.item.name, sub: "The circle is broken" }, h.scene); await turnOf("wardfall"); }
   await updateHome("wards", id, { broken: true, ...(ask.show ? { revealed: true } : {}) }, h);
 }
 function openWardHud(id, at, keep = false) {
@@ -1193,6 +1195,10 @@ function openWardHud(id, at, keep = false) {
   hud.innerHTML = `
     <header><input type="text" name="name" value="${esc(w.name)}"><button type="button" data-a="close" title="Close"><i class="fa-solid fa-xmark"></i></button></header>
     <div class="ts-ward-kinds">${kinds}</div>
+    <div class="ts-rune-scripts">${Object.entries(SCRIPTS).map(([k, q]) => `<button type="button" data-script="${k}" class="${k === scriptOf(w) ? "on" : ""}" style="--rune:#${(k === scriptOf(w) ? colorOf(w) : q.color).toString(16).padStart(6, "0")}" title="${q.label} runes">${runesSVG(k, "rae", { h: 20 })}<small>${q.label}</small></button>`).join("")}</div>
+    <label class="ts-rune-text">The runes say <input type="text" name="inscription" maxlength="90" value="${esc(w.inscription)}" placeholder="${esc(w.name)}"></label>
+    <div class="ts-rune-line" style="color:#${colorOf(w).toString(16).padStart(6, "0")}">${runesSVG(scriptOf(w), plain(w.inscription) || w.name, { h: 18 })}</div>
+    <div class="ts-rune-tools"><label title="The colour of its light">Light <input type="color" name="color" value="#${colorOf(w).toString(16).padStart(6, "0")}"></label>${w.color ? `<a data-a="uncolor">Default</a>` : "<span></span>"}<button type="button" data-a="alphabet" title="Download this alphabet as a picture, to hand to your players"><i class="fa-solid fa-scroll"></i> Alphabet</button></div>
     <label class="ts-area-row">Radius <input type="range" name="km" min="5" max="200" step="5" value="${w.km}"><span>${w.km} km</span></label>
     <div class="ts-area-lord ${w.item ? "has" : ""}" data-drop>
       ${w.item ? `<img src="${esc(w.itemImg)}" alt=""><div><b>${esc(w.itemName)}</b><small>Players click the circle to see it</small></div>`
@@ -1205,10 +1211,17 @@ function openWardHud(id, at, keep = false) {
       <button type="button" data-a="delete" title="Remove"><i class="fa-solid fa-trash"></i></button>
     </footer>`;
   document.body.appendChild(hud);
+  hud.style.top = `${Math.max(10, Math.min(parseFloat(hud.style.top), window.innerHeight - hud.offsetHeight - 10))}px`;
   const on = (sel, ev, fn) => hud.querySelector(sel)?.addEventListener(ev, fn);
   on('[name="name"]', "change", (e) => updateWard(id, { name: e.target.value.trim() || w.name }));
   on('[name="km"]', "input", (e) => { e.target.nextElementSibling.textContent = `${e.target.value} km`; });
   on('[name="km"]', "change", (e) => updateWard(id, { km: Number(e.target.value) }));
+  for (const b of hud.querySelectorAll("[data-script]")) b.addEventListener("click", () => { lastScript = b.dataset.script; updateWard(id, { script: lastScript, color: null }); });
+  on('[name="inscription"]', "input", (e) => { hud.querySelector(".ts-rune-line").innerHTML = runesSVG(scriptOf(w), plain(e.target.value) || w.name, { h: 18 }); });
+  on('[name="inscription"]', "change", (e) => updateWard(id, { inscription: e.target.value.trim() }));
+  on('[name="color"]', "change", (e) => updateWard(id, { color: e.target.value }));
+  on('[data-a="uncolor"]', "click", () => updateWard(id, { color: null }));
+  on('[data-a="alphabet"]', "click", () => downloadAlphabet(scriptOf(w)));
   for (const b of hud.querySelectorAll("[data-kind]")) b.addEventListener("click", () => updateWard(id, { kind: b.dataset.kind }));
   on('[data-a="close"]', "click", () => closeAreaHud());
   on('[data-a="eye"]', "click", () => updateWard(id, { revealed: !w.revealed }));

@@ -8,6 +8,7 @@
  */
 import { MODULE_ID } from "./constants.js";
 import { fromUV, mapRect, worldOf, toArea, kmToPx, newId } from "./atlas.js";
+import { SCRIPTS, scriptOf, colorOf, inscriptionOf, layRunes, drawGlyph } from "./runes.js";
 import { transformFor } from "./calibration.js";
 
 const FLAG = "moment";
@@ -48,7 +49,7 @@ export async function askToShow(title, html, show = true) {
 /** GM: play a moment for everyone looking at this map. u, v (and r) are in that scene's map coordinates. */
 export async function tellMoment(m, scene = canvas.scene) {
   if (!game.user.isGM || !scene) return;
-  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, ...m, id: newId() } });
+  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, ...m, id: newId() } });
 }
 /** When, after a moment is told, the map itself should change: under the flash, never before it (ms). */
 export const TURN = { fall: 2750, rise: 2600, ward: 3300, wardfall: 2600, place: 1800 };
@@ -88,6 +89,7 @@ const FRAG = `
 precision highp float;
 varying vec2 vP;
 uniform float uT, uKind, uSeed;
+uniform vec3 uGold;
 #define TAU 6.2831853
 float h(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
@@ -109,7 +111,7 @@ void main() {
   float r = length(vP), a = atan(vP.y, vP.x), t = uT;
   if (r > 2.0) discard;
   vec2 dir = vP / max(r, 0.001);                      // noise around the circle uses this, not the angle: no seam
-  vec3 gold = vec3(1.0, 0.80, 0.42), white = vec3(1.0, 0.96, 0.86), blood = vec3(0.80, 0.10, 0.08);
+  vec3 gold = uGold, white = vec3(1.0, 0.96, 0.86), blood = vec3(0.80, 0.10, 0.08);
   vec3 add = vec3(0.0); float dark = 0.0;
   float fade = ss(2.0, 1.5, r);
   if (uKind < 0.5) {                                  // a lord falls: the dark is drawn into him, then light breaks out
@@ -137,11 +139,6 @@ void main() {
     vec2 head = vec2(cos(drawn * TAU - TAU * 0.25), sin(drawn * TAU - TAU * 0.25));
     float hd = length(vP - head);
     add += white * (exp(-hd * hd * 260.0) * 1.8 + exp(-hd * hd * 26.0) * 0.55) * (1.0 - ss(2.1, 2.5, t)) * ss(0.0, 0.15, t);
-    float cells = 24.0, c = floor(ang * cells), f = fract(ang * cells) - 0.5;
-    float rune = max(
-      step(abs(f), 0.035) * step(abs(r - 0.915), 0.034),                                         // a stem
-      step(abs(f - (h(vec2(c, uSeed)) - 0.5) * 0.12) , 0.13) * step(abs(r - 0.90 - (h(vec2(c, uSeed + 2.0)) - 0.5) * 0.05), 0.006));
-    add += mix(gold, white, 0.35) * rune * ss(0.0, 0.25, drawn - c / cells - 0.02) * off;
     float b = t - 2.3;
     if (b > 0.0) {
       add += mix(gold, white, 0.5) * exp(-b * 2.8) * ss(1.02, 0.5, r) * 0.42;
@@ -205,15 +202,32 @@ function stage(m) {
   }
   after(lead, () => {
     if (done || !canvas?.ready) return;
+    const own = m.kind === "ward" || m.kind === "wardfall", col = own ? colorOf(m) : 0xffcc6b;
+    const hue = new Float32Array([(col >> 16 & 255) / 255, (col >> 8 & 255) / 255, (col & 255) / 255]);
     const s = R * 2, geom = new PIXI.Geometry()
       .addAttribute("aVertexPosition", [-s, -s, s, -s, s, s, -s, s], 2)
       .addAttribute("aUv", [-2, -2, 2, -2, 2, 2, -2, 2], 2).addIndex([0, 1, 2, 0, 2, 3]);
-    mesh = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uT: 0, uKind: kind.id, uSeed: (m.id?.charCodeAt(0) ?? 7) % 17 }));
+    mesh = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uT: 0, uKind: kind.id, uGold: hue, uSeed: (m.id?.charCodeAt(0) ?? 7) % 17 }));
     mesh.position.set(at.x, at.y); mesh.eventMode = "none"; mesh.name = `${MODULE_ID}-moment`; mesh.zIndex = 2000;
     canvas.interface.addChild(mesh);
-    tick = (dt) => { if (mesh && !mesh.destroyed) mesh.shader.uniforms.uT += Math.min(dt, 6) / 60; };
+    // the runes of this very circle catch fire one after the other as the line passes them
+    const runes = [];
+    if (m.kind === "ward") {
+      const script = scriptOf(m), lay = layRunes(inscriptionOf(m), R, mapRect().width / 100);
+      for (const q of lay.runes) {
+        const c = new PIXI.Container(), halo = new PIXI.Graphics(), g = new PIXI.Graphics();
+        halo.beginFill(col, 0.10).drawCircle(0, 0, lay.h * 0.95).endFill().beginFill(col, 0.16).drawCircle(0, 0, lay.h * 0.6).endFill(); halo.blendMode = PIXI.BLEND_MODES.ADD;
+        drawGlyph(g, script, q.i, lay.h, 0xfffaf0); c.addChild(halo, g);
+        c.position.set(Math.cos(q.a) * lay.r, Math.sin(q.a) * lay.r); c.rotation = q.a + Math.PI / 2; c.alpha = 0; mesh.addChild(c);
+        runes.push({ c, halo, when: 0.12 + ((q.a + Math.PI / 2 + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2) * 2.15 });
+      }
+    }
+    tick = (dt) => { if (mesh && !mesh.destroyed) {
+      const t = mesh.shader.uniforms.uT += Math.min(dt, 6) / 60;
+      for (const q of runes) { const k = t - q.when; q.c.alpha = k < 0 ? 0 : Math.min(1, k * 5) * (1 - Math.min(1, Math.max(0, (t - 4.6) / 1.4))); q.c.scale.set(1 + 0.7 * Math.exp(-Math.max(0, k) * 5)); q.halo.alpha = 0.5 + 1.5 * Math.exp(-Math.max(0, k) * 2.2); }
+    } };
     canvas.app.ticker.add(tick);
-    if (!quiet) chord(m.kind);
+    if (!quiet) chord(m.kind, own ? SCRIPTS[scriptOf(m)].pitch : 1);
   });
   after(lead + kind.secs * 1000, () => end());
 
@@ -221,7 +235,7 @@ function stage(m) {
     if (done) return; done = true;
     timers.forEach(clearTimeout);
     if (tick) canvas?.app?.ticker?.remove(tick);
-    if (mesh && !mesh.destroyed) mesh.destroy();
+    if (mesh && !mesh.destroyed) mesh.destroy({ children: true });
     document.getElementById("tarlan-sandbox-moment")?.classList.add("out");
     document.body.classList.remove("ts-moment-on");
     setTimeout(() => { if (playing === null || playing === me) document.getElementById("tarlan-sandbox-moment")?.remove(); }, 900);
@@ -249,19 +263,20 @@ function curtain(m, kind, lead) {
 
 /* ---------------------------------------------------------------- sound, made on the spot */
 let ac = null;
-function chord(kind) {
+function chord(kind, pitch = 1) {
   const vol = setting("momentSound", 50) / 100; if (!(vol > 0)) return;
   try {
     ac ??= new (window.AudioContext ?? window.webkitAudioContext)();
     if (ac.state === "suspended") ac.resume();
-    score(ac, ac.destination, kind, vol);
+    score(ac, ac.destination, kind, vol, pitch);
   } catch (err) { console.warn(`${MODULE_ID} | moment sound`, err); }
 }
 /** Writes the sound of a moment into any audio context (also an offline one, for testing). */
-export function score(ctx, out, kind, vol) {
+export function score(ctx, out, kind, vol, pitch = 1) {
   const t0 = ctx.currentTime + 0.03, master = ctx.createGain(); master.gain.value = vol * 0.5;
   const comp = ctx.createDynamicsCompressor(); master.connect(comp); comp.connect(out);
   const tone = (f, at, dur, gain, { type = "sine", to = null, attack = 0.02 } = {}) => {
+    f *= pitch; if (to) to *= pitch;
     const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type;
     o.frequency.setValueAtTime(f, t0 + at); if (to) o.frequency.exponentialRampToValueAtTime(to, t0 + at + dur);
     g.gain.setValueAtTime(0.0001, t0 + at); g.gain.exponentialRampToValueAtTime(gain, t0 + at + attack); g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);

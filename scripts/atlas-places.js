@@ -7,6 +7,7 @@ import { MODULE_ID } from "./constants.js";
 import { landMask } from "./seasons.js";
 import { refreshSmoke, teardownSmoke } from "./atlas-smoke.js";
 import { refreshNight, teardownNight } from "./night.js";
+import { SCRIPTS, scriptOf, colorOf, inscriptionOf, canRead, layRunes, drawGlyph, drawRing } from "./runes.js";
 import { transformFor } from "./calibration.js";
 import { atlasOf, layerOn, fromUV, mapRect, maskSampler, corruptionPower, corruptionReach, worldOf, wardsOf, setBlightFn, lordLayers, kmToPx, eyes, visibleOn, wardRadius, blightAtCanvas } from "./atlas.js";
 
@@ -340,7 +341,8 @@ function drawLords(a) {
   // a living lord's aura breathes slowly
   if (!pulse && canvas?.app?.ticker) {
     let t = 0;
-    pulse = (dt) => { t += dt / 60; for (const { glow, dead } of lordSprites.values()) if (!dead && !glow.destroyed) { glow.alpha = 0.65 + 0.35 * Math.sin(t * 1.6); glow.scale.set(1 + 0.06 * Math.sin(t * 1.6)); } };
+    pulse = (dt) => { t += dt / 60; for (const { glow, dead } of lordSprites.values()) if (!dead && !glow.destroyed) { glow.alpha = 0.65 + 0.35 * Math.sin(t * 1.6); glow.scale.set(1 + 0.06 * Math.sin(t * 1.6)); }
+      for (const { runes, c } of wardSprites.values()) if (runes && !c.destroyed) { const n = runes.length, head = (t * 0.045 % 1) * n; for (let i = 0; i < n; i++) { const d = (head - i + n) % n / n; runes[i].alpha = 0.72 + 0.28 * Math.exp(-d * 9); } } };
     canvas.app.ticker.add(pulse);
   }
 }
@@ -389,34 +391,42 @@ function drawWards(a) {
     if (!gmView() && !w.revealed) continue;
     const pos = fromUV(w.u, w.v), R = wardRadius(w), u = unit(), r = u * 0.42;
     if (w._area && (pos.x + R < mapRect().x || pos.y + R < mapRect().y || pos.x - R > mapRect().x + mapRect().width || pos.y - R > mapRect().y + mapRect().height)) continue;
-    const broken = !!w.broken, gold = broken ? 0x6b625a : 0xe2b955;
+    const script = scriptOf(w), broken = !!w.broken, gold = broken ? 0x8a8178 : colorOf(w);
     const c = new PIXI.Container(); c.position.set(pos.x, pos.y); c.zIndex = 40;
-    const g = new PIXI.Graphics();
-    if (!broken) g.beginFill(0xffe6a8, 0.06).drawCircle(0, 0, R).endFill();
-    g.lineStyle({ width: u * 0.12, color: gold, alpha: broken ? 0.45 : 0.9 }).drawCircle(0, 0, R);
-    g.lineStyle({ width: u * 0.05, color: gold, alpha: broken ? 0.3 : 0.6 }).drawCircle(0, 0, R * 0.94);
-    // runes: small marks around the ring
-    const n = Math.max(12, Math.round(R / (u * 0.9)));
-    for (let i = 0; i < n; i++) {
-      const t = i / n * Math.PI * 2, x0 = Math.cos(t) * R * 0.94, y0 = Math.sin(t) * R * 0.94, x1 = Math.cos(t) * R, y1 = Math.sin(t) * R;
-      if (broken && i % 3 === 0) continue;
-      g.lineStyle({ width: u * 0.07, color: gold, alpha: broken ? 0.35 : 0.85 }).moveTo(x0, y0).lineTo(x1, y1);
-    }
+    const g = new PIXI.Graphics(), lay = layRunes(inscriptionOf(w), R, u);
+    if (!broken) g.beginFill(gold, 0.07).drawCircle(0, 0, R).endFill();
+    drawRing(g, script, R, u, lay.h, gold, broken ? 0.4 : 1);
     c.addChild(g);
+    // the runes, one by one: a light wanders along the words
+    const runes = [];
+    lay.runes.forEach((q, i) => {
+      if (broken && i % 3 === 0) return;               // some have crumbled away
+      const m = new PIXI.Graphics(); drawGlyph(m, script, q.i, lay.h, gold);
+      const off = broken ? ((i * 37) % 7 - 3) * lay.h * 0.05 : 0;
+      m.position.set(Math.cos(q.a) * (lay.r + off), Math.sin(q.a) * (lay.r + off)); m.rotation = q.a + Math.PI / 2 + (broken ? ((i * 53) % 9 - 4) * 0.09 : 0);
+      m.alpha = broken ? 0.4 : 0.85; c.addChild(m); runes.push(m);
+    });
     const seal = new PIXI.Graphics();
     seal.beginFill(0x000000, 0.3).drawCircle(r * 0.06, r * 0.12, r * 1.08).endFill();
     seal.lineStyle({ width: r * 0.16, color: 0x2e2018 }).beginFill(broken ? 0x8a837b : 0xf2e4c4).drawCircle(0, 0, r).endFill();
     seal.lineStyle({ width: r * 0.08, color: gold }).drawCircle(0, 0, r * 0.8);
     c.addChild(seal);
-    const icon = new PIXI.Text((WARD_KINDS[w.kind] ?? WARD_KINDS.ritual).icon, { fontFamily: FA, fontWeight: "900", fontSize: r * 0.95, fill: broken ? 0x3a3532 : 0x7a5412 });
+    const icon = new PIXI.Text((WARD_KINDS[w.kind] ?? WARD_KINDS.ritual).icon, { fontFamily: FA, fontWeight: "900", fontSize: r * 0.95, fill: broken ? 0x3a3532 : 0x4a3416 });
     icon.resolution = 3; icon.anchor.set(0.5); c.addChild(icon);
     const t = new PIXI.Text(w.name ?? "", { fontFamily: SERIF, fontWeight: "700", fontSize: u * 0.45, fill: broken ? 0x3a3532 : 0x5c3d0c, lineJoin: "round", stroke: PARCHMENT, strokeThickness: u * 0.1 });
     t.resolution = 2; t.anchor.set(0.5, 0); t.position.set(0, r * 1.3); t.visible = false; c.addChild(t);
     c.nameLabel = t;
+    if (String(w.inscription ?? "").trim()) {
+      // who knows the tongue reads the words; the others only learn which tongue it is
+      const reads = gmView() || canRead(script);
+      const m = new PIXI.Text(reads ? `\u201c${w.inscription.trim()}\u201d` : `Runes in ${SCRIPTS[script].tongue}. You cannot read them.`, { fontFamily: ["Spectral", "serif"], fontStyle: "italic", fontSize: u * 0.38,
+        fill: 0x2e2018, lineJoin: "round", stroke: PARCHMENT, strokeThickness: u * 0.09, align: "center", wordWrap: true, wordWrapWidth: u * 11 });
+      m.resolution = 2; m.anchor.set(0.5, 0); m.position.set(0, u * 0.62); t.addChild(m);
+    }
     c.coreBounds = new PIXI.Rectangle(-r * 1.2, -r * 1.2, r * 2.4, r * 2.4);
     if (gmView() && !w.revealed) c.alpha = 0.6;
     root.addChild(c);
-    wardSprites.set(w.id, { c, ward: w });
+    wardSprites.set(w.id, { c, ward: w, runes: broken ? null : runes });
   }
 }
 export function wardAt(pt) {

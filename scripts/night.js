@@ -4,6 +4,7 @@
  */
 import { MODULE_ID } from "./constants.js";
 import { atlasOf, layerOn, fromUV, mapRect, seesSecrets, visibleOn, wardRadius } from "./atlas.js";
+import { colorOf } from "./runes.js";
 import { seasonState, seasonsLive } from "./seasons.js";
 
 /** Lights per kind of place: how many windows, how far they spread, how strong the glow is. */
@@ -84,7 +85,7 @@ export function refreshNight(a = atlasOf(), blight = lastBlight) {
   for (const w of visibleOn("wards")) {               // standing circles shine in the dark
     if (w.broken || (!all && !w.revealed)) continue;
     const at = fromUV(w.u, w.v), R = wardRadius(w), g = new PIXI.Graphics();
-    for (const [k, al] of [[0.9, 0.10], [0.5, 0.16], [0.2, 0.35]]) g.lineStyle({ width: unit * k, color: 0xffd27a, alpha: al }).drawCircle(at.x, at.y, R);
+    for (const [k, al] of [[0.9, 0.10], [0.5, 0.16], [0.2, 0.35]]) g.lineStyle({ width: unit * k, color: colorOf(w), alpha: al }).drawCircle(at.x, at.y, R);
     g.blendMode = PIXI.BLEND_MODES.ADD; box.addChild(g);
     lights.push({ bits: [{ s: g, alpha: 1 }], seed: w.u * 50, out: null, slow: true });
   }
