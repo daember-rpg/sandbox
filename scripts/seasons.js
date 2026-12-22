@@ -436,6 +436,8 @@ export function mapTexture() {
   if (current?.rt && !current.rt.destroyed) return current.rt;
   return findBackground(sceneImageSrc(canvas?.scene))?.texture ?? null;
 }
+/** The map as it was painted, before seasons and corruption. */
+export function firstTexture() { const t = current?.original ?? null; return t && !t.baseTexture?.destroyed ? t : null; }
 export function teardownSeasons() { current = null; } // the canvas is going away with everything on it
 
 let busy = false, again = false;
