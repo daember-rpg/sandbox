@@ -94,7 +94,7 @@
   <div class="ts-carto-row">
     <button type="button" class="ts-carto-small" data-action="gazetteer"><i class="fa-solid fa-book-atlas"></i> Gazetteer</button>
     <button type="button" class="ts-carto-small {{#if asPlayer}}on{{/if}}" data-action="playerView" data-tooltip="See the map exactly as your players do"><i class="fa-solid {{#if asPlayer}}fa-user-check{{else}}fa-user{{/if}}"></i> {{#if asPlayer}}Player view{{else}}As player{{/if}}</button>
-    <span></span>
+    <button type="button" class="ts-carto-small" data-action="setup" data-tooltip="How this map is read: land and sea, size, climate"><i class="fa-solid fa-earth-europe"></i> Map setup</button>
   </div>
   <div class="ts-carto-row">
     <button type="button" class="ts-carto-small" data-action="undo" {{#unless canUndo}}disabled{{/unless}}><i class="fa-solid fa-rotate-left"></i> Undo</button>

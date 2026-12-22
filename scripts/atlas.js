@@ -17,6 +17,7 @@ export const LAYERS = ["places", "rivers", "roads", "corruption"];
 const EMPTY = () => ({ places: [], strokes: [], corruption: null, power: 1, reach: 0, spread: null, areas: [], lords: [], wards: [], hidden: {} });
 
 export function atlasOf(scene = canvas?.scene) {
+  if (scene?.getFlag?.(MODULE_ID, "mapRole") === "none") return EMPTY();
   const a = scene?.getFlag?.(MODULE_ID, FLAG);
   return { ...EMPTY(), ...(a ?? {}), hidden: { ...(a?.hidden ?? {}) } };
 }

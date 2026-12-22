@@ -13,7 +13,8 @@
  * show the same snow in the same places.
  */
 import { MODULE_ID } from "./constants.js";
-import { transformFor, presets } from "./calibration.js";
+import { transformFor, presets, profileOf, isMapScene } from "./calibration.js";
+import { readWith, KIND } from "./mapreader.js";
 import { sceneImageSrc } from "./terrain-classifier.js";
 import { atlasOf, layerOn, renderDecor, corruptionTexture, corruptionPower, corruptionReach, worldOf, wardsOf, lordLayers, hasCorruption } from "./atlas.js";
 
@@ -117,7 +118,7 @@ export function seasonState() {
 /** Is there a living calendar behind this map (Kronos running, seasons on here)? */
 export function seasonsLive() {
   const scene = canvas?.scene;
-  return !!(scene && kronos() && setting("mode") !== "off" && (scene.getFlag(MODULE_ID, "seasons") ?? !!transformFor(scene)));
+  return !!(scene && isMapScene(scene) && kronos() && setting("mode") !== "off" && (scene.getFlag(MODULE_ID, "seasons") ?? !!transformFor(scene)));
 }
 
 /** Shader weights for a season and progress. */
@@ -199,7 +200,38 @@ function blur(src, w, h, sigma) {
   return a;
 }
 
-async function analyse(src) {
+/** The Map setup shows its unsaved choices on the map through this: { sceneId, profile, state } or null. */
+let draft = null;
+export function previewMap(d) { draft = d; return applySeasons(); }
+const profileFor = (scene) => draft && draft.sceneId === scene?.id ? draft.profile : profileOf(scene);
+const profileKey = (p) => p ? `|${p.stamp ?? ""}:${JSON.stringify(p.protos).length}:${p.hand?.length ?? 0}` : "";
+
+/** A map with a profile: the same layers the shader needs, made from the kinds of land it was read into. */
+async function analyseProfile(src, profile) {
+  const key = src + profileKey(profile); if (masks.has(key)) return masks.get(key);
+  const { F, px, w, h, cls } = await readWith(src, profile, 1536), n = w * h, k = Math.max(w, h) / 2576;
+  const soft = (fn, sigma) => { const f = new Float32Array(n); for (let i = 0; i < n; i++) f[i] = fn(i); return blur(f, w, h, Math.max(0.5, sigma * k)); };
+  const lettering = profile.style === "ink" ? (i) => F.sharp[i] < 34 ? 1 : 0
+    : (i) => { const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2], mx = Math.max(r, g, b), sat = mx ? (mx - Math.min(r, g, b)) / mx : 0; return cls[i] !== KIND.snow && ((mx > 228 && sat < 0.15) || mx < 34) ? 1 : 0; };
+  const water = soft(i => cls[i] === KIND.water ? 1 : 0, 1.3), protect = soft(i => cls[i] === KIND.ink || lettering(i) ? 1 : 0, 0.7);
+  const veg = soft(i => cls[i] === KIND.plains ? 1 : cls[i] === KIND.forest ? 0.9 : 0, 2.2), forest = soft(i => cls[i] === KIND.forest ? 1 : 0, 2), rock = soft(i => cls[i] === KIND.mountain ? 0.9 : 0, 2);
+  const land = new Float32Array(n), L = new Float32Array(n);
+  for (let i = 0; i < n; i++) { L[i] = (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]) / 255; land[i] = clamp01(1 - water[i] * 1.6) * (1 - protect[i]); }
+  const landB = blur(land, w, h, Math.max(1, 5 * k)), blurL = blur(L, w, h, Math.max(1, 6 * k)), A = new Uint8Array(n * 4), B = new Uint8Array(n * 4), green = profile.style === "ink" ? 0.75 : 1;
+  for (let i = 0; i < n; i++) {
+    const o = i * 4, dry = 1 - protect[i];
+    A[o] = water[i] * 255; A[o + 1] = veg[i] * land[i] * green * 255; A[o + 2] = clamp01(forest[i]) * dry * 255; A[o + 3] = rock[i] * land[i] * 255;
+    B[o] = protect[i] * 255; B[o + 1] = clamp01((landB[i] - 0.08) * 3) * water[i] * 255; B[o + 2] = blurL[i] * 255; B[o + 3] = land[i] * 255;
+  }
+  const opts = { width: w, height: h, scaleMode: PIXI.SCALE_MODES.LINEAR, alphaMode: PIXI.ALPHA_MODES.NO_PREMULTIPLIED_ALPHA };
+  const res = { A: PIXI.Texture.fromBuffer(A, w, h, opts), B: PIXI.Texture.fromBuffer(B, w, h, opts), w, h, land };
+  if (draft) for (const [q, m] of masks) if (q.startsWith(src + "|") && m.draft) { m.A.destroy(true); m.B.destroy(true); masks.delete(q); }
+  res.draft = !!draft; masks.set(key, res);
+  return res;
+}
+
+async function analyse(src, profile = null) {
+  if (profile) return analyseProfile(src, profile);
   if (masks.has(src)) return masks.get(src);
   const img = new Image();
   img.crossOrigin = "anonymous";
@@ -281,7 +313,7 @@ uniform float uWorldTop, uWorldH;
 uniform float uSpring, uSummer, uAutumn, uDepth, uMelt, uDay, uSnow, uReach;
 uniform float uStormW[6];
 uniform vec4 uZones[8];
-uniform float uZoneCount;
+uniform float uZoneCount, uCold, uChill;
 float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y); }
@@ -295,6 +327,8 @@ void main() {
   float detail = clamp(L / (blurL + 0.001), 0.6, 1.5);
   vec2 wp = uOrigin + vUv * uSpan;
   float lat = 1.0 - clamp((wp.y - uWorldTop) / uWorldH, 0.0, 1.0);
+  lat = uCold < 0.5 ? lat : uCold < 1.5 ? 1.0 - lat : uCold < 2.5 ? abs(lat * 2.0 - 1.0) : 0.55;   // where the cold comes from
+  lat = clamp(lat + uChill, -0.2, 1.3);
   #define PAINT(col) clamp((col) * detail * (0.55 + L * 0.9), 0.0, 1.0)
   vec3 o = c;
   if (uSpring > 0.0) {
@@ -314,12 +348,13 @@ void main() {
     o = mix(o, PAINT(vec3(0.80, 0.70, 0.40)), veg * (1.0 - forest) * 0.65 * uAutumn);
   }
   // eternal winter zones (Bekkl): full winter whatever the season, with a ragged edge
-  float eternal = 0.0;
+  float eternal = 0.0, balmy = 0.0;
   for (int z = 0; z < 8; z++) {
     if (float(z) >= uZoneCount) break;
     vec4 Z = uZones[z];
     float d = length(wp - Z.xy) / Z.z + (fbm(wp / 30.0, 41.0 + float(z)) - 0.5) * 0.35;
-    eternal = max(eternal, clamp((1.0 - d) / 0.25, 0.0, 1.0) * Z.w);
+    float inz = clamp((1.0 - d) / 0.25, 0.0, 1.0);
+    if (Z.w > 0.0) eternal = max(eternal, inz * Z.w); else balmy = max(balmy, inz);
   }
   // snow
   float depth = max(uDepth * uSnow, eternal);
@@ -335,6 +370,7 @@ void main() {
     float melt = clamp((fbm(wp / 15.0, 77.0) - (1.1 - uMelt * 0.64)) / 0.15, 0.0, 1.0);
     cover *= 1.0 - melt * 0.8;
   }
+  cover *= 1.0 - balmy; depth *= 1.0 - balmy;
   float winterish = clamp(depth * 3.0 + cover, 0.0, 1.0);
   vec3 snowCol = clamp(vec3(0.93, 0.95, 1.0) * (0.78 + (detail - 1.0) * 0.9 + L * 0.18), 0.0, 1.0);
   o = mix(o, snowCol, land * cover * (0.95 - forest * 0.5));
@@ -426,7 +462,7 @@ function restore() {
 export async function landMask(scene = canvas?.scene) {
   const src = sceneImageSrc(scene);
   if (!src) return null;
-  const m = await analyse(src);
+  const m = await analyse(src, profileFor(scene));
   return { land: m.land, w: m.w, h: m.h };
 }
 /** The world map this scene takes its corruption from, if any (to re-bake when it changes). */
@@ -453,7 +489,8 @@ async function paint() {
   const T = scene ? transformFor(scene) : null;
   const src = sceneImageSrc(scene);
   const on = scene?.getFlag(MODULE_ID, "seasons") ?? !!T;     // calibrated Sandbox maps: on unless switched off
-  const state = on && src ? seasonState() : null;
+  const trying = draft?.sceneId === scene?.id ? draft : null;
+  const state = src && trying?.state ? trying.state : on && src ? seasonState() : null;
   // what the GM drew with the Cartographer works on any map, with or without seasons
   const atlas = scene ? atlasOf(scene) : null;
   const strokes = atlas ? atlas.strokes.filter(s => layerOn(atlas, s.kind === "road" ? "roads" : "rivers")) : [];
@@ -465,7 +502,8 @@ async function paint() {
   const mesh = current?.src === src && current.mesh && !current.mesh.destroyed ? current.mesh : findBackground(src);
   if (!mesh?.texture) return restore();
   const original = current?.mesh === mesh ? current.original : mesh.texture;
-  const m = await analyse(src);
+  const profile = profileFor(scene), climate = profile?.climate ?? {};
+  const m = await analyse(src, profile);
 
   const base = original.baseTexture;
   const max = canvas.app.renderer.gl?.getParameter(canvas.app.renderer.gl.MAX_TEXTURE_SIZE) ?? 8192;
@@ -480,13 +518,20 @@ async function paint() {
     p0 = T.toWorld(r.x, r.y); p1 = T.toWorld(r.x + r.width, r.y + r.height);
     worldTop = world?.ty ?? 0; worldH = world ? world.image[1] * world.a : 1160;
   }
+  if (T && profile) {
+    // its own north and south; noise is counted from this world's own corner
+    const off = T.cal.base ?? 0, W = wmap ? transformFor(wmap.scene) : null, R = W?.rect;
+    worldTop = W ? W.toWorld(R.x, R.y).y : p0.y; worldH = (W ? W.toWorld(R.x, R.y + R.height).y : p1.y) - worldTop;
+    p0.x -= off; p1.x -= off;
+  }
   if (!T || ![p0.x, p0.y, p1.x, p1.y].every(Number.isFinite)) {
     // a map that isn't placed on the world: treat its top as north, at world-map scale
     p0 = { x: 0, y: 0 }; p1 = { x: (base.realWidth ?? base.width) * 0.6, y: (base.realHeight ?? base.height) * 0.6 };
     worldTop = 0; worldH = p1.y;
   }
   const w = state ? weights(state) : { spring: 0, summer: 0, autumn: 0, depth: 0, melt: 0 };
-  const zs = state ? await zones() : [];
+  const strong = (profile?.strength ?? 100) / 100; for (const q of ["spring", "summer", "autumn"]) w[q] *= strong;
+  const zs = !state ? [] : profile ? (climate.zones ?? []).slice(0, 8).map(z => ({ x: p0.x + z.u * (p1.x - p0.x), y: p0.y + z.v * (p1.y - p0.y), radius: z.r * (p1.x - p0.x), winter: z.kind === "summer" ? -1 : 1 })) : T || trying ? await zones() : [];
   const zoneArr = new Float32Array(32);
   zs.forEach((z, i) => zoneArr.set([z.x, z.y, z.radius, z.winter ?? 1], i * 4));
 
@@ -500,7 +545,7 @@ async function paint() {
     uOrigin: [p0.x, p0.y], uSpan: [p1.x - p0.x, p1.y - p0.y], uWorldTop: worldTop, uWorldH: worldH,
     uSpring: w.spring, uSummer: w.summer, uAutumn: w.autumn, uDepth: w.depth, uMelt: w.melt,
     uDay: (state?.day ?? 0) % 10000, uSnow: setting("snow") / 100, uReach: setting("reach") / 100,
-    uStormW: state ? stormWeights(state) : new Float32Array(6), uZones: zoneArr, uZoneCount: zs.length,
+    uStormW: state ? stormWeights(state) : new Float32Array(6), uZones: zoneArr, uZoneCount: zs.length, uCold: { south: 1, both: 2, none: 3 }[climate.cold] ?? 0, uChill: ((climate.chill ?? 50) - 50) / 60,
     uDecor: decor ?? blank(), uCorrupt: (corrupt && await corruptionTexture(atlas.corruption, corruptionReach(atlas), { land: m.land, w: m.w, h: m.h }, wardsOf(atlas, scene), lordLayers(atlas))) || blank(), uCorruptPower: corrupt ? corruptionPower(atlas) : 0,
     uCorruptW: (wcorrupt && await corruptionTexture(wmap.atlas.corruption, corruptionReach(wmap.atlas), await landMask(wmap.scene).catch(() => null), wardsOf(wmap.atlas, wmap.scene), lordLayers(wmap.atlas))) || blank(), uCorruptPowerW: wcorrupt ? corruptionPower(wmap.atlas) : 0,
     uLayerA: new Float32Array([atlas?.opacity?.rivers ?? 1, atlas?.opacity?.roads ?? 1, atlas?.opacity?.corruption ?? 1]),

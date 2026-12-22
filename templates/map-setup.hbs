@@ -1,0 +1,76 @@
+<div class="ts-setup-body">
+  <nav class="ts-setup-steps">{{#each steps}}<button type="button" class="{{#if active}}active{{/if}}" data-action="step" data-step="{{id}}" {{#if off}}disabled{{/if}}><i class="fa-solid {{icon}}"></i><span>{{label}}</span></button>{{/each}}</nav>
+
+  {{#if isMap}}
+  <h3>What is “{{name}}”?</h3>
+  {{#if noImage}}<p class="ts-setup-warn">This scene has no picture yet. Give it a background image first.</p>{{/if}}
+  {{#if walls}}<p class="ts-setup-warn"><i class="fa-solid fa-triangle-exclamation"></i> It has {{walls}} walls, so it looks like a battle map. The Sandbox is meant for maps of the world.</p>{{/if}}
+  <div class="ts-setup-roles">
+    <button type="button" class="{{#if role.world}}active{{/if}}" data-action="role" data-role="world"><i class="fa-solid fa-earth-europe"></i><b>A world map</b><small>A continent, a kingdom, an island</small></button>
+    <button type="button" class="{{#if role.area}}active{{/if}}" data-action="role" data-role="area"><i class="fa-solid fa-magnifying-glass-location"></i><b>An area of a world map</b><small>A closer look at one region</small></button>
+    <button type="button" data-action="role" data-role="none"><i class="fa-solid fa-ban"></i><b>Neither</b><small>The Sandbox stays out of this scene</small></button>
+  </div>
+  {{#if inWorld}}<p class="ts-setup-note"><i class="fa-solid fa-link"></i> Linked to <b>{{inWorld}}</b>: size and climate come from there.</p>{{/if}}
+  {{#if areaAlone}}<p class="ts-setup-warn">Not linked to a world map yet. Open the world map, pick <b>Area maps</b> in the Cartographer and draw the rectangle this scene shows. Size, colours and climate follow by themselves.</p>{{/if}}
+  {{/if}}
+
+  {{#if isLand}}
+  {{#if failed}}<p class="ts-setup-warn">The picture could not be read. If it lives on another website, upload it to Foundry and try again.</p>{{/if}}
+  {{#if busy}}<p class="ts-setup-note"><i class="fa-solid fa-spinner fa-spin"></i> Reading the map…</p>{{/if}}
+  {{#if own}}
+  <p class="ts-setup-note"><i class="fa-solid fa-circle-check"></i> This is one of Tarlan's maps. It is read by rules made for it by hand, so there is nothing to do here.</p>
+  <button type="button" class="ts-carto-small" data-action="reread"><i class="fa-solid fa-wand-magic-sparkles"></i> Read it anew, like any other map</button>
+  {{/if}}
+  {{#if ready}}
+  <p class="ts-setup-read">{{reading}}</p>
+  {{#if unsure}}<p class="ts-setup-warn">I could not tell the sea from the land by myself. Pick <b>Sea & lakes</b> and show me with Fill or Teach.</p>{{/if}}
+  <div class="ts-setup-kinds">{{#each kinds}}<button type="button" class="{{#if active}}active{{/if}}" data-action="kind" data-kind="{{id}}"><span style="background: {{color}}"></span>{{label}}<small>{{part}}</small></button>{{/each}}</div>
+  <div class="ts-carto-seg">{{#each modes}}<button type="button" class="{{#if active}}active{{/if}}" data-action="mode" data-mode="{{id}}"><i class="fa-solid {{icon}}"></i> {{label}}</button>{{/each}}</div>
+  <p class="ts-setup-note">{{hint}}</p>
+  {{#if isPaint}}<label class="ts-carto-slider">Brush <input type="range" name="brush" min="6" max="160" value="{{brush}}"><span></span></label>{{/if}}
+  <div class="ts-carto-row">
+    <button type="button" class="ts-carto-small" data-action="undo" {{#unless canUndo}}disabled{{/unless}}><i class="fa-solid fa-rotate-left"></i> Undo</button>
+    <button type="button" class="ts-carto-small {{#if showing}}on{{/if}}" data-action="overlay" data-tooltip="Show or hide the colours of the reading"><i class="fa-solid fa-layer-group"></i> Colours</button>
+    <button type="button" class="ts-carto-small" data-action="reread" data-tooltip="Forget the corrections and read the picture again"><i class="fa-solid fa-wand-magic-sparkles"></i> Again</button>
+  </div>
+  {{/if}}
+  {{/if}}
+
+  {{#if isSize}}
+  {{#if locked}}<p class="ts-setup-note"><i class="fa-solid fa-lock"></i> {{#if own}}This map was already measured: {{width}} km across.{{else}}The size comes from {{inWorld}}: {{width}} km across.{{/if}}</p>
+  {{else}}
+  <h3>How wide is this world?</h3>
+  <div class="ts-setup-width"><input type="number" name="width" value="{{width}}" min="1" step="10"><select name="unit"><option value="km" {{#if km}}selected{{/if}}>km</option><option value="mi" {{#if mi}}selected{{/if}}>miles</option></select></div>
+  <div class="ts-carto-seg">{{#each sizes}}<button type="button" class="{{#if active}}active{{/if}}" data-action="size" data-km="{{km}}">{{label}}</button>{{/each}}</div>
+  <button type="button" class="ts-carto-small {{#if measuring}}on{{/if}}" data-action="measure"><i class="fa-solid fa-ruler"></i> Or measure it: click two places</button>
+  {{#if measured}}<label class="ts-setup-width">They are this far apart <input type="number" name="distance" min="1" placeholder="0"></label>{{/if}}
+  {{/if}}
+  <p class="ts-setup-note"><i class="fa-solid fa-person-hiking"></i> Crossing it on foot takes about <b>{{days}} days</b>. The bar on the map shows single days of marching.</p>
+  {{/if}}
+
+  {{#if isClimate}}
+  {{#if own}}<p class="ts-setup-note"><i class="fa-solid fa-circle-check"></i> Tarlan's climate is built in, frozen Bekkl included. Try the seasons below.</p>{{else}}
+  <h3>Where does the cold come from?</h3>
+  <div class="ts-carto-seg">{{#each colds}}<button type="button" class="{{#if active}}active{{/if}}" data-action="cold" data-cold="{{id}}"><i class="fa-solid {{icon}}"></i> {{label}}</button>{{/each}}</div>
+  <label class="ts-setup-range"><span>Warm world</span><input type="range" name="chill" min="0" max="100" step="5" value="{{chill}}"><span>Cold world</span></label>
+  <label class="ts-setup-range"><span>Seasons: faint</span><input type="range" name="strength" min="0" max="100" step="5" value="{{strength}}"><span>full</span></label>
+  {{/if}}
+  <h3>Try it</h3>
+  <div class="ts-carto-seg">{{#each seasons}}<button type="button" class="{{#if active}}active{{/if}}" data-action="season" data-season="{{id}}"><i class="fa-solid {{icon}}"></i> {{label}}</button>{{/each}}</div>
+  {{#unless own}}
+  <h3>Lands with a will of their own</h3>
+  <div class="ts-carto-row ts-carto-row2"><button type="button" class="ts-carto-small {{#if zoneW}}on{{/if}}" data-action="zone" data-kind="winter"><i class="fa-solid fa-icicles"></i> Endless winter</button><button type="button" class="ts-carto-small {{#if zoneS}}on{{/if}}" data-action="zone" data-kind="summer"><i class="fa-solid fa-sun"></i> Endless summer</button></div>
+  {{#if zoneW}}<p class="ts-setup-note">Click the map where winter never ends.</p>{{/if}}{{#if zoneS}}<p class="ts-setup-note">Click the map where snow never falls.</p>{{/if}}
+  {{#each zones}}<div class="ts-setup-zone"><i class="fa-solid {{#if winter}}fa-icicles{{else}}fa-sun{{/if}}"></i><input type="range" data-zone="{{n}}" min="2" max="50" value="{{r}}"><button type="button" data-action="dropZone" data-i="{{n}}" data-tooltip="Remove"><i class="fa-solid fa-xmark"></i></button></div>{{/each}}
+  {{/unless}}
+  {{#if noCalendar}}<p class="ts-setup-note"><i class="fa-solid fa-calendar"></i> Kronos is not running, so the seasons won't turn by themselves. You can fix one in the module settings.</p>{{/if}}
+  {{#if explore}}{{#unless own}}<label class="ts-check"><input type="checkbox" name="travel" {{#if travel}}checked{{/if}}> Use fog and travel on this map</label>{{/unless}}{{/if}}
+  {{/if}}
+
+  <footer class="ts-setup-foot">
+    {{#unless first}}<button type="button" data-action="back"><i class="fa-solid fa-arrow-left"></i> Back</button>{{/unless}}
+    <button type="button" data-action="importSetup" data-tooltip="Load a setup saved from another world"><i class="fa-solid fa-file-import"></i></button>
+    {{#if canSave}}<button type="button" data-action="exportSetup" data-tooltip="Save this setup to a file"><i class="fa-solid fa-file-export"></i></button>{{/if}}
+    {{#if last}}<button type="button" class="go" data-action="save" {{#unless canSave}}disabled{{/unless}}><i class="fa-solid fa-check"></i> Bring it to life</button>{{else}}{{#if role}}{{#unless first}}<button type="button" class="go" data-action="next">Next <i class="fa-solid fa-arrow-right"></i></button>{{/unless}}{{/if}}{{/if}}
+  </footer>
+</div>

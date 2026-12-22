@@ -2,6 +2,8 @@ import { MODULE_ID } from "../constants.js";
 import { atlasOf, visibleOn, homeOf, LAYERS, worldOf, corruptionPower, today, lordFade, lordDaysLeft } from "../atlas.js";
 import { PLACE_TYPES, view } from "../atlas-places.js";
 import { Gazetteer } from "./gazetteer.js";
+import { isMapScene } from "../calibration.js";
+import { MapSetup } from "./map-setup.js";
 import { carto, setCartoTool, onCartoChange, undoLast, canUndo, clearCorruption, setPower, toggleLayer,
   startSpread, stopSpread, consumeAll, pushBack, selectLord, addLord, updateLord, removeLord, defeatLord, restoreLord, assignLordActor, setLordProgress, linkLordRegion, lordsFromRegions, sceneRegions, togglePlayerView, toggleLock, setOpacity, selectedCount, actsOf, saveAct, loadAct, deleteAct, copyToScene, exportImage } from "../atlas-tools.js";
 
@@ -33,6 +35,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       layer: (_e, el) => toggleLayer(el.dataset.layer),
       lock: (_e, el) => toggleLock(el.dataset.layer),
       gazetteer: () => Gazetteer.toggle(),
+      setup: function () { this.close(); MapSetup.open(); },
       playerView: () => togglePlayerView(),
       undo: () => undoLast(),
       spread: function () {
@@ -74,6 +77,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
   static toggle() {
     if (!game.user.isGM) return;
     if (this.#instance?.rendered) return this.#instance.close();
+    if (!isMapScene()) return MapSetup.open();         // a tavern or a dungeon: first ask whether this is a map at all
     this.#instance ??= new Cartographer();
     this.#instance.render({ force: true });
   }

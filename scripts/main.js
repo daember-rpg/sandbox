@@ -5,7 +5,7 @@
 import { MODULE_ID, FLAGS } from "./constants.js";
 import * as store from "./store.js";
 import * as overlay from "./overlay.js";
-import { loadPresets, isSandboxScene, transformFor, ensureSharedView } from "./calibration.js";
+import { loadPresets, isMapScene, isSandboxScene, transformFor, ensureSharedView } from "./calibration.js";
 import { registerPartyHooks, getPartyToken, partyHexOf, stepTo } from "./party.js";
 import { neighbors } from "./hexmath.js";
 import { registerInput, setTool, tool, onToolChange, setHarbourOpener, setPortTool } from "./input.js";
@@ -26,6 +26,7 @@ import { initPlaces, teardownPlaces, refreshZoom, drawPlaces, registerLordHover 
 import { registerCartoInput, onAtlasChanged, teardownCarto, setCartoTool, registerLordDrops, registerRegionSync } from "./atlas-tools.js";
 import { Cartographer } from "./apps/cartographer.js";
 import { Gazetteer } from "./apps/gazetteer.js";
+import { MapSetup, registerMapSetup } from "./apps/map-setup.js";
 import { registerSmokeSetting, registerDarknessEye } from "./atlas-smoke.js";
 import { registerNightSetting } from "./night.js";
 import { registerMomentSettings, momentIn, onMoment, teardownMoment, tellMoment } from "./moments.js";
@@ -43,6 +44,7 @@ Hooks.once("init", () => {
   registerSeasonSettings();
   registerLauncherSettings();
   registerMomentSettings();                            // first: Escape skips a Moment before anything else hears it
+  registerMapSetup();
   registerCartoInput();
   registerLordDrops();
   registerRegionSync();
@@ -68,7 +70,7 @@ Hooks.once("init", () => {
 
 Hooks.once("ready", async () => {
   await loadPresets();
-  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, moment: tellMoment };
+  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, setup: () => MapSetup.open(), moment: tellMoment };
   if (canvas.ready) { await noteTodaysWeather(); applySeasons(); initPlaces(); }
   if (!explore()) return;
   await loadEncounters();
@@ -119,7 +121,7 @@ Hooks.on("canvasReady", async () => {
   await ensureSharedView();
 });
 
-Hooks.on("canvasTearDown", () => { teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
+Hooks.on("canvasTearDown", () => { MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
 Hooks.on("canvasPan", () => refreshZoom());
 Hooks.on("kronosDayChanged", async () => { await noteTodaysWeather(); applySeasons(); drawPlaces(); Cartographer.refresh(); checkDoom(); });
 
@@ -149,9 +151,14 @@ Hooks.on("updateWorldTime", () => {
 Hooks.on("kronosReady", () => applySeasons());
 // Scenes: switch living seasons on or off from the Scenes sidebar (right-click a scene).
 const seasonMenu = (_app, options) => {
+  const idOf = (li) => { const el = li?.[0] ?? li; return el?.dataset?.entryId ?? el?.dataset?.documentId ?? el?.closest?.("[data-entry-id]")?.dataset?.entryId; };
+  options.push({
+    label: "World map setup", icon: '<i class="fa-solid fa-earth-europe"></i>', visible: () => game.user.isGM,
+    onClick: async (_event, li) => { const scene = game.scenes.get(idOf(li)); if (!scene) return; if (scene.id !== canvas.scene?.id) await scene.view(); setTimeout(() => MapSetup.open(), 300); }
+  });
   options.push({
     label: "Living seasons: on / off", icon: '<i class="fa-solid fa-leaf"></i>',
-    visible: () => game.user.isGM,
+    visible: (li) => game.user.isGM && isMapScene(game.scenes.get(idOf(li))),
     onClick: async (_event, li) => {
       const el = li?.[0] ?? li;
       const id = el?.dataset?.entryId ?? el?.dataset?.documentId ?? el?.closest?.("[data-entry-id]")?.dataset?.entryId;

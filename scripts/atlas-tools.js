@@ -5,6 +5,7 @@
  * Players: clicking a revealed place opens what it is linked to.
  */
 import { MODULE_ID } from "./constants.js";
+import { areaCalibration, getCalibration, profileOf } from "./calibration.js";
 import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains, visibleOn, homeOf, toArea, toWorldUV } from "./atlas.js";
 import { mapTexture, landMask, applySeasons } from "./seasons.js";
 import { SCRIPTS, scriptOf, colorOf, runesSVG, plain, downloadAlphabet } from "./runes.js";
@@ -706,8 +707,17 @@ async function finishArea(d) {
   // the area must not itself point back at this map
   const other = game.scenes.get(sceneId);
   if (other?.getFlag(MODULE_ID, FLAG)?.areas?.some(x => x.sceneId === canvas.scene.id)) ui.notifications.warn("That scene also lists this one as its area — remove that link there.");
+  await adoptArea(other, atlasOf().areas.find(x => x.sceneId === sceneId));
   ui.notifications.info(`${other?.name}: it now shows this map's corruption over the area you marked.`);
   drawAreas();
+}
+/** A linked area map takes its scale, colours and climate from this world map (unless it was set up on its own). */
+async function adoptArea(scene, area) {
+  if (!scene || !area || (getCalibration(scene) && !getCalibration(scene).fromWorld)) return;
+  const cal = areaCalibration(canvas.scene, area, scene), mine = profileOf(canvas.scene), up = { [`flags.${MODULE_ID}.mapRole`]: "area" };
+  if (cal) up[`flags.${MODULE_ID}.calibration`] = { ...cal, fromWorld: true };
+  if (mine && !profileOf(scene)) up[`flags.${MODULE_ID}.mapProfile`] = { ...foundry.utils.deepClone(mine), hand: null, climate: { ...mine.climate, zones: (mine.climate?.zones ?? []).map(z => ({ ...z, ...toArea(area, z.u, z.v), r: z.r / (area.u1 - area.u0) })) } };
+  await scene.update(up);
 }
 async function pickScene(title, current, extra = []) {
   const opts = game.scenes.filter(s => s.id !== canvas.scene.id)

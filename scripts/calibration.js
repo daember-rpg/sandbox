@@ -138,3 +138,33 @@ export async function ensureSharedView(scene = canvas.scene) {
   await scene.update({ tokenVision: false });
   ui.notifications.info(`${scene.name}: Token Vision turned off — on Sandbox maps everyone sees what the party has explored.`);
 }
+
+/* ---------------------------------------------------------------- which scenes are maps */
+/**
+ * The module only lives on world maps and their area maps. A scene is one when the GM said so in the
+ * Map setup; scenes from before the setup existed count when they are calibrated or already drawn on.
+ */
+export const roleOf = (scene) => scene?.getFlag?.(MODULE_ID, "mapRole") ?? null;
+export function isMapScene(scene = canvas?.scene) {
+  if (!scene) return false;
+  const role = roleOf(scene);
+  if (role) return role !== "none";
+  if (getCalibration(scene)) return true;
+  const a = scene.getFlag(MODULE_ID, "atlas");
+  if (a && (a.places?.length || a.strokes?.length || a.lords?.length || a.wards?.length || a.areas?.length || a.corruption)) return true;
+  return !!game.scenes?.some?.(s => s.getFlag(MODULE_ID, "atlas")?.areas?.some(x => x.sceneId === scene.id));
+}
+/** How this map's picture is read and what its climate is (null: Tarlan's own maps, read the old way). */
+export const profileOf = (scene) => scene?.getFlag?.(MODULE_ID, "mapProfile") ?? null;
+/** Every new world gets a stretch of the kilometre grid of its own, so terrain never mixes between worlds. */
+export function freeWorldBase(scene) {
+  const own = getCalibration(scene)?.base; if (own) return own;
+  const used = new Set(game.scenes.map(s => getCalibration(s)?.base).filter(Boolean));
+  let n = 100000; while (used.has(n)) n += 100000; return n;
+}
+/** The calibration of an area map: the rectangle it covers on its (calibrated) world map. */
+export function areaCalibration(world, area, scene) {
+  const T = transformFor(world), rect = sceneRect(scene); if (!T || !rect) return null;
+  const W = T.rect, p0 = T.toWorld(W.x + area.u0 * W.width, W.y + area.v0 * W.height), p1 = T.toWorld(W.x + area.u1 * W.width, W.y + area.v1 * W.height);
+  return { a: (p1.x - p0.x) / rect.width, b: 0, tx: p0.x, ty: p0.y, refWidth: rect.width, presetId: null, ignore: [], base: T.cal.base ?? 0 };
+}

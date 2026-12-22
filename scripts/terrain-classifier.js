@@ -4,7 +4,8 @@
  * tan desert, white snow, blue-grey sea). Manual overrides are never touched.
  */
 import { HEX_W, hexAt, hexCenter, key, parseKey, neighbors, hexesInRect } from "./hexmath.js";
-import { transformFor, presets } from "./calibration.js";
+import { transformFor, presets, profileOf } from "./calibration.js";
+import { readWith } from "./mapreader.js";
 
 /** Pixel class ids */
 const PLAIN = 0, WATER = 1, FOREST = 2, MOUNTAIN = 3, DESERT = 4, SNOW = 5;
@@ -55,7 +56,10 @@ export async function classifyScene(scene = canvas.scene) {
   if (!T) throw new Error("Scene is not calibrated.");
   const src = sceneImageSrc(scene);
   if (!src) throw new Error("This scene has no background image.");
-  const img = await loadImageData(src);
+  // a map with a profile was already sorted by kind of land: count those instead of raw colours
+  const profile = profileOf(scene), kinds = profile ? await readWith(src, profile, 2048) : null;
+  const TO = [PLAIN, WATER, FOREST, MOUNTAIN, DESERT, SNOW, PLAIN];
+  const img = kinds ? { data: null, width: kinds.w, height: kinds.h } : await loadImageData(src);
   const s = img.width / T.rect.width; // canvas px -> image px
   const refToImg = img.width / T.cal.refWidth;
   const ignore = (T.cal.ignore ?? []).map(([x0, y0, x1, y1]) => [x0 * refToImg, y0 * refToImg, x1 * refToImg, y1 * refToImg]);
@@ -81,6 +85,7 @@ export async function classifyScene(scene = canvas.scene) {
       for (let x = Math.max(0, Math.floor(ix - radiusImg)); x <= Math.min(img.width - 1, ix + radiusImg); x += stride) {
         const dx = x - ix, dy = y - iy;
         if (dx * dx + dy * dy > r2 || inIgnore(x, y)) continue;
+        if (kinds) { counts[TO[kinds.cls[Math.floor(y) * img.width + Math.floor(x)]]]++; n++; continue; }
         const i = (y * img.width + x) * 4;
         counts[classifyPixel(img.data[i], img.data[i + 1], img.data[i + 2])]++; n++;
       }
