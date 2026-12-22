@@ -1,4 +1,8 @@
 <div class="ts-carto-body">
+  {{#if staging}}
+  <div class="ts-carto-staging"><p><i class="fa-solid fa-hourglass-half"></i> You are painting the future. The map of today stays as it is, and your players see nothing.</p>
+    <button type="button" class="ts-carto-small" data-action="stageDone"><i class="fa-solid fa-check"></i> Done painting</button></div>
+  {{/if}}
   <div class="ts-carto-tools">
     {{#each tools}}
     <button type="button" class="{{#if active}}active{{/if}}" data-action="tool" data-tool="{{id}}" data-tooltip="{{label}}">
@@ -60,6 +64,7 @@
   {{#if isHeal}}<label class="ts-carto-slider">Strength <input type="range" name="strength" min="5" max="100" step="5" value="{{strength}}"><span>{{strength}}%</span></label>{{/if}}
   {{/if}}
 
+  {{#unless staging}}
   <div class="ts-carto-section">
     <h3>Corruption on this map</h3>
     {{#if world}}<p class="ts-carto-note"><i class="fa-solid fa-link"></i> This is an area of <b>{{world.name}}</b>{{#if world.corrupt}} and shows its corruption{{/if}}. What you paint or heal here changes both maps.</p>{{/if}}
@@ -91,12 +96,17 @@
     </div>
   </div>
 
+  {{/unless}}
+
   <div class="ts-carto-foot">
+    {{#unless staging}}
     <button type="button" class="ts-carto-small" data-action="gazetteer" data-tooltip="Every place on this map"><i class="fa-solid fa-book-atlas"></i> Gazetteer</button>
     <button type="button" class="ts-carto-small {{#if asPlayer}}on{{/if}}" data-action="playerView" data-tooltip="See the map exactly as your players do" aria-pressed="{{#if asPlayer}}true{{else}}false{{/if}}"><i class="fa-solid fa-user"></i> Player view</button>
     <button type="button" class="ts-carto-small" data-action="setup" data-tooltip="How this map is read: land and sea, size, climate"><i class="fa-solid fa-earth-europe"></i> Map setup</button>
     <button type="button" class="ts-carto-small" data-action="copy" data-tooltip="Copy everything drawn here to another scene"><i class="fa-solid fa-copy"></i> Copy to scene</button>
+    {{/unless}}
     <button type="button" class="ts-carto-small" data-action="undo" {{#unless canUndo}}disabled{{/unless}}><i class="fa-solid fa-rotate-left"></i> Undo</button>
-    <button type="button" class="ts-carto-small" data-action="exportImage" data-tooltip="Download the map as it looks now, as a PNG"><i class="fa-solid fa-download"></i> Export image</button>
+    {{#unless staging}}<button type="button" class="ts-carto-small" data-action="exportImage" data-tooltip="Download the map as it looks now, as a PNG"><i class="fa-solid fa-download"></i> Export image</button>
+    <button type="button" class="ts-carto-small ts-carto-wide" data-action="chronicle" data-tooltip="Look back at the campaign, and paint the plague's coming stages (Shift+T)"><i class="fa-solid fa-timeline"></i> Chronicle</button>{{/unless}}
   </div>
 </div>

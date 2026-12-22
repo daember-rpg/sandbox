@@ -7,7 +7,7 @@
  * do its work, and the name appear. Then their view goes back to where it was.
  */
 import { MODULE_ID } from "./constants.js";
-import { atlasOf, fromUV, mapRect, worldOf, toArea, kmToPx, newId, grownMask, wardsOf } from "./atlas.js";
+import { lens, atlasOf, lordLayers, fromUV, mapRect, worldOf, toArea, kmToPx, newId, grownMask, wardsOf } from "./atlas.js";
 import { SCRIPTS, scriptOf, colorOf, inscriptionOf, layRunes, drawGlyph } from "./runes.js";
 import { landMask } from "./seasons.js";
 import { transformFor } from "./calibration.js";
@@ -20,7 +20,8 @@ const KINDS = {
   place:    { id: 2, secs: 5.2, fit: 5.5, min: 0.03, tone: "gold" },
   wardfall: { id: 3, secs: 5.6, fit: 2.9, min: 0.02, tone: "blood" },
   rise:     { id: 4, secs: 6.6, fit: 2.7, min: 0.06, tone: "blood" },   // a lord takes (or takes back) his land
-  emerge:   { id: 5, secs: 6.6, fit: 2.7, min: 0.06, tone: "blood" }    // corruption breaks out, with or without a lord
+  emerge:   { id: 5, secs: 6.6, fit: 2.7, min: 0.06, tone: "blood" },   // corruption breaks out, with or without a lord
+  tide:     { id: 5, secs: 7.2, fit: 2.1, min: 0.2, tone: "blood" }     // a stage of the plague arrives: all of it moves at once
 };
 const setting = (k, d) => { try { return game.settings.get(MODULE_ID, k); } catch { return d; } };
 
@@ -38,6 +39,7 @@ export function registerMomentSettings() {
 
 /** GM: ask before something big, with the choice to play it for everyone. → { show } or null */
 export async function askToShow(title, html, show = true) {
+  if (lens) return { show: false };                  // painting a stage of the future: nobody watches that
   return foundry.applications.api.DialogV2.wait({
     window: { title }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
     content: `${html}<label class="ts-check"><input type="checkbox" name="show" ${show ? "checked" : ""}> Everyone watches it happen on the map</label>`,
@@ -50,12 +52,13 @@ export async function askToShow(title, html, show = true) {
 
 /** GM: play a moment for everyone looking at this map. u, v (and r) are in that scene's map coordinates. */
 export async function tellMoment(m, scene = canvas.scene) {
-  if (!game.user.isGM || !scene) return;
-  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, img: null, grow: false, lord: null, far: null, ...m, id: newId() } });
+  if (!game.user.isGM || !scene || lens) return;
+  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, img: null, grow: false, lord: null, far: null, stage: null, day: null, ...m, id: newId() } });
+  Hooks.callAll("tarlanSandbox.moment", m, scene);
 }
 /** When, after a moment is told, the map itself should change: under the flash, never before it (ms). */
-export const TURN = { fall: 2750, rise: 4600, emerge: 4600, ward: 3300, wardfall: 2600, place: 1800 };
-export const turnOf = (kind) => new Promise(r => setTimeout(r, TURN[kind] ?? 0));
+export const TURN = { fall: 2750, rise: 4600, emerge: 4600, ward: 3300, wardfall: 2600, place: 1800, tide: 4600 };
+export const turnOf = (kind) => new Promise(r => setTimeout(r, lens ? 0 : TURN[kind] ?? 0));
 /** Does this scene change carry a moment? And is it nothing but a moment (so the map needn't be repainted)? */
 export function momentIn(changes) {
   const f = changes?.flags?.[MODULE_ID];
@@ -67,9 +70,10 @@ export function momentIn(changes) {
 export function onMoment(scene) {
   const m = scene.getFlag(MODULE_ID, FLAG);
   if (!m || !canvas?.ready) return;
+  if (m.kind === "chronicle") return void import("./apps/chronicle-bar.js").then(C => C.perform());
   const kind = KINDS[m.kind]; if (!kind) return;
   let { u, v } = m, frac = m.r;
-  const spread = m.grow ? { scene, id: m.lord, u: m.u, v: m.v, far: m.far, area: scene.id === canvas.scene.id ? null : worldOf()?.area ?? null } : null;
+  const spread = m.grow ? { scene, id: m.lord, stage: m.stage, u: m.u, v: m.v, far: m.far, area: scene.id === canvas.scene.id ? null : worldOf()?.area ?? null } : null;
   if (m.km && scene.id !== canvas.scene.id) { const T = transformFor(scene); frac = m.km / (T ? T.kmPerPx * T.rect.width : 1500); }
   if (scene.id !== canvas.scene.id) {
     const w = worldOf(); if (w?.scene.id !== scene.id) return;
@@ -214,10 +218,12 @@ void main() {
   vec3 crack = vec3(0.75, 0.12, 0.05) * pow(veins, 9.0) * exp(-max(0.0, front - r) * 5.0) * in0 * (1.0 - smoothstep(0.8, 1.0, x)) * 0.9;
   gl_FragColor = vec4(ink * a + (hot + crack) * uFade, max(a, rim * 0.5 * uFade));
 }`;
-async function growMesh({ scene, id, u, v, far, area }) {
-  const a = atlasOf(scene), l = a.lords.find(q => q.id === id); if (!l?.domain) return null;
+async function growMesh({ scene, id, stage: stageId, u, v, far, area }) {
+  // one area, or — when a stage of the plague arrives — the whole stain as it will be
+  const a = stageId ? await (await import("./chronicle.js")).stageResult(scene, stageId) : atlasOf(scene), l = stageId ? null : a?.lords.find(q => q.id === id);
+  if (!a || (!stageId && !l?.domain)) return null;
   const land = await landMask(scene).catch(() => null);
-  const cnv = await grownMask(null, 0, land, wardsOf(a, scene), [{ id, domain: l.domain, u: l.u, v: l.v, creep: 1, cleanse: 0 }]);
+  const cnv = await grownMask(stageId ? a.corruption : null, 0, land, wardsOf(a, scene), stageId ? lordLayers(a) : [{ id, domain: l.domain, u: l.u, v: l.v, creep: 1, cleanse: 0 }]);
   if (!cnv || !canvas?.ready) return null;
   // a copy of our own: the mask cache may let go of its canvas while this is still on screen
   const own = document.createElement("canvas"); own.width = cnv.width; own.height = cnv.height; own.getContext("2d").drawImage(cnv, 0, 0);

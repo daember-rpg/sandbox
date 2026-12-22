@@ -16,7 +16,7 @@ import { MODULE_ID } from "./constants.js";
 import { transformFor, presets, profileOf, isMapScene } from "./calibration.js";
 import { readWith, KIND } from "./mapreader.js";
 import { sceneImageSrc } from "./terrain-classifier.js";
-import { atlasOf, layerOn, renderDecor, corruptionTexture, corruptionPower, corruptionReach, worldOf, wardsOf, lordLayers, hasCorruption } from "./atlas.js";
+import { atlasOf, layerOn, renderDecor, corruptionTexture, corruptionPower, corruptionReach, worldOf, wardsOf, lordLayers, hasCorruption, lens, realDay } from "./atlas.js";
 
 const KEY = { mode: "seasonMode", progress: "seasonProgress", snow: "seasonSnow", reach: "seasonReach", log: "seasonSnowLog" };
 export function registerSeasonSettings() {
@@ -89,7 +89,16 @@ function progressFrom(raw) {
 const DAY = 86400;
 let progressCache = { key: null, value: null };
 /** { season, p } with p from 0 (first day of the season) to 1 (last day). */
-export function seasonState() {
+/** The season of any day: counted from today through the year, or as the Chronicle wrote it down. */
+export const seasonOn = (day) => {
+  const now = seasonNow(); if (!now) return null;
+  if (setting("mode") !== "auto") return { ...now, day: Math.floor(day) };
+  const known = lens?.season; if (known) return { ...known, day: Math.floor(day) };
+  const year = kronos()?.getDate?.()?.daysInYear || 365, at = SEASONS.indexOf(now.season) + now.p + (day - realDay()) * 4 / year, q = ((at % 4) + 4) % 4;
+  return { season: SEASONS[Math.floor(q)], p: q % 1, day: Math.floor(day) };
+};
+export function seasonState() { return lens ? seasonOn(lens.day) : seasonNow(); }
+function seasonNow() {
   const mode = setting("mode");
   if (mode === "off") return null;
   if (mode !== "auto") return { season: mode, p: setting("progress") / 100, day: Math.floor(game.time.worldTime / DAY) };
@@ -454,6 +463,7 @@ function findBackground(src) {
 }
 
 function restore() {
+  melting?.stop(true);
   if (current?.mesh && current.original && !current.mesh.destroyed) current.mesh.texture = current.original;
   current?.rt?.destroy(true);
   current = null;
@@ -474,8 +484,27 @@ export function mapTexture() {
 }
 /** The map as it was painted, before seasons and corruption. */
 export function firstTexture() { const t = current?.original ?? null; return t && !t.baseTexture?.destroyed ? t : null; }
-export function teardownSeasons() { current = null; } // the canvas is going away with everything on it
+export function teardownSeasons() { melting?.stop(false); current = null; } // the canvas is going away with everything on it
 
+/** The next repaint melts out of the old picture instead of replacing it. */
+let fade = 0, melting = null;
+export const meltNext = (ms) => { fade = ms; };
+/**
+ * The new picture is laid over the old one a little more each frame, on the map's own texture:
+ * nothing is added to the canvas, so tokens and drawings stay where they are.
+ */
+function dissolve(mesh, from, to, ms) {
+  const over = new PIXI.Sprite(to); let t = 0, shown = 0;
+  const step = (dt) => {
+    if (mesh.destroyed || from.baseTexture?.destroyed || to.baseTexture?.destroyed) return stop(false);
+    t += dt / 60 * 1000; const k = Math.min(1, t / ms), s = k * k * (3 - 2 * k);
+    if (k >= 1) return stop(true);
+    over.alpha = (s - shown) / (1 - shown); shown = s;
+    canvas.app.renderer.render(over, { renderTexture: from, clear: false });
+  };
+  const stop = (show) => { melting = null; canvas?.app?.ticker?.remove(step); over.destroy(); if (show && !mesh.destroyed) mesh.texture = to; if (from.baseTexture && !from.baseTexture.destroyed) from.destroy(true); };
+  melting = { stop }; canvas.app.ticker.add(step);
+}
 let busy = false, again = false;
 export async function applySeasons() {
   if (busy) { again = true; return; }
@@ -556,8 +585,10 @@ async function paint() {
   canvas.app.renderer.render(quad, { renderTexture: rt, clear: true });
   quad.destroy(); geom.destroy(); decor?.destroy(true);
 
+  melting?.stop(true);                              // a picture still melting settles first
   const old = current?.rt;
-  mesh.texture = rt;
+  const melt = fade > 0 && !!old && mesh.texture === old; if (melt) dissolve(mesh, old, rt, fade); else mesh.texture = rt;
+  fade = 0;
   current = { mesh, original, rt, src };
-  if (old && old !== rt) old.destroy(true);
+  if (old && old !== rt && !melt) old.destroy(true);
 }

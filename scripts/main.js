@@ -31,6 +31,9 @@ import { registerSmokeSetting, registerDarknessEye } from "./atlas-smoke.js";
 import { registerNightSetting } from "./night.js";
 import { registerMomentSettings, momentIn, onMoment, teardownMoment, tellMoment } from "./moments.js";
 import { atlasOf, today } from "./atlas.js";
+import * as Chronicle from "./apps/chronicle-bar.js";
+import { registerChronicle, chronicleOnly } from "./chronicle.js";
+import { registerBattle } from "./battle.js";
 
 /** Exploration & travel (fog, party, routes, journeys, ports, encounters) can be switched off as a whole. */
 const explore = () => { try { return game.settings.get(MODULE_ID, "exploration"); } catch { return false; } };
@@ -52,6 +55,12 @@ Hooks.once("init", () => {
   registerSmokeSetting();
   registerDarknessEye();
   registerNightSetting();
+  registerChronicle();
+  registerBattle();
+  game.keybindings.register(MODULE_ID, "openChronicle", {
+    name: "Open the Chronicle (Tarlan Sandbox)", editable: [{ key: "KeyT", modifiers: ["Shift"] }],
+    onDown: () => { if (!isMapScene()) return false; Chronicle.toggle(); return true; }
+  });
   game.keybindings.register(MODULE_ID, "openCartographer", {
     name: "Open the Cartographer (Tarlan Sandbox)", restricted: true,
     editable: [{ key: "KeyM", modifiers: ["Shift"] }],
@@ -70,7 +79,7 @@ Hooks.once("init", () => {
 
 Hooks.once("ready", async () => {
   await loadPresets();
-  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, setup: () => MapSetup.open(), moment: tellMoment };
+  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, chronicle: () => Chronicle.toggle(), setup: () => MapSetup.open(), moment: tellMoment };
   if (canvas.ready) { await noteTodaysWeather(); applySeasons(); initPlaces(); }
   if (!explore()) return;
   await loadEncounters();
@@ -121,7 +130,7 @@ Hooks.on("canvasReady", async () => {
   await ensureSharedView();
 });
 
-Hooks.on("canvasTearDown", () => { MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
+Hooks.on("canvasTearDown", () => { Chronicle.shut(true); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
 Hooks.on("canvasPan", () => refreshZoom());
 Hooks.on("kronosDayChanged", async () => { await noteTodaysWeather(); applySeasons(); drawPlaces(); Cartographer.refresh(); checkDoom(); });
 
@@ -180,6 +189,7 @@ function seasonsOn(scene) {
 Hooks.on("updateScene", async (scene, changes) => {
   const moment = momentIn(changes);
   if (moment) { onMoment(scene); if (moment.only) return; }
+  if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.chronicle`)) { Chronicle.refresh(); if (chronicleOnly(changes)) return; }
   if (scene.id !== canvas.scene?.id) {
     // the world map changed: an area map open right now follows its corruption
     if (!foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.atlas`) || !canvas.scene) return;
@@ -219,8 +229,14 @@ Hooks.on("updateToken", (doc) => {
 });
 
 Hooks.on("getSceneControlButtons", (controls) => {
-  if (!game.user.isGM) return;
   const list = Array.isArray(controls) ? controls : Object.values(controls);
+  // the Chronicle belongs to everyone
+  const hands = controls.tokens ?? controls.token ?? list.find(c => c?.name === "tokens" || c?.name === "token");
+  if (hands?.tools && isMapScene()) hands.tools[`${MODULE_ID}-chronicle`] = {
+    name: `${MODULE_ID}-chronicle`, title: "Chronicle — look back at the campaign (Shift+T)",
+    icon: "fa-solid fa-timeline", order: Object.keys(hands.tools).length + 9, button: true, visible: true, onChange: () => Chronicle.toggle()
+  };
+  if (!game.user.isGM) return;
   for (const name of ["tokens", "notes"]) {
     const group = controls[name] ?? controls[name.replace(/s$/, "")] ?? list.find(c => c?.name === name || c?.name === name.replace(/s$/, ""));
     if (!group?.tools) continue;

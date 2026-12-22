@@ -3,7 +3,7 @@
  * corruption has swallowed them. A town that is lost while people watch goes out in front of them.
  */
 import { MODULE_ID } from "./constants.js";
-import { atlasOf, layerOn, fromUV, mapRect, seesSecrets, visibleOn, wardRadius } from "./atlas.js";
+import { atlasOf, layerOn, fromUV, mapRect, lens, seesSecrets, visibleOn, wardRadius } from "./atlas.js";
 import { colorOf } from "./runes.js";
 import { seasonState, seasonsLive } from "./seasons.js";
 
@@ -26,7 +26,7 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 
 /** How dark the world's clock says it is (0–1). Days are longer in summer, shorter in winter. */
 export function clockNight() {
-  if (!seasonsLive()) return 0;                       // no living calendar on this map: its hour means nothing
+  if (lens || !seasonsLive()) return 0;                       // no living calendar on this map: its hour means nothing
   const h = (((game.time?.worldTime ?? 0) % DAY) + DAY) % DAY / 3600, s = seasonState();
   const sun = s ? { summer: 1, winter: -1, spring: (s.p - 0.5) * 1.2, autumn: (0.5 - s.p) * 1.2 }[s.season] ?? 0 : 0;
   const rise = 6.5 - sun * 1.2, set = 19 + sun * 1.6;

@@ -1,5 +1,5 @@
 import { MODULE_ID } from "../constants.js";
-import { atlasOf, visibleOn, homeOf, LAYERS, worldOf, corruptionPower, today, lordFade, lordDaysLeft } from "../atlas.js";
+import { staging, atlasOf, visibleOn, homeOf, LAYERS, worldOf, corruptionPower, today, lordFade, lordDaysLeft } from "../atlas.js";
 import { PLACE_TYPES, view } from "../atlas-places.js";
 import { Gazetteer } from "./gazetteer.js";
 import { isMapScene, profileOf } from "../calibration.js";
@@ -38,6 +38,8 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       gazetteer: () => Gazetteer.toggle(),
       setup: function () { this.close(); MapSetup.open(); },
       mapSize: function () { this.close(); MapSetup.open("size"); },
+      chronicle: () => import("./chronicle-bar.js").then(C => C.toggle()),
+      stageDone: () => import("./chronicle-bar.js").then(C => C.stopPainting()),
       playerView: () => togglePlayerView(),
       undo: () => undoLast(),
       spread: function () {
@@ -85,7 +87,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
   }
   /** Open it, or bring it up to date if it already is. */
   static show() { if (this.#instance?.rendered) this.#instance.render(); else this.toggle(); }
-  static hide() { if (this.#instance?.rendered) this.#instance.close(); }
+  static async hide() { if (this.#instance?.rendered) await this.#instance.close(); }
   static refresh() { if (this.#instance?.rendered) this.#instance.render(); }
 
   async _prepareContext() {
@@ -93,8 +95,9 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
     if (a.spread && a.spread.r1 === undefined) a.spread = null;   // an old 0.8.0 spread
     const tool = TOOLS.find(t => t.id === carto.tool);
     return {
-      tools: TOOLS.map(t => ({ ...t, active: t.id === carto.tool })),
-      tool, hint: tool?.hint ?? "Pick a tool. Everything you draw is saved with this scene and seen by everyone.",
+      staging: staging(),
+      tools: TOOLS.filter(t => !staging() || t.id === "lords" || t.id === "heal").map(t => ({ ...t, active: t.id === carto.tool })),
+      tool, hint: staging() && tool?.id === "lords" ? "Start inside an area to grow it, outside to make a new one; Alt rubs out. Click inside an area to name it or give it a lord." : tool?.hint ?? "Pick a tool. Everything you draw is saved with this scene and seen by everyone.",
       width: showKm(mapWidthKm()), sizeable: !!profileOf(canvas.scene) && !worldOf(),
       isPlace: carto.tool === "place", isStroke: carto.tool === "river" || carto.tool === "road",
       isBrush: carto.tool === "heal" || carto.tool === "lords", isHeal: carto.tool === "heal",

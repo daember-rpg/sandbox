@@ -16,7 +16,17 @@ export const LAYERS = ["places", "rivers", "roads", "corruption"];
 
 const EMPTY = () => ({ places: [], strokes: [], corruption: null, power: 1, reach: 0, spread: null, areas: [], lords: [], wards: [], hidden: {} });
 
+/**
+ * The Chronicle's lens: while it is held up, the map on screen is another day — the past being looked
+ * at, or a stage of the future being painted. { sceneId, day, atlas, mode: "view" | "stage", save }
+ */
+export let lens = null;
+export const setLens = (l) => { lens = l; };
+export const staging = () => lens?.mode === "stage";
+/** The map as it truly is now, whatever the lens shows. */
+export function liveOf(scene) { const l = lens; lens = null; try { return atlasOf(scene); } finally { lens = l; } }
 export function atlasOf(scene = canvas?.scene) {
+  if (lens?.atlas && lens.sceneId === scene?.id) return { ...EMPTY(), ...lens.atlas, hidden: { ...(lens.atlas.hidden ?? {}) } };
   if (scene?.getFlag?.(MODULE_ID, "mapRole") === "none") return EMPTY();
   const a = scene?.getFlag?.(MODULE_ID, FLAG);
   return { ...EMPTY(), ...(a ?? {}), hidden: { ...(a?.hidden ?? {}) } };
@@ -28,6 +38,11 @@ let queue = Promise.resolve();
 export function saveAtlas(mutator, scene = canvas?.scene) {
   queue = queue.then(async () => {
     if (!scene || !game.user.isGM) return;
+    if (lens?.sceneId === scene.id) {
+      if (lens.mode !== "stage") return ui.notifications.warn("You are looking at another day. Close the Chronicle to change the map.");
+      const draft = foundry.utils.deepClone(atlasOf(scene));
+      return lens.save((await mutator(draft)) ?? draft);           // painting the future: the present stays as it is
+    }
     const a = atlasOf(scene);
     const out = (await mutator(a)) ?? a;
     await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: out });
@@ -39,7 +54,18 @@ export const newId = () => foundry.utils.randomID(10);
 /* ---------------------------------------------------------------- corruption over time */
 
 const DAY = 86400;
-export const today = () => Math.floor((game.time?.worldTime ?? 0) / DAY);
+let dayMemo = { key: null, day: 0 };
+/** Today as a running number. The day turns when the calendar's does (its midnight need not fall on a round world time). */
+export function realDay() {
+  const wt = game.time?.worldTime ?? 0, api = game.modules?.get?.("foundry-kronos")?.api, key = `${wt}:${!!api}`;
+  if (dayMemo.key === key) return dayMemo.day;
+  let off = 0;
+  try { const d = api?.getDate?.(); if (Number.isFinite(d?.secondsIntoDay)) off = ((((d.worldTime ?? wt) - d.secondsIntoDay) % DAY) + DAY) % DAY; } catch { /* no calendar yet */ }
+  dayMemo = { key, day: Math.floor((wt - off) / DAY) };
+  return dayMemo.day;
+}
+/** The day the map shows: today, or the one under the lens (which may lie between two dawns). */
+export const today = () => lens?.day ?? realDay();
 /** How dense the corruption is: what the GM painted, times the density slider. Spreading never changes it. */
 export function corruptionPower(a) { return a.power ?? 1; }
 /**
