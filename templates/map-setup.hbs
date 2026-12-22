@@ -27,7 +27,7 @@
   <div class="ts-setup-kinds">{{#each kinds}}<button type="button" class="{{#if active}}active{{/if}}" data-action="kind" data-kind="{{id}}"><span style="background: {{color}}"></span>{{label}}<small>{{part}}</small></button>{{/each}}</div>
   <div class="ts-carto-seg">{{#each modes}}<button type="button" class="{{#if active}}active{{/if}}" data-action="mode" data-mode="{{id}}"><i class="fa-solid {{icon}}"></i> {{label}}</button>{{/each}}</div>
   <p class="ts-setup-note">{{hint}}</p>
-  {{#if isPaint}}<label class="ts-carto-slider">Brush <input type="range" name="brush" min="6" max="160" value="{{brush}}"><span></span></label>{{/if}}
+  {{#if isPaint}}<label class="ts-carto-slider">Brush <input type="range" name="brush" min="6" max="160" value="{{brush}}"><span>{{brush}}</span></label><p class="ts-setup-note"><b>[</b> and <b>]</b> change the size too.</p>{{/if}}
   <div class="ts-carto-row">
     <button type="button" class="ts-carto-small" data-action="undo" {{#unless canUndo}}disabled{{/unless}}><i class="fa-solid fa-rotate-left"></i> Undo</button>
     <button type="button" class="ts-carto-small {{#if showing}}on{{/if}}" data-action="overlay" data-tooltip="Show or hide the colours of the reading"><i class="fa-solid fa-layer-group"></i> Colours</button>
@@ -61,7 +61,7 @@
   <h3>Lands with a will of their own</h3>
   <div class="ts-carto-row ts-carto-row2"><button type="button" class="ts-carto-small {{#if zoneW}}on{{/if}}" data-action="zone" data-kind="winter"><i class="fa-solid fa-icicles"></i> Endless winter</button><button type="button" class="ts-carto-small {{#if zoneS}}on{{/if}}" data-action="zone" data-kind="summer"><i class="fa-solid fa-sun"></i> Endless summer</button></div>
   {{#if zoneW}}<p class="ts-setup-note">Click the map where winter never ends.</p>{{/if}}{{#if zoneS}}<p class="ts-setup-note">Click the map where snow never falls.</p>{{/if}}
-  {{#each zones}}<div class="ts-setup-zone"><i class="fa-solid {{#if winter}}fa-icicles{{else}}fa-sun{{/if}}"></i><input type="range" data-zone="{{n}}" min="2" max="50" value="{{r}}"><button type="button" data-action="dropZone" data-i="{{n}}" data-tooltip="Remove"><i class="fa-solid fa-xmark"></i></button></div>{{/each}}
+  {{#each zones}}<div class="ts-setup-zone"><i class="fa-solid {{#if winter}}fa-icicles{{else}}fa-sun{{/if}}"></i><input type="range" data-zone="{{n}}" min="2" max="50" value="{{r}}"><output>{{r}}%</output><button type="button" data-action="dropZone" data-i="{{n}}" data-tooltip="Remove"><i class="fa-solid fa-xmark"></i></button></div>{{/each}}
   {{/unless}}
   {{#if noCalendar}}<p class="ts-setup-note"><i class="fa-solid fa-calendar"></i> Kronos is not running, so the seasons won't turn by themselves. You can fix one in the module settings.</p>{{/if}}
   {{#if explore}}{{#unless own}}<label class="ts-check"><input type="checkbox" name="travel" {{#if travel}}checked{{/if}}> Use fog and travel on this map</label>{{/unless}}{{/if}}

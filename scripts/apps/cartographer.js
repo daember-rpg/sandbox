@@ -4,7 +4,7 @@ import { PLACE_TYPES, view } from "../atlas-places.js";
 import { Gazetteer } from "./gazetteer.js";
 import { isMapScene } from "../calibration.js";
 import { MapSetup } from "./map-setup.js";
-import { carto, setCartoTool, onCartoChange, undoLast, canUndo, clearCorruption, setPower, toggleLayer,
+import { previewBrush, carto, setCartoTool, onCartoChange, undoLast, canUndo, clearCorruption, setPower, toggleLayer,
   startSpread, stopSpread, consumeAll, pushBack, selectLord, addLord, updateLord, removeLord, defeatLord, restoreLord, assignLordActor, setLordProgress, linkLordRegion, lordsFromRegions, sceneRegions, togglePlayerView, toggleLock, setOpacity, selectedCount, actsOf, saveAct, loadAct, deleteAct, copyToScene, exportImage } from "../atlas-tools.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -115,7 +115,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onRender() {
     const el = this.element;
-    el.querySelector('[name="brush"]')?.addEventListener("input", (e) => { carto.brush = Number(e.target.value); e.target.nextElementSibling.textContent = e.target.value; });
+    el.querySelector('[name="brush"]')?.addEventListener("input", (e) => { carto.brush = Number(e.target.value); e.target.nextElementSibling.textContent = e.target.value; previewBrush(); });
     el.querySelector('[name="strength"]')?.addEventListener("input", (e) => { carto.strength = Number(e.target.value) / 100; e.target.nextElementSibling.textContent = e.target.value + "%"; });
     const pw = el.querySelector('[name="power"]');
     pw?.addEventListener("input", (e) => { e.target.nextElementSibling.textContent = e.target.value + "%"; });

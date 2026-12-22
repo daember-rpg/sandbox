@@ -308,6 +308,8 @@ function drawRing(pt) {
   ring.lineStyle({ width: px(2), color: 0x000000, alpha: 0.5 }).drawCircle(pt.x, pt.y, px(carto.brush) + px(1));
   ring.lineStyle({ width: px(1.5), color: col, alpha: 0.95 }).drawCircle(pt.x, pt.y, px(carto.brush));
 }
+/** Show the brush at its true size in the middle of the screen (while its slider moves). */
+export function previewBrush() { if (canvas?.ready && (carto.tool === "heal" || carto.tool === "lords")) drawRing(cpt({ clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 })); }
 let lastDab = null;
 function dab(pt) {
   const r = mapRect(), [w] = maskSize();

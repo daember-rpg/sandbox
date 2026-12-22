@@ -30,7 +30,7 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
       next: function () { this.go(STEPS[STEPS.findIndex(s => s[0] === this.step) + 1]?.[0]); },
       back: function () { this.go(STEPS[STEPS.findIndex(s => s[0] === this.step) - 1]?.[0]); },
       role: function (_e, el) { this.role = el.dataset.role; if (this.role === "none") return this.saveNone(); this.go(this.role === "area" ? "map" : "land"); },
-      mode: function (_e, el) { this.mode = el.dataset.mode; this.render(); },
+      mode: function (_e, el) { this.mode = el.dataset.mode; this.drawRing(null); this.sizeRing(); this.render(); },
       kind: function (_e, el) { this.kind = el.dataset.kind; this.render(); },
       undo: function () { this.undo(); },
       reread: function () { this.remember(); this.own = false; this.read(true); },
@@ -65,7 +65,7 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
       widthKm: cal && rect ? Math.round(Math.hypot(cal.a, cal.b) * cal.refWidth) : 1500, sized: !!cal, climate: { cold: "north", chill: 50, zones: [], ...foundry.utils.deepClone(p?.climate ?? {}) } };
   }
   get src() { return sceneImageSrc(this.scene); }
-  go(step) { if (!step) return; this.step = step; this.tool = null; this.season = step === "climate" ? this.season ?? "winter" : null; this.load(); this.overlay(); this.marks(); this.show(); this.render(); }
+  go(step) { if (!step) return; this.step = step; this.drawRing(null); this.tool = null; this.season = step === "climate" ? this.season ?? "winter" : null; this.load(); this.overlay(); this.marks(); this.show(); this.render(); }
 
   /* ---- reading */
   async load() {
@@ -118,6 +118,21 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
     if (this.sprite && !this.sprite.destroyed) return this.sprite.texture.baseTexture.update();
     const r = mapRect(); this.sprite = new PIXI.Sprite(PIXI.Texture.from(this.cv)); this.sprite.position.set(r.x, r.y); this.sprite.width = r.width; this.sprite.height = r.height; this.sprite.alpha = 0.62; this.sprite.eventMode = "none"; this.sprite.zIndex = 800;
     canvas.interface.addChild(this.sprite);
+  }
+  /** The pointer on the map: the brush at its true size, or the spot being picked, in the colour of the chosen land. */
+  drawRing(pt) {
+    if (!pt) { if (this.ring && !this.ring.destroyed) this.ring.destroy(); this.ring = null; return; }
+    if (!this.ring || this.ring.destroyed) { this.ring = new PIXI.Graphics(); this.ring.eventMode = "none"; this.ring.zIndex = 820; canvas.interface.addChild(this.ring); }
+    const g = this.ring.clear(), land = this.step === "land", [r, gr, b] = land ? R.KIND_INFO[this.kind].color : this.tool === "summer" ? [255, 176, 58] : this.tool === "winter" ? [159, 220, 255] : [255, 138, 74], col = (r << 16) | (gr << 8) | b;
+    const rad = land ? (this.mode === "paint" ? px(this.brush) : px(7)) : this.tool === "measure" ? px(7) : 0.1 * mapRect().width;
+    if (land && this.mode === "paint") g.beginFill(col, 0.28).drawCircle(pt.x, pt.y, rad).endFill();
+    g.lineStyle({ width: px(4), color: 0x120c08, alpha: 0.75 }).drawCircle(pt.x, pt.y, rad); g.lineStyle({ width: px(2), color: 0xffffff, alpha: 1 }).drawCircle(pt.x, pt.y, rad);
+    if (rad > px(12) || !land) return; g.lineStyle(0).beginFill(col).drawCircle(pt.x, pt.y, px(4)).endFill();
+  }
+  /** While the slider moves, show the brush in the middle of the screen. */
+  sizeRing() {
+    if (this.step !== "land" || this.mode !== "paint") return;
+    this.drawRing(this.last ?? canvas.canvasCoordinatesFromClient({ x: window.innerWidth / 2, y: window.innerHeight / 2 }));
   }
   marks() {
     if (this.g && !this.g.destroyed) this.g.destroy(); this.g = null;
@@ -195,16 +210,16 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
   }
   _onRender() {
     const el = this.element, on = (n, ev, fn) => el.querySelector(`[name="${n}"]`)?.addEventListener(ev, fn), num = (e) => Number(e.target.value);
-    on("brush", "input", (e) => { this.brush = num(e); }); on("unit", "change", (e) => { this.unit = e.target.value; this.render(); });
+    on("brush", "input", (e) => { this.brush = num(e); e.target.nextElementSibling.textContent = this.brush; this.sizeRing(); }); on("unit", "change", (e) => { this.unit = e.target.value; this.render(); });
     on("width", "change", (e) => { const v = num(e); if (v > 0) { this.d.widthKm = v * (this.unit === "mi" ? KM_PER_MILE : 1); this.marks(); this.render(); } });
-    on("distance", "change", (e) => { const v = num(e), [a, b] = this.line ?? []; if (!(v > 0) || !b) return; const r = mapRect(), len = Math.hypot(b[0] - a[0], (b[1] - a[1]) * r.height / r.width); if (len < 0.005) return; this.d.widthKm = v * (this.unit === "mi" ? KM_PER_MILE : 1) / len; this.tool = null; this.line = null; this.marks(); this.render(); });
+    on("distance", "change", (e) => { const v = num(e), [a, b] = this.line ?? []; if (!(v > 0) || !b) return; const r = mapRect(), len = Math.hypot(b[0] - a[0], (b[1] - a[1]) * r.height / r.width); if (len < 0.005) return; this.d.widthKm = v * (this.unit === "mi" ? KM_PER_MILE : 1) / len; this.tool = null; this.line = null; this.drawRing(null); this.marks(); this.render(); });
     on("chill", "change", (e) => { this.d.climate.chill = num(e); this.show(); }); on("strength", "change", (e) => { this.d.strength = num(e); this.show(); }); on("travel", "change", (e) => { this.travel = e.target.checked; });
-    for (const z of el.querySelectorAll("[data-zone]")) z.addEventListener("input", (e) => { this.d.climate.zones[Number(z.dataset.zone)].r = num(e) / 100; this.marks(); this.show(); });
+    for (const z of el.querySelectorAll("[data-zone]")) z.addEventListener("input", (e) => { this.d.climate.zones[Number(z.dataset.zone)].r = num(e) / 100; if (e.target.nextElementSibling) e.target.nextElementSibling.textContent = `${e.target.value}%`; this.marks(); this.show(); });
     if (this.step === "size") this.marks();
   }
   _onClose(options) {
     super._onClose?.(options); clearTimeout(this.later); this.step = "closed";
-    this.sprite?.destroy({ texture: true, baseTexture: true }); this.sprite = null; if (this.g && !this.g.destroyed) this.g.destroy(); this.g = null; this.F = this.cls = null;
+    this.sprite?.destroy({ texture: true, baseTexture: true }); this.sprite = null; if (this.g && !this.g.destroyed) this.g.destroy(); this.g = null; this.drawRing(null); this.F = this.cls = null;
     if (MapSetup.current === this) MapSetup.current = null; if (!this.saved) previewMap(null);
   }
 }
@@ -220,7 +235,17 @@ export function registerMapSetup() {
     if (a.step === "land") { if (a.mode === "paint") { a.remember(); painting = true; a.daub(u, v); } else a.apply(u, v); return; }
     if (a.tool === "measure") { if (!a.line || a.line[1]) a.line = [[u, v], null]; else { a.line[1] = [u, v]; a.render(); } a.marks(); return; }
     if (a.d.climate.zones.length >= 8) return ui.notifications.warn("Eight of these lands is the most a map can hold.");
-    a.d.climate.zones.push({ u: +u.toFixed(4), v: +v.toFixed(4), r: 0.1, kind: a.tool }); a.tool = null; a.marks(); a.show(); a.render();
+    a.d.climate.zones.push({ u: +u.toFixed(4), v: +v.toFixed(4), r: 0.1, kind: a.tool }); a.tool = null; a.drawRing(null); a.marks(); a.show(); a.render();
+  }, { capture: true });
+  window.addEventListener("pointermove", (e) => {
+    const a = MapSetup.current; if (!a?.rendered) return;
+    if (mine(e)) { a.last = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY }); a.drawRing(a.last); }
+    else if (!painting && e.target?.name !== "brush") a.drawRing(null);
+  }, { capture: true, passive: true });
+  window.addEventListener("wheel", (e) => { const a = MapSetup.current; if (a?.rendered && a.ring) requestAnimationFrame(() => { if (a.ring && a.last) a.drawRing(a.last = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY })); }); }, { passive: true });
+  window.addEventListener("keydown", (e) => {
+    const a = MapSetup.current; if (!a?.rendered || a.step !== "land" || a.mode !== "paint" || !["[", "]"].includes(e.key) || e.target?.closest?.("input:not([type=range]), textarea")) return;
+    e.preventDefault(); e.stopImmediatePropagation(); a.brush = Math.round(Math.max(6, Math.min(160, a.brush * (e.key === "]" ? 1.2 : 1 / 1.2)))); a.render(); a.sizeRing();
   }, { capture: true });
   window.addEventListener("pointermove", (e) => { if (!painting || !MapSetup.current?.F) return; MapSetup.current.daub(...at(e)); }, { capture: true });
   window.addEventListener("pointerup", (e) => { if (!painting) return; painting = false; const a = MapSetup.current; if (!a?.F) return; eat(e); a.sort(); a.overlay(); a.show(); a.render(); }, { capture: true });

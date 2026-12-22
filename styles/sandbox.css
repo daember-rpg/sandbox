@@ -501,3 +501,18 @@ body.ts-moment-on #interface, body.ts-moment-on .application, body.ts-moment-on 
 .ts-setup .ts-setup-foot { display: flex; gap: 6px; padding-top: 9px; border-top: 1px solid rgba(232,217,181,.14); }
 .ts-setup .ts-setup-foot button { height: 34px; padding: 0 12px; flex: 0 0 auto; width: auto; }
 .ts-setup .ts-setup-foot .go { flex: 1 1 auto; margin-left: auto; background: linear-gradient(#a8603c, #7a3f26); border-color: #c98a66; color: #fff4e2; font-family: "Cinzel", serif; font-weight: 700; }
+
+/* Sliders: drawn entirely by us. Foundry strips the browser's own look and colours them from its theme,
+   which leaves them invisible inside windows with their own colours. */
+.tarlan-sandbox input[type="range"] { -webkit-appearance: none !important; appearance: none !important; display: block !important; visibility: visible !important; opacity: 1 !important; box-sizing: border-box; width: 100% !important; min-width: 60px !important; height: 22px !important; min-height: 22px !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; cursor: pointer; flex: 1 1 80px; }
+.tarlan-sandbox input[type="range"]::-webkit-slider-runnable-track { -webkit-appearance: none !important; height: 6px !important; border: 1px solid rgba(232,217,181,.35) !important; border-radius: 4px !important; background: rgba(232,217,181,.22) !important; box-shadow: none !important; }
+.tarlan-sandbox input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none !important; width: 16px !important; height: 16px !important; margin-top: -6px !important; border: 2px solid #f2e4c4 !important; border-radius: 50% !important; background: #c0663c !important; box-shadow: 0 1px 4px rgba(0,0,0,.6) !important; opacity: 1 !important; }
+.tarlan-sandbox input[type="range"]::-moz-range-track { height: 5px !important; border: 1px solid rgba(232,217,181,.35) !important; border-radius: 4px !important; background: rgba(232,217,181,.22) !important; }
+.tarlan-sandbox input[type="range"]::-moz-range-thumb { width: 13px !important; height: 13px !important; border: 2px solid #f2e4c4 !important; border-radius: 50% !important; background: #c0663c !important; }
+.tarlan-sandbox input[type="range"]:hover::-webkit-slider-thumb { background: #e07c48 !important; }
+.tarlan-sandbox input[type="range"]:focus-visible { outline: 2px solid #e2b955 !important; outline-offset: 2px; border-radius: 6px; }
+.tarlan-sandbox.ts-setup .ts-carto-slider { display: grid; grid-template-columns: 70px minmax(0, 1fr) 44px; gap: 8px; align-items: center; font-size: 12.5px; }
+.tarlan-sandbox.ts-setup .ts-carto-slider span { text-align: right; font-variant-numeric: tabular-nums; }
+.tarlan-sandbox.ts-setup .ts-setup-range { display: grid; grid-template-columns: 92px minmax(0, 1fr) 72px; }
+.tarlan-sandbox.ts-setup .ts-setup-zone { grid-template-columns: 22px minmax(0, 1fr) 44px 30px; }
+.tarlan-sandbox.ts-setup .ts-setup-zone output { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
