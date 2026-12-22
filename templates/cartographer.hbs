@@ -7,6 +7,7 @@
     {{/each}}
   </div>
 
+  <div class="ts-carto-width"><i class="fa-solid fa-arrows-left-right"></i> This map is <b>{{width}}</b> wide{{#if sizeable}} <button type="button" data-action="mapSize">Change</button>{{/if}}</div>
   <p class="ts-carto-hint">{{hint}}</p>
 
   {{#if isPlace}}
@@ -48,8 +49,7 @@
       {{/if}}
     </div>
     {{/each}}
-    <div class="ts-carto-row ts-carto-row2">
-      <span class="ts-carto-note">Paint on the map to corrupt the land.</span>
+    <div class="ts-carto-stack">
       <button type="button" class="ts-carto-small" data-action="lordsFromRegions" data-tooltip="An area for every Region on this scene that has none yet"><i class="fa-solid fa-draw-polygon"></i> Areas from regions</button>
     </div>
   </div>
@@ -65,7 +65,7 @@
     {{#if world}}<p class="ts-carto-note"><i class="fa-solid fa-link"></i> This is an area of <b>{{world.name}}</b>{{#if world.corrupt}} and shows its corruption{{/if}}. What you paint or heal here changes both maps.</p>{{/if}}
     <label class="ts-carto-slider">Density <input type="range" name="power" min="0" max="150" step="5" value="{{power}}"><span>{{power}}%</span></label>
     {{#if hasCorruption}}<button type="button" class="ts-carto-small" data-action="clearCorruption"><i class="fa-solid fa-sun"></i> Heal the whole map</button>{{/if}}
-    {{#if areas.length}}<p class="ts-carto-note"><i class="fa-solid fa-vector-square"></i> Reaches the area maps: {{#each areas}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.</p>{{/if}}
+    {{#if areas.length}}<p class="ts-carto-note"><i class="fa-solid fa-draw-polygon"></i> Reaches the area maps: {{#each areas}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.</p>{{/if}}
   </div>
 
   <div class="ts-carto-section">
@@ -91,14 +91,12 @@
     </div>
   </div>
 
-  <div class="ts-carto-row">
-    <button type="button" class="ts-carto-small" data-action="gazetteer"><i class="fa-solid fa-book-atlas"></i> Gazetteer</button>
-    <button type="button" class="ts-carto-small {{#if asPlayer}}on{{/if}}" data-action="playerView" data-tooltip="See the map exactly as your players do"><i class="fa-solid {{#if asPlayer}}fa-user-check{{else}}fa-user{{/if}}"></i> {{#if asPlayer}}Player view{{else}}As player{{/if}}</button>
+  <div class="ts-carto-foot">
+    <button type="button" class="ts-carto-small" data-action="gazetteer" data-tooltip="Every place on this map"><i class="fa-solid fa-book-atlas"></i> Gazetteer</button>
+    <button type="button" class="ts-carto-small {{#if asPlayer}}on{{/if}}" data-action="playerView" data-tooltip="See the map exactly as your players do" aria-pressed="{{#if asPlayer}}true{{else}}false{{/if}}"><i class="fa-solid fa-user"></i> Player view</button>
     <button type="button" class="ts-carto-small" data-action="setup" data-tooltip="How this map is read: land and sea, size, climate"><i class="fa-solid fa-earth-europe"></i> Map setup</button>
-  </div>
-  <div class="ts-carto-row">
+    <button type="button" class="ts-carto-small" data-action="copy" data-tooltip="Copy everything drawn here to another scene"><i class="fa-solid fa-copy"></i> Copy to scene</button>
     <button type="button" class="ts-carto-small" data-action="undo" {{#unless canUndo}}disabled{{/unless}}><i class="fa-solid fa-rotate-left"></i> Undo</button>
-    <button type="button" class="ts-carto-small" data-action="copy" data-tooltip="Copy everything drawn here to another scene"><i class="fa-solid fa-copy"></i> Copy</button>
-    <button type="button" class="ts-carto-small" data-action="exportImage" data-tooltip="Download the map as it looks now, as a PNG"><i class="fa-solid fa-download"></i> Export</button>
+    <button type="button" class="ts-carto-small" data-action="exportImage" data-tooltip="Download the map as it looks now, as a PNG"><i class="fa-solid fa-download"></i> Export image</button>
   </div>
 </div>

@@ -7,7 +7,7 @@
     {{#each places}}
     <div class="ts-gaz-row {{#unless revealed}}hidden-place{{/unless}}" data-id="{{id}}">
       <span class="ts-gaz-icon"><i class="fa-solid {{fa}}"></i></span>
-      <button type="button" class="ts-gaz-name" data-action="go" data-tooltip="Go to it">{{name}}<small>{{type}}</small></button>
+      <button type="button" class="ts-gaz-name" data-action="go" data-tooltip="Go to it"><span>{{name}}</span><small>{{type}}</small></button>
       {{#if link}}<button type="button" class="ts-gaz-btn" data-action="open" data-tooltip="Open the linked journal or actor"><i class="fa-solid fa-book-open"></i></button>{{else}}<span class="ts-gaz-btn"></span>{{/if}}
       <button type="button" class="ts-gaz-btn" data-action="show" data-tooltip="Reveal to everyone, as a scene on the map"><i class="fa-solid fa-wand-sparkles"></i></button>
       <button type="button" class="ts-gaz-btn" data-action="eye" data-tooltip="{{#if revealed}}Players see it — click to hide{{else}}Hidden — click to reveal{{/if}}"><i class="fa-solid {{#if revealed}}fa-eye{{else}}fa-eye-slash{{/if}}"></i></button>

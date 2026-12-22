@@ -6,11 +6,12 @@
  */
 import { MODULE_ID } from "./constants.js";
 import { areaCalibration, getCalibration, profileOf } from "./calibration.js";
-import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains, visibleOn, homeOf, toArea, toWorldUV } from "./atlas.js";
+import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains, visibleOn, wardRadius, homeOf, toArea, toWorldUV } from "./atlas.js";
 import { mapTexture, landMask, applySeasons } from "./seasons.js";
 import { SCRIPTS, scriptOf, colorOf, runesSVG, plain, downloadAlphabet } from "./runes.js";
+import { unitNow, setUnit, per, nice, show as showKm, mapWidthKm, toSlide, fromSlide } from "./measure.js";
 import { tellMoment, askToShow, turnOf } from "./moments.js";
-import { placeAt, hitPlace, previewPlace, NAME_SPOTS, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, WARD_KINDS } from "./atlas-places.js";
+import { placeAt, hitPlace, previewPlace, NAME_SPOTS, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, previewWard, wardEdgeAt, WARD_KINDS } from "./atlas-places.js";
 
 export const carto = {
   tool: null,            // place | river | road | corrupt | heal | erase | area | lords | ward
@@ -54,13 +55,14 @@ export function setCartoTool(name) {
   if (name && !game.user.isGM) return;
   if (name !== "place" && selection.size) { selection = new Set(); setSelected(selection); }
   if (carto.tool === "corrupt" || carto.tool === "heal" || carto.tool === "lords") hideBrush();
+  if (name !== carto.tool) closeAreaHud();            // a panel belongs to its own tool
   carto.tool = name;
   editing.on = name === "place" || name === "erase";
   refreshZoom();
   drawAreas();
   if (name === "corrupt" || name === "heal") maskFromAtlas();
   if (name === "heal") preloadDomains(visibleOn("lords").map(l => l.domain));
-  if (name !== "lords" && name !== "ward") closeAreaHud();
+  if (name !== "ward" && view()) view().style.cursor = "";
   if (name !== "lords") clearAreaOverlays();
   if (name === "lords") refreshAreaOverlays();
   clearPreview();
@@ -103,7 +105,7 @@ const PLACE_FIELDS = (p) => {
     </div>
     <div class="ts-row2 ts-markeronly">
       <label class="ts-check"><input type="checkbox" name="ward" ${p.ward ? "checked" : ""}> Ward — holds the corruption back</label>
-      <label>Radius (km) <input type="number" name="wardKm" value="${p.wardKm ?? 30}" min="5" max="400" step="5"></label>
+      <label>Radius (${unitNow()}) <input type="number" name="wardKm" value="${+((p.wardKm ?? startKm()) / per()).toFixed(1)}" min="0.1" step="any"></label>
     </div>
     ${p.ward ? `<label class="ts-check ts-markeronly"><input type="checkbox" name="wardBroken" ${p.wardBroken ? "checked" : ""}> The ward has fallen</label>` : ""}
     <label class="ts-check"><input type="checkbox" name="journal" ${p.link ? "disabled" : ""}> ${p.link ? "Already linked" : "Create a journal entry for it"}</label>
@@ -127,7 +129,7 @@ async function placeDialog(p, isNew) {
       return { name: f.name.value.trim(), type: f.type.value, size: Number(f.size.value), zoom: Number(f.zoom.value),
         nameSpot: f.nameSpot.value, nameSize: Number(f.nameSize.value) || 100, _nameAll: f.nameAll.checked && !isText(f.type.value),
         revealed: f.revealed.checked, link: f.link.value.trim() || null, angle: Number(f.angle.value) || 0, curve: Number(f.curve.value) || 0,
-        ward: !!f.ward?.checked, wardKm: Number(f.wardKm?.value) || 30, wardBroken: !!f.wardBroken?.checked,
+        ward: !!f.ward?.checked, wardKm: +((Number(f.wardKm?.value) || 0) * per()).toFixed(2) || startKm(), wardBroken: !!f.wardBroken?.checked,
         _journal: f.journal.checked && !f.journal.disabled };
     } }];
   if (!isNew) buttons.push({ action: "show", label: "Reveal to everyone", icon: "fa-solid fa-wand-sparkles", callback: () => "show" });
@@ -449,6 +451,7 @@ async function removeStroke(s) { await save(a => { a.strokes = a.strokes.filter(
 
 /* ---------------------------------------------------------------- pointer handling */
 let dragPlace = null;   // { place, start, moved }
+let dragEdge = null;    // { ward, x, y, R, km0, km } — a circle being resized by its line
 let dragName = null;    // { place, start, at, unit, moved } — the name alone, not the place
 let areaDrag = null;    // { start, end, hit }
 let dragLord = null;    // { lord, start, moved }
@@ -506,6 +509,8 @@ export function registerCartoInput() {
         break;
       }
       case "ward": {
+        const edge = wardAt(pt) ? null : wardEdgeAt(pt, px(9));
+        if (edge) { dragEdge = { ...edge, km0: edge.ward.km, km: edge.ward.km, off: Math.hypot(pt.x - edge.x, pt.y - edge.y) - edge.R }; break; }
         closeAreaHud();
         const w = wardAt(pt);
         if (w) { dragWard = { ward: w, start: pt, moved: false, client: { x: e.clientX, y: e.clientY } }; break; }
@@ -542,6 +547,13 @@ export function registerCartoInput() {
   window.addEventListener("pointermove", (e) => {
     if (!carto.tool || !canvas?.ready || !game.user.isGM) return;
     const pt = cpt(e);
+    if (dragEdge) {
+      const d = dragEdge, R = Math.max(px(6), Math.hypot(pt.x - d.x, pt.y - d.y) - d.off);
+      d.km = Math.max(0.1, nice(d.km0 * R / d.R / per(), 2) * per()); previewWard(d.ward.id, d.km); sizeLabel(pt, showKm(d.km));
+      if (hudId === `ward:${d.ward.id}`) { const i = hud?.querySelector('[name="kmExact"]'); if (i) i.value = +(d.km / per()).toFixed(1); }
+      return;
+    }
+    if (carto.tool === "ward" && !dragWard) view().style.cursor = !wardAt(pt) && wardEdgeAt(pt, px(9)) ? "nwse-resize" : "";
     if (dragName) {
       const d = dragName;
       if (!d.moved && Math.hypot(pt.x - d.start.x, pt.y - d.start.y) > px(5)) d.moved = true;
@@ -592,6 +604,11 @@ export function registerCartoInput() {
 
   window.addEventListener("pointerup", (e) => {
     if (e.button !== 0 || !carto.tool) return;
+    if (dragEdge) {
+      const d = dragEdge; dragEdge = null; swallow(e); sizeLabel(null);
+      if (d.km !== d.km0) updateWard(d.ward.id, { km: +d.km.toFixed(2) }); else openWardHud(d.ward.id, { x: e.clientX, y: e.clientY });
+      return;
+    }
     if (dragName) {
       const d = dragName; dragName = null; swallow(e);
       if (d.to) save(a => { const q = a.places.find(x => x.id === d.place.id); if (q) Object.assign(q, d.to); });
@@ -657,7 +674,14 @@ export function onAtlasChanged() {
   if (carto.tool === "ward") { refreshAreaHud(); return; }
   if (brushSprite && !painting) { brushSprite.texture.destroy(true); brushSprite.destroy(); brushSprite = null; }
 }
-export function teardownCarto() { dragName = null; dragWard = null; areaStroke = null; areaOverlay = null; closeAreaHud(); dragLord = null; carto.lordId = null; selection = new Set(); placesView.asPlayer = false; areaDrag = null; areasG = null; drawing = null; dragPlace = null; painting = false; preview = null; brushSprite = null; ring = null; mask = null; carto.tool = null; editing.on = false; }
+/** A distance written next to the pointer. */
+let label = null;
+function sizeLabel(pt, text) {
+  if (!pt) { if (label && !label.destroyed) label.destroy(); label = null; return; }
+  if (!label || label.destroyed) { label = new PIXI.Text("", { fontFamily: ["Cinzel", "serif"], fontWeight: "700", fontSize: 40, fill: 0xfff4dc, lineJoin: "round", stroke: 0x1a1210, strokeThickness: 10 }); label.eventMode = "none"; label.zIndex = 1200; label.anchor.set(0, 1); canvas.interface.addChild(label); }
+  label.text = text; label.scale.set(px(0.5)); label.position.set(pt.x + px(14), pt.y - px(8));
+}
+export function teardownCarto() { dragEdge = null; label = null; dragName = null; dragWard = null; areaStroke = null; areaOverlay = null; closeAreaHud(); dragLord = null; carto.lordId = null; selection = new Set(); placesView.asPlayer = false; areaDrag = null; areasG = null; drawing = null; dragPlace = null; painting = false; preview = null; brushSprite = null; ring = null; mask = null; carto.tool = null; editing.on = false; }
 
 /* ---------------------------------------------------------------- area maps (world → closer scenes) */
 let areasG = null;
@@ -720,6 +744,13 @@ async function adoptArea(scene, area) {
   if (cal) up[`flags.${MODULE_ID}.calibration`] = { ...cal, fromWorld: true };
   if (mine && !profileOf(scene)) up[`flags.${MODULE_ID}.mapProfile`] = { ...foundry.utils.deepClone(mine), hand: null, climate: { ...mine.climate, zones: (mine.climate?.zones ?? []).map(z => ({ ...z, ...toArea(area, z.u, z.v), r: z.r / (area.u1 - area.u0) })) } };
   await scene.update(up);
+}
+/** The world map got another size: every area map that takes its scale from it follows. */
+export async function readoptAreas(world) {
+  for (const area of atlasOf(world).areas) {
+    const s = game.scenes.get(area.sceneId), old = getCalibration(s); if (!old?.fromWorld) continue;
+    const cal = areaCalibration(world, area, s); if (cal) await s.update({ [`flags.${MODULE_ID}.calibration`]: { ...cal, fromWorld: true } });
+  }
 }
 async function pickScene(title, current, extra = []) {
   const opts = game.scenes.filter(s => s.id !== canvas.scene.id)
@@ -1187,7 +1218,6 @@ function openAreaHud(id, at, keep = false) {
     </div>
     ${dead ? "" : `<button type="button" class="ts-show" data-a="unleash"><i class="fa-solid fa-wand-sparkles"></i> ${l.secret ? "Unleash it before everyone" : l.actor && !l.revealed ? "Reveal its lord to everyone" : "Show it to everyone again"}</button>`}
     <footer>
-      <span></span>
       ${l.actor ? (dead ? `<button type="button" data-a="restore"><i class="fa-solid fa-rotate-left"></i> Rises again</button>`
         : `<button type="button" class="kill" data-a="defeat"><i class="fa-solid fa-khanda"></i> Defeated!</button>`) : `<span></span>`}
       <button type="button" data-a="delete" title="Delete this area"><i class="fa-solid fa-trash"></i></button>
@@ -1222,15 +1252,25 @@ window.addEventListener("keydown", (e) => { if (e.key === "Escape" && hud) close
 
 /* ---------------------------------------------------------------- circles of protection (rituals, artifacts, relics) */
 let lastScript = "dwarven";
+/** A new circle is easy to see on this map, whatever its scale. */
+const startKm = (scene) => nice(mapWidthKm(scene ?? canvas.scene) * 0.03, 1);
 async function createWard(pt, client) {
   const { u, v } = toUV(pt);
   if (u < 0 || v < 0 || u > 1 || v > 1) return;
   const id = newId(), w = worldOf(), at = homeUV(w, u, v);   // on an area map the circle stands on the world map
-  await save(a => { a.wards.push({ id, name: "Circle of protection", kind: "ritual", script: lastScript, inscription: "", color: null, km: 25, ...at, item: null, broken: false, revealed: false }); }, w?.scene ?? canvas.scene);
+  await save(a => { a.wards.push({ id, name: "Circle of protection", kind: "ritual", script: lastScript, inscription: "", color: null, km: startKm(w?.scene), ...at, item: null, broken: false, revealed: false }); }, w?.scene ?? canvas.scene);
   openWardHud(id, client);
 }
+/** Can this map's size be edited (Tarlan's own maps were measured by hand)? */
+export const isMapSized = (scene = worldOf()?.scene ?? canvas.scene) => !!profileOf(scene);
 export const updateWard = (id, changes) => updateHome("wards", id, changes);
 /** Players watch the circle being drawn on the map. */
+function besideWard(id) {
+  const w = visibleOn("wards").find(q => q.id === id); if (!w) return null;
+  const c = fromUV(w.u, w.v), p = canvas.stage.worldTransform.apply(new PIXI.Point(c.x, c.y)), R = wardRadius(w) * canvas.stage.scale.x + 26;
+  const x = p.x + R + 300 < window.innerWidth ? p.x + R : p.x - R - 300 > 0 ? p.x - R - 290 : null;
+  return x === null ? null : { x, y: p.y - 200 };
+}
 async function raiseWard(id) {
   const h = homeOf("wards", id); if (!h) return;
   closeAreaHud();
@@ -1249,7 +1289,8 @@ async function toggleWard(id) {
 function openWardHud(id, at, keep = false) {
   const w = homeOf("wards", id)?.item;
   if (!w) return closeAreaHud();
-  const pos = keep && hud ? { x: parseFloat(hud.style.left), y: parseFloat(hud.style.top) } : { x: (at?.x ?? 200) + 14, y: (at?.y ?? 200) - 20 };
+  const pos = keep && hud ? { x: parseFloat(hud.style.left), y: parseFloat(hud.style.top) } : besideWard(id) ?? { x: (at?.x ?? 200) + 14, y: (at?.y ?? 200) - 20 };
+  const wide = mapWidthKm(homeOf("wards", id).scene), lo = wide * 0.002, hi = wide * 0.5;
   hud?.remove();
   hudId = `ward:${id}`;
   hud = document.createElement("div");
@@ -1263,7 +1304,9 @@ function openWardHud(id, at, keep = false) {
     <label class="ts-rune-text">The runes say <input type="text" name="inscription" maxlength="90" value="${esc(w.inscription)}" placeholder="${esc(w.name)}"></label>
     <div class="ts-rune-line" style="color:#${colorOf(w).toString(16).padStart(6, "0")}">${runesSVG(scriptOf(w), plain(w.inscription) || w.name, { h: 18 })}</div>
     <div class="ts-rune-tools"><label title="The colour of its light">Light <input type="color" name="color" value="#${colorOf(w).toString(16).padStart(6, "0")}"></label>${w.color ? `<a data-a="uncolor">Default</a>` : "<span></span>"}<button type="button" data-a="alphabet" title="Download this alphabet as a picture, to hand to your players"><i class="fa-solid fa-scroll"></i> Alphabet</button></div>
-    <label class="ts-area-row">Radius <input type="range" name="km" min="5" max="200" step="5" value="${w.km}"><span>${w.km} km</span></label>
+    <div class="ts-ward-size"><span>Radius</span><input type="range" name="km" min="0" max="1000" step="1" value="${toSlide(w.km, lo, hi)}" aria-label="Radius">
+      <input type="number" name="kmExact" value="${+(w.km / per()).toFixed(1)}" min="0.1" step="any" aria-label="Radius"><select name="unit" aria-label="Unit"><option value="km" ${unitNow() === "km" ? "selected" : ""}>km</option><option value="mi" ${unitNow() === "mi" ? "selected" : ""}>mi</option></select></div>
+    <small class="ts-ward-tip">Or drag the circle's line on the map. This map is ${showKm(wide)} wide${isMapSized() ? ` <a data-a="mapsize">change</a>` : ""}.</small>
     <div class="ts-area-lord ${w.item ? "has" : ""}" data-drop>
       ${w.item ? `<img src="${esc(w.itemImg)}" alt=""><div><b>${esc(w.itemName)}</b><small>Players click the circle to see it</small></div>`
         : `<i class="fa-solid fa-gem"></i><div><b>Link the artifact</b><small>Drag an item or journal here (optional)</small></div>`}
@@ -1278,8 +1321,12 @@ function openWardHud(id, at, keep = false) {
   hud.style.top = `${Math.max(10, Math.min(parseFloat(hud.style.top), window.innerHeight - hud.offsetHeight - 10))}px`;
   const on = (sel, ev, fn) => hud.querySelector(sel)?.addEventListener(ev, fn);
   on('[name="name"]', "change", (e) => updateWard(id, { name: e.target.value.trim() || w.name }));
-  on('[name="km"]', "input", (e) => { e.target.nextElementSibling.textContent = `${e.target.value} km`; });
-  on('[name="km"]', "change", (e) => updateWard(id, { km: Number(e.target.value) }));
+  const slid = (e) => nice(fromSlide(Number(e.target.value), lo, hi) / per(), 2) * per();
+  on('[name="km"]', "input", (e) => { const km = slid(e); hud.querySelector('[name="kmExact"]').value = +(km / per()).toFixed(1); previewWard(id, km); });
+  on('[name="km"]', "change", (e) => updateWard(id, { km: +slid(e).toFixed(2) }));
+  on('[name="kmExact"]', "change", (e) => { const v = Number(e.target.value) * per(); if (v > 0) updateWard(id, { km: +Math.min(v, wide).toFixed(2) }); });
+  on('[name="unit"]', "change", async (e) => { await setUnit(e.target.value); openWardHud(id, null, true); });
+  on('[data-a="mapsize"]', "click", async () => { closeAreaHud(); setCartoTool(null); (await import("./apps/map-setup.js")).MapSetup.open("size"); });
   for (const b of hud.querySelectorAll("[data-script]")) b.addEventListener("click", () => { lastScript = b.dataset.script; updateWard(id, { script: lastScript, color: null }); });
   on('[name="inscription"]', "input", (e) => { hud.querySelector(".ts-rune-line").innerHTML = runesSVG(scriptOf(w), plain(e.target.value) || w.name, { h: 18 }); });
   on('[name="inscription"]', "change", (e) => updateWard(id, { inscription: e.target.value.trim() }));

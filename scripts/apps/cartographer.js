@@ -2,7 +2,8 @@ import { MODULE_ID } from "../constants.js";
 import { atlasOf, visibleOn, homeOf, LAYERS, worldOf, corruptionPower, today, lordFade, lordDaysLeft } from "../atlas.js";
 import { PLACE_TYPES, view } from "../atlas-places.js";
 import { Gazetteer } from "./gazetteer.js";
-import { isMapScene } from "../calibration.js";
+import { isMapScene, profileOf } from "../calibration.js";
+import { show as showKm, mapWidthKm } from "../measure.js";
 import { MapSetup } from "./map-setup.js";
 import { previewBrush, carto, setCartoTool, onCartoChange, undoLast, canUndo, clearCorruption, setPower, toggleLayer,
   startSpread, stopSpread, consumeAll, pushBack, selectLord, addLord, updateLord, removeLord, defeatLord, restoreLord, assignLordActor, setLordProgress, linkLordRegion, lordsFromRegions, sceneRegions, togglePlayerView, toggleLock, setOpacity, selectedCount, actsOf, saveAct, loadAct, deleteAct, copyToScene, exportImage } from "../atlas-tools.js";
@@ -17,7 +18,7 @@ const TOOLS = [
   { id: "heal",    label: "Heal",       icon: "fa-solid fa-seedling",     hint: "Paint the land back to life — it rubs out corruption wherever you pass." },
   { id: "ward",    label: "Wards",      icon: "fa-solid fa-shield-halved", hint: "Click the map to raise a circle of protection — a ritual, an artifact, a relic. The corruption cannot touch the land inside. Click a circle to edit it, drag it to move it." },
   { id: "erase",   label: "Eraser",     icon: "fa-solid fa-eraser",       hint: "Click a place, river or road to remove it." },
-  { id: "area",    label: "Area maps",  icon: "fa-solid fa-vector-square", hint: "Drag a rectangle over the part of this map that a closer scene shows, then pick that scene. It will carry this map's corruption. Click a rectangle to change or unlink it." }
+  { id: "area",    label: "Area maps",  icon: "fa-solid fa-draw-polygon", hint: "Drag a rectangle over the part of this map that a closer scene shows, then pick that scene. It will carry this map's corruption. Click a rectangle to change or unlink it." }
 ];
 const LAYER_LABELS = { places: "Places", rivers: "Rivers", roads: "Roads", corruption: "Corruption" };
 
@@ -27,7 +28,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
     id: "tarlan-sandbox-cartographer",
     classes: ["tarlan-sandbox", "embermark", "ts-carto"],
     window: { title: "Cartographer", icon: "fa-solid fa-feather-pointed", resizable: false },
-    position: { width: 300, height: "auto", top: 90, left: 110 },
+    position: { width: 340, height: "auto", top: 90, left: 110 },
     actions: {
       tool: function (_e, el) { const t = el.dataset.tool; setCartoTool(carto.tool === t ? null : t); },
       ptype: function (_e, el) { carto.placeType = el.dataset.type; if (carto.tool !== "place") setCartoTool("place"); this.render(); },
@@ -36,6 +37,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       lock: (_e, el) => toggleLock(el.dataset.layer),
       gazetteer: () => Gazetteer.toggle(),
       setup: function () { this.close(); MapSetup.open(); },
+      mapSize: function () { this.close(); MapSetup.open("size"); },
       playerView: () => togglePlayerView(),
       undo: () => undoLast(),
       spread: function () {
@@ -71,7 +73,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       }
     }
   };
-  static PARTS = { main: { template: `modules/${MODULE_ID}/templates/cartographer.hbs` } };
+  static PARTS = { main: { template: `modules/${MODULE_ID}/templates/cartographer.hbs`, scrollable: [".ts-carto-body", ".ts-carto-lords"] } };
 
   static #instance = null;
   static toggle() {
@@ -81,6 +83,9 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#instance ??= new Cartographer();
     this.#instance.render({ force: true });
   }
+  /** Open it, or bring it up to date if it already is. */
+  static show() { if (this.#instance?.rendered) this.#instance.render(); else this.toggle(); }
+  static hide() { if (this.#instance?.rendered) this.#instance.close(); }
   static refresh() { if (this.#instance?.rendered) this.#instance.render(); }
 
   async _prepareContext() {
@@ -90,6 +95,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
     return {
       tools: TOOLS.map(t => ({ ...t, active: t.id === carto.tool })),
       tool, hint: tool?.hint ?? "Pick a tool. Everything you draw is saved with this scene and seen by everyone.",
+      width: showKm(mapWidthKm()), sizeable: !!profileOf(canvas.scene) && !worldOf(),
       isPlace: carto.tool === "place", isStroke: carto.tool === "river" || carto.tool === "road",
       isBrush: carto.tool === "heal" || carto.tool === "lords", isHeal: carto.tool === "heal",
       types: Object.entries(PLACE_TYPES).map(([id, t]) => ({ id, label: t.label, fa: t.fa, active: id === carto.placeType })),

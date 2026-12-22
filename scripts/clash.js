@@ -29,6 +29,8 @@ float n(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 *
 float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * n(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
 // round little lights, one per cell, twinkling
 float motes(vec2 p, float size, float t) { vec2 g = p * size, c = floor(g); float k = h(c + 2.3); vec2 o = vec2(h(c + 4.1), h(c + 8.7)) * 0.6 + 0.2; return ss(0.17, 0.0, length(fract(g) - o)) * step(0.5, k) * pow(max(0.0, sin(t * (0.8 + k) + k * 40.0)), 3.0); }
+// noise carried along a direction for ever: two copies take turns, so it never stretches into threads
+float flow(vec2 p, vec2 d, float v) { float k = abs(v) / 2.6, a = fract(k), b = fract(k + 0.5), g = sign(v) * 2.6; return mix(fbm(p + d * (a - 0.5) * g), fbm(p + d * (b - 0.5) * g + 17.3), abs(a * 2.0 - 1.0)); }
 float touch(float a) { return texture2D(uTouch, vec2(fract(a / TAU), 0.5)).r; }
 `;
 const LIGHT = {
@@ -46,7 +48,7 @@ const LIGHT = {
   vec2 d = vec2(fx - sin(k * 6.0 + id) * 0.2, (q - 0.2 - k * 1.8) * 0.8); float r1 = uT * 1.4 + id; d = mat2(cos(r1), -sin(r1), sin(r1), cos(r1)) * d;
   L += col * ss(0.16, 0.06, length(d * vec2(1.0, 2.4))) * touch(a) * sin(k * 3.1416) * 1.1;`,
 2: `// the line burns: tongues of dragon fire lick at the dark
-  float f1 = fbm(P * 1.15 - dir * uT * 1.9), g2 = fbm(P * 2.6 - dir * uT * 3.0 + 9.0), body = f1 * 0.72 + g2 * 0.36;
+  float f1 = flow(P * 1.15, dir, -uT * 1.9), g2 = flow(P * 2.6 + 9.0, dir, -uT * 3.0), body = f1 * 0.72 + g2 * 0.36;
   float fl = ss(0.30 + max(0.0, q) * 0.27, 0.62 + max(0.0, q) * 0.27, body + 0.10) * ss(-0.22, 0.02, q) * c;
   L += mix(vec3(0.95, 0.16, 0.03), vec3(1.0, 0.62, 0.16), ss(0.25, 0.95, fl)) * fl * 1.15 + vec3(1.0, 0.9, 0.6) * pow(fl, 4.0) * ss(0.7, 0.0, q) * 0.7;
   float N = floor(TAU / uW / 0.8), ca = a / TAU * N, id = floor(ca), k = fract(uT * 0.5 + h1(id)); L += vec3(1.0, 0.6, 0.2) * exp(-(pow(fract(ca) - 0.5 - sin(k * 7.0 + id) * 0.25, 2.0) * 60.0 + pow(q - 0.3 - k * 2.0, 2.0) * 50.0)) * c * (1.0 - k) * step(0.45, h1(id + 5.0));`,
@@ -54,7 +56,7 @@ const LIGHT = {
   float ray = pow(n(dir * 1.35 / uW + uT * 0.22), 3.2) * 2.6 + pow(n(dir * 2.9 / uW - uT * 0.31 + 4.0), 4.0) * 2.0;
   L += mix(col, white, 0.45) * ray * exp(-max(0.0, q) * 1.05) * ss(-0.08, 0.05, q) * c * 0.85;
   L += white * exp(-q * q * 14.0) * c * (0.45 + 0.35 * sin(uT * 1.7 + a * 3.0));
-  L += white * motes(P - dir * uT * 0.25, 1.9, uT * 1.5) * ss(1.9, 0.3, q) * step(0.0, q) * c * 1.4;`,
+  L += white * motes(P + vec2(uT * 0.10, -uT * 0.16), 1.9, uT * 1.5) * ss(1.9, 0.3, q) * step(0.0, q) * c * 1.4;`,
 4: `// roots and thorns push out, budding as they go
   float K = 1.0 / uW;
   for (int j = 0; j < 3; j++) { float J = float(j), y = 0.10 + J * 0.30 + (fbm(dir * K * (0.55 + J * 0.2) + J * 5.0 + uT * 0.05) - 0.45) * 1.25, w = 0.075 - J * 0.013;
@@ -77,8 +79,8 @@ const LIGHT = {
 7: `// waves break against the dark, foam and all
   float wob = (fbm(dir / uW * 0.9 + uT * 0.12) - 0.5) * 1.1;
   for (int j = 0; j < 3; j++) { float k = fract(uT * 0.26 + float(j) / 3.0), y = k * 1.75 + wob * (0.3 + k), back = ss(y - 0.55, y, q) * ss(y + 0.05, y, q);
-    float foam = ss(0.40, 0.75, fbm(P * 3.0 + float(j) * 9.0 - dir * uT * 0.8)); L += (col * back * 0.75 + white * exp(-pow((q - y) / 0.075, 2.0)) * (0.35 + foam * 0.9)) * (1.0 - k) * ss(0.0, 0.12, k) * c; }
-  L += white * motes(P - dir * uT * 0.45, 2.4, uT * 2.0) * ss(1.7, 0.2, q) * step(-0.1, q) * c * 1.1;`
+    float foam = ss(0.40, 0.75, flow(P * 3.0 + float(j) * 9.0, dir, -uT * 0.8)); L += (col * back * 0.75 + white * exp(-pow((q - y) / 0.075, 2.0)) * (0.35 + foam * 0.9)) * (1.0 - k) * ss(0.0, 0.12, k) * c; }
+  L += white * motes(P + vec2(-uT * 0.12, uT * 0.18), 2.4, uT * 2.0) * ss(1.7, 0.2, q) * step(-0.1, q) * c * 1.1;`
 };
 const frag = (style) => `${HEAD}
 void main() {
@@ -87,8 +89,8 @@ void main() {
   float c = touch(a); if (c < 0.02) discard;
   vec2 dir = vP / r, P = vP / uW; vec3 col = uCol, white = vec3(1.0, 0.97, 0.90), L = vec3(0.0);
   // the dark heaves against the line
-  float heave = fbm(P * 1.25 + dir * uT * 0.75), dark = ss(0.02, 0.35, q) * ss(1.9, 0.6, q) * ss(0.40, 0.72, heave + 0.30 * ss(1.1, 0.1, q)) * c * 0.85;
-  float press = fbm(P * 1.9 + dir * uT * 1.1 + 5.0);
+  float heave = flow(P * 1.25, dir, uT * 0.75), dark = ss(0.02, 0.35, q) * ss(1.9, 0.6, q) * ss(0.40, 0.72, heave + 0.30 * ss(1.1, 0.1, q)) * c * 0.85;
+  float press = flow(P * 1.9 + 5.0, dir, uT * 1.1);
   L += mix(col, white, 0.35) * exp(-q * q * 26.0) * c * (0.35 + 0.9 * ss(0.42, 0.75, press));
   ${LIGHT[style]}
   float f = ss(-0.95, -0.5, q) * ss(2.35, 1.6, q) * uK; L *= f; dark = clamp(dark * f, 0.0, 1.0);

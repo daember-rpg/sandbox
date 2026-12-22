@@ -388,10 +388,12 @@ export const WARD_KINDS = {
 };
 const wardSprites = new Map();   // id → { c, ward }
 function drawWards(a) {
-  for (const w of visibleOn("wards")) {
-    if (!gmView() && !w.revealed) continue;
+  for (const w of visibleOn("wards")) if (gmView() || w.revealed) putWard(w);
+}
+function putWard(w) {
+
     const pos = fromUV(w.u, w.v), R = wardRadius(w), u = unit(), r = u * 0.42;
-    if (w._area && (pos.x + R < mapRect().x || pos.y + R < mapRect().y || pos.x - R > mapRect().x + mapRect().width || pos.y - R > mapRect().y + mapRect().height)) continue;
+    if (w._area && (pos.x + R < mapRect().x || pos.y + R < mapRect().y || pos.x - R > mapRect().x + mapRect().width || pos.y - R > mapRect().y + mapRect().height)) return;
     const script = scriptOf(w), broken = !!w.broken, gold = broken ? 0x8a8178 : colorOf(w);
     const c = new PIXI.Container(); c.position.set(pos.x, pos.y); c.zIndex = 40;
     const g = new PIXI.Graphics(), lay = layRunes(inscriptionOf(w), R, u);
@@ -429,6 +431,17 @@ function drawWards(a) {
     root.addChild(c);
     wardSprites.set(w.id, { c, ward: w, runes: broken ? null : runes });
   }
+/** Show a circle at a size that isn't saved yet. */
+export function previewWard(id, km) {
+  const old = wardSprites.get(id); if (!old || !root || root.destroyed) return;
+  const w = visibleOn("wards").find(q => q.id === id); if (!w) return;
+  old.c.destroy({ children: true }); wardSprites.delete(id); putWard({ ...w, km });
+}
+/** The circle whose line is under a point (within `near` canvas units). */
+export function wardEdgeAt(pt, near) {
+  let best = null, bd = near;
+  for (const { c, ward } of wardSprites.values()) { const d = Math.abs(Math.hypot(pt.x - c.x, pt.y - c.y) - wardRadius(ward)); if (d < bd) { bd = d; best = { ward, x: c.x, y: c.y, R: wardRadius(ward) }; } }
+  return best;
 }
 export function wardAt(pt) {
   for (const { c, ward } of wardSprites.values()) {

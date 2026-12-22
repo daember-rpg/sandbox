@@ -12,10 +12,12 @@ import { sceneImageSrc } from "../terrain-classifier.js";
 import { getCalibration, profileOf, roleOf, isMapScene, freeWorldBase, sceneRect, areaCalibration } from "../calibration.js";
 import { previewMap, applySeasons } from "../seasons.js";
 import * as R from "../mapreader.js";
+import { unitNow, setUnit, per, nice, show as showKm, toSlide, fromSlide, likeWhat, widthFromGrid } from "../measure.js";
+import { readoptAreas } from "../atlas-tools.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 const STEPS = [["map", "Map", "fa-map"], ["land", "Land & sea", "fa-water"], ["size", "Size", "fa-ruler-combined"], ["climate", "Climate", "fa-snowflake"]];
-const SIZES = [["Island", 300], ["Kingdom", 800], ["Continent", 2500], ["World", 12000]];
+const SIZES = [["Island", 300], ["Kingdom", 800], ["Continent", 4000], ["Whole world", 20000]];
 const MODES = { teach: ["Teach", "fa-eye-dropper", "Pick a kind of land, then click the map: everything that looks like that spot becomes it."], fill: ["Fill", "fa-fill-drip", "Click inside a shape: all of it becomes this kind, up to the drawn line. Best for ink maps."], paint: ["Paint", "fa-paintbrush", "Drag over the map: exactly there. The last word on any detail."] };
 const view = () => canvas?.app?.view ?? canvas?.app?.canvas;
 const px = (n) => n / canvas.stage.scale.x;
@@ -24,7 +26,7 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
     id: "tarlan-sandbox-setup", classes: ["tarlan-sandbox", "embermark", "ts-setup"],
     window: { title: "Map setup", icon: "fa-solid fa-earth-europe", resizable: false },
-    position: { width: 370, height: "auto", top: 80, left: 110 },
+    position: { width: 390, height: "auto", top: 80, left: 110 },
     actions: {
       step: function (_e, el) { this.go(el.dataset.step); },
       next: function () { this.go(STEPS[STEPS.findIndex(s => s[0] === this.step) + 1]?.[0]); },
@@ -36,7 +38,8 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
       reread: function () { this.remember(); this.own = false; this.read(true); },
       ownReading: function () { this.own = true; this.d.protos = null; this.overlay(); this.show(); this.render(); },
       overlay: function () { this.showing = !this.showing; this.overlay(); this.render(); },
-      size: function (_e, el) { this.d.widthKm = Number(el.dataset.km); this.render(); },
+      size: function (_e, el) { this.setWidth(Number(el.dataset.km)); this.render(); },
+      keep: function (_e, el) { this.keep = el.dataset.keep; this.render(); },
       measure: function () { this.tool = this.tool === "measure" ? null : "measure"; this.line = null; this.marks(); this.render(); },
       cold: function (_e, el) { this.d.climate.cold = el.dataset.cold; this.show(); this.render(); },
       season: function (_e, el) { this.season = this.season === el.dataset.season ? null : el.dataset.season; this.show(); this.render(); },
@@ -45,13 +48,15 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
       save: function () { this.save(); }, exportSetup: function () { this.exportFile(); }, importSetup: function () { this.importFile(); }
     }
   };
-  static PARTS = { main: { template: `modules/${MODULE_ID}/templates/map-setup.hbs` } };
+  static PARTS = { main: { template: `modules/${MODULE_ID}/templates/map-setup.hbs`, scrollable: [".ts-setup-body"] } };
   static current = null;
-  static async open() {
+  static async open(step = null) {
     if (!game.user.isGM || !canvas?.ready) return;
     if (this.current?.rendered) return this.current.close();
-    const a = this.current = new MapSetup(); a.begin(); await a.render({ force: true });
+    (await import("./cartographer.js")).Cartographer.hide();
+    const a = this.current = new MapSetup(); a.begin(); if (step && a.role) a.step = step; await a.render({ force: true });
     if (a.step !== "map") a.load();
+    a.marks();
   }
   static shut() { this.current?.close?.(); this.current = null; }
 
@@ -60,10 +65,14 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
     this.own = !p && !!cal && !cal.fromWorld;                       // Tarlan's maps, read by their own rules
     this.role = roleOf(s) ?? (isMapScene(s) ? (worldOf(s) ? "area" : "world") : null);
     this.step = this.role && this.role !== "none" ? "land" : "map";
-    this.mode = "teach"; this.kind = "water"; this.brush = 40; this.showing = true; this.tool = null; this.season = null; this.back = []; this.line = null; this.unit = "km";
+    this.mode = "teach"; this.kind = "water"; this.brush = 40; this.showing = true; this.tool = null; this.season = null; this.back = []; this.line = null; this.keep = "look"; this.ruler = true; this.bare = !p && !this.own;
+    this.oldKm = cal && rect ? Math.hypot(cal.a, cal.b) * cal.refWidth : null;
     this.d = { protos: p?.protos ?? null, style: p?.style ?? "colour", strength: p?.strength ?? 100, hand: null, handUrl: p?.hand ?? null,
-      widthKm: cal && rect ? Math.round(Math.hypot(cal.a, cal.b) * cal.refWidth) : 1500, sized: !!cal, climate: { cold: "north", chill: 50, zones: [], ...foundry.utils.deepClone(p?.climate ?? {}) } };
+      widthKm: cal && rect ? Math.round(Math.hypot(cal.a, cal.b) * cal.refWidth) : Math.round(widthFromGrid(s) ?? 4000), sized: !!cal || !!widthFromGrid(s), byGrid: !cal && !!widthFromGrid(s), climate: { cold: "north", chill: 50, zones: [], ...foundry.utils.deepClone(p?.climate ?? {}) } };
   }
+  setWidth(km) { this.d.widthKm = Math.max(1, Math.min(200000, km)); this.d.sized = true; this.d.byGrid = false; this.marks(); }
+  /** Circles and warded places on this map. */
+  get rings() { const a = atlasOf(this.scene); return a.wards.length + a.places.filter(p => p.ward).length; }
   get src() { return sceneImageSrc(this.scene); }
   go(step) { if (!step) return; this.step = step; this.drawRing(null); this.tool = null; this.season = step === "climate" ? this.season ?? "winter" : null; this.load(); this.overlay(); this.marks(); this.show(); this.render(); }
 
@@ -139,8 +148,13 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
     const g = this.g = new PIXI.Graphics(); g.eventMode = "none"; g.zIndex = 810; canvas.interface.addChild(g);
     if (this.step === "climate") for (const z of this.d.climate.zones) { const p = fromUV(z.u, z.v), c = z.kind === "summer" ? 0xffb03a : 0x9fdcff; g.lineStyle({ width: px(2.5), color: c, alpha: 0.95 }).beginFill(c, 0.10).drawCircle(p.x, p.y, z.r * mapRect().width).endFill(); }
     if (this.step === "size") {
-      const r = mapRect(), day = 24 * KM_PER_MILE / Math.max(1, this.d.widthKm) * r.width, n = Math.max(1, Math.ceil(px(120) / day)), y = r.y + r.height * 0.94, x0 = r.x + r.width * 0.06;
+      const r = mapRect(), txt = (t, x, y) => { const q = new PIXI.Text(t, { fontFamily: ["Cinzel", "serif"], fontWeight: "700", fontSize: 40, fill: 0xfff4dc, lineJoin: "round", stroke: 0x1a1210, strokeThickness: 10 }); q.scale.set(px(0.45)); q.anchor.set(0.5, 1); q.position.set(x, y); g.addChild(q); }, day = 24 * KM_PER_MILE / Math.max(1, this.d.widthKm) * r.width, n = Math.max(1, Math.ceil(px(120) / day)), y = r.y + r.height * 0.94, x0 = r.x + r.width * 0.06;
       for (const [w, c] of [[6, 0x120c08], [3, 0xf2e4c4]]) { g.lineStyle({ width: px(w), color: c }).moveTo(x0, y).lineTo(x0 + day * n, y); for (let i = 0; i <= n; i++) g.moveTo(x0 + day * i, y - px(7)).lineTo(x0 + day * i, y + px(7)); }
+      txt(`${n} ${n === 1 ? "day" : "days"} on foot`, x0 + day * n / 2, y - px(10));
+      // the whole width, along the top
+      const ty = r.y + r.height * 0.05; for (const [w, c] of [[6, 0x120c08], [3, 0xf2e4c4]]) g.lineStyle({ width: px(w), color: c }).moveTo(r.x + px(8), ty).lineTo(r.x + r.width - px(8), ty).moveTo(r.x + px(8), ty - px(9)).lineTo(r.x + px(8), ty + px(9)).moveTo(r.x + r.width - px(8), ty - px(9)).lineTo(r.x + r.width - px(8), ty + px(9));
+      txt(showKm(this.d.widthKm), r.x + r.width / 2, ty - px(6));
+      if (this.line?.[1]) { const a = fromUV(...this.line[0]), b = fromUV(...this.line[1]); txt(showKm(Math.hypot(b.x - a.x, b.y - a.y) / r.width * this.d.widthKm), (a.x + b.x) / 2, Math.min(a.y, b.y) - px(12)); }
       if (this.line) { const a = fromUV(...this.line[0]), b = fromUV(...(this.line[1] ?? this.line[0])); for (const [w, c] of [[7, 0x120c08], [3, 0xff8a4a]]) { g.lineStyle({ width: px(w), color: c }).moveTo(a.x, a.y).lineTo(b.x, b.y); for (const q of [a, b]) g.beginFill(c).drawCircle(q.x, q.y, px(w)).endFill(); } }
     }
   }
@@ -164,17 +178,24 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
     await this.scene.update({ [`flags.${MODULE_ID}.mapRole`]: "none" }); ui.notifications.info(`${this.scene.name}: the Sandbox stays out of this scene.`); this.close();
   }
   async save() {
+    const linked = this.role === "area" && worldOf(this.scene);
+    if (!this.own && !linked && !this.d.sized) { this.go("size"); return ui.notifications.warn("One thing left: say how wide this world is."); }
     const s = this.scene, rect = sceneRect(s), f = `flags.${MODULE_ID}`, up = { [`${f}.mapRole`]: this.role ?? "world" }, old = getCalibration(s), w = worldOf(s);
     if (!this.own) {
       const p = this.profile(); if (p) up[`${f}.mapProfile`] = p;
       const fromWorld = this.role === "area" && w ? areaCalibration(w.scene, w.area, s) : null;
       if (fromWorld) up[`${f}.calibration`] = { ...fromWorld, fromWorld: true };
       else { const base = freeWorldBase(s), a = this.d.widthKm / rect.width; up[`${f}.calibration`] = { a, b: 0, tx: base, ty: 0, refWidth: rect.width, presetId: null, ignore: [], base }; }
+      // a new size: the circles keep how they look on the map (their numbers change), or keep their numbers
+      const k = this.oldKm && !fromWorld ? this.d.widthKm / this.oldKm : 1, at = atlasOf(s);
+      if (Math.abs(k - 1) > 0.001 && this.keep === "look" && this.rings) up[`${f}.atlas`] = { ...at, wards: at.wards.map(q => ({ ...q, km: nice(q.km * k, 3) })), places: at.places.map(q => q.ward ? { ...q, wardKm: nice(q.wardKm * k, 3) } : q) };
+      if (this.ruler && s.grid?.size > 0) { const u = unitNow(); up["grid.distance"] = +((fromWorld ? fromWorld.a * fromWorld.refWidth : this.d.widthKm) / per(u) / (rect.width / s.grid.size)).toFixed(2); up["grid.units"] = u; }
+      if (this.bare && s.grid?.type) up["grid.type"] = 0;      // gridless
       if (this.travel !== undefined) up[`${f}.enabled`] = !!this.travel;
     } else if (old && Math.abs(this.d.widthKm - Math.hypot(old.a, old.b) * old.refWidth) > 2) ui.notifications.warn("This map keeps the size it was calibrated with. Read it anew to give it another.");
-    this.saved = true; await previewMap(null); await s.update(up); await applySeasons();
+    this.saved = true; await previewMap(null); await s.update(up); await readoptAreas(s); await applySeasons();
     ui.notifications.info(`${s.name} is ready.`); await this.close();
-    const { Cartographer } = await import("./cartographer.js"); Cartographer.toggle();
+    const { Cartographer } = await import("./cartographer.js"); Cartographer.show();
   }
   exportFile() {
     const data = JSON.stringify({ sandboxMap: 1, name: this.scene.name, widthKm: this.d.widthKm, profile: this.profile() }), a = document.createElement("a");
@@ -188,7 +209,7 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /* ---- the panel */
   async _prepareContext() {
-    const s = this.scene, sh = this.cls ? R.shares(this.cls) : {}, i = STEPS.findIndex(q => q[0] === this.step), k = this.unit === "mi" ? KM_PER_MILE : 1, walls = s.walls?.size ?? 0, inWorld = worldOf(s), days = this.d.widthKm / (24 * KM_PER_MILE);
+    const s = this.scene, sh = this.cls ? R.shares(this.cls) : {}, i = STEPS.findIndex(q => q[0] === this.step), k = per(), unit = unitNow(), walls = s.walls?.size ?? 0, inWorld = worldOf(s), days = this.d.widthKm / (24 * KM_PER_MILE);
     return {
       name: s.name, steps: STEPS.map(([id, label, icon]) => ({ id, label, icon, active: id === this.step, off: !this.role && id !== "map" })),
       isMap: this.step === "map", isLand: this.step === "land", isSize: this.step === "size", isClimate: this.step === "climate", role: { world: this.role === "world", area: this.role === "area" },
@@ -196,8 +217,8 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
       reading: this.cls ? this.sentence(sh) : "", unsure: this.sure === false,
       kinds: ["water", "plains", "forest", "mountain", "desert", "snow", "ink"].map(id => ({ id, label: R.KIND_INFO[id].label, color: `rgb(${R.KIND_INFO[id].color})`, part: this.cls ? `${Math.round((sh[id] ?? 0) * 100)}%` : "", active: id === this.kind })),
       modes: Object.entries(MODES).map(([id, [label, icon]]) => ({ id, label, icon, active: id === this.mode })), hint: MODES[this.mode][2], isPaint: this.mode === "paint", brush: this.brush, showing: this.showing, canUndo: this.back.length > 0,
-      width: Math.round(this.d.widthKm / k), km: this.unit === "km", mi: this.unit === "mi", sizes: SIZES.map(([label, km]) => ({ label, km, active: Math.abs(this.d.widthKm - km) < 1 })), measuring: this.tool === "measure", measured: !!this.line?.[1], days: days >= 10 ? Math.round(days) : days.toFixed(1), locked: this.own || (this.role === "area" && !!inWorld),
-      colds: [["north", "North", "fa-arrow-up"], ["south", "South", "fa-arrow-down"], ["both", "Both poles", "fa-arrows-up-down"], ["none", "Nowhere", "fa-equals"]].map(([id, label, icon]) => ({ id, label, icon, active: this.d.climate.cold === id })), chill: this.d.climate.chill, strength: this.d.strength,
+      width: Math.round(this.d.widthKm / k), km: unit === "km", mi: unit === "mi", unit, unsized: !this.d.sized, byGrid: this.d.byGrid, slide: toSlide(this.d.widthKm, 50, 40000), like: likeWhat(this.d.widthKm), rings: this.oldKm && Math.abs(this.d.widthKm / this.oldKm - 1) > 0.001 ? this.rings : 0, one: this.rings === 1, keepLook: this.keep === "look", ruler: this.ruler, gridded: !!s.grid?.type, bare: this.bare, hasGrid: s.grid?.size > 0, sizes: SIZES.map(([label, km]) => ({ label, km, active: Math.abs(this.d.widthKm - km) < 1 })), measuring: this.tool === "measure", measured: !!this.line?.[1], days: days >= 10 ? Math.round(days) : days.toFixed(1), locked: this.own || (this.role === "area" && !!inWorld),
+      colds: [["north", "North", "fa-arrow-up"], ["south", "South", "fa-arrow-down"], ["both", "Both", "fa-arrows-up-down"], ["none", "Nowhere", "fa-equals"]].map(([id, label, icon]) => ({ id, label, icon, active: this.d.climate.cold === id })), chill: this.d.climate.chill, strength: this.d.strength,
       seasons: [["spring", "fa-seedling"], ["summer", "fa-sun"], ["autumn", "fa-leaf"], ["winter", "fa-snowflake"]].map(([id, icon]) => ({ id, icon, label: id[0].toUpperCase() + id.slice(1), active: this.season === id })),
       zones: this.d.climate.zones.map((z, n) => ({ n, winter: z.kind !== "summer", r: Math.round(z.r * 100) })), zoneW: this.tool === "winter", zoneS: this.tool === "summer",
       noCalendar: !game.modules.get("foundry-kronos")?.active, explore: (() => { try { return game.settings.get(MODULE_ID, "exploration"); } catch { return false; } })(), travel: this.travel ?? !!s.getFlag(MODULE_ID, "enabled"),
@@ -206,13 +227,15 @@ export class MapSetup extends HandlebarsApplicationMixin(ApplicationV2) {
   }
   sentence(sh) {
     const pct = (k) => Math.round((sh[k] ?? 0) * 100), land = 100 - pct("water") - pct("ink"), top = ["plains", "forest", "mountain", "desert", "snow"].filter(k => pct(k) > 1).sort((a, b) => sh[b] - sh[a]).slice(0, 3).map(k => R.KIND_INFO[k].label.toLowerCase());
-    return `${this.d.style === "ink" ? "Drawn in ink. " : ""}${pct("water")}% sea, ${land}% land${top.length ? ` (mostly ${top.join(", ")})` : ""}.`;
+    return `${this.d.style === "ink" ? "Drawn in ink. " : ""}${pct("water")}% sea, ${land}% land${top.length ? ` (mostly ${top.join(", ")})` : ""}${pct("ink") > 4 ? `, ${pct("ink")}% left alone` : ""}.`;
   }
   _onRender() {
     const el = this.element, on = (n, ev, fn) => el.querySelector(`[name="${n}"]`)?.addEventListener(ev, fn), num = (e) => Number(e.target.value);
-    on("brush", "input", (e) => { this.brush = num(e); e.target.nextElementSibling.textContent = this.brush; this.sizeRing(); }); on("unit", "change", (e) => { this.unit = e.target.value; this.render(); });
-    on("width", "change", (e) => { const v = num(e); if (v > 0) { this.d.widthKm = v * (this.unit === "mi" ? KM_PER_MILE : 1); this.marks(); this.render(); } });
-    on("distance", "change", (e) => { const v = num(e), [a, b] = this.line ?? []; if (!(v > 0) || !b) return; const r = mapRect(), len = Math.hypot(b[0] - a[0], (b[1] - a[1]) * r.height / r.width); if (len < 0.005) return; this.d.widthKm = v * (this.unit === "mi" ? KM_PER_MILE : 1) / len; this.tool = null; this.line = null; this.drawRing(null); this.marks(); this.render(); });
+    on("brush", "input", (e) => { this.brush = num(e); e.target.nextElementSibling.textContent = this.brush; this.sizeRing(); }); on("unit", "change", async (e) => { await setUnit(e.target.value); this.marks(); this.render(); }); on("ruler", "change", (e) => { this.ruler = e.target.checked; }); on("bare", "change", (e) => { this.bare = e.target.checked; });
+    on("wide", "input", (e) => { this.setWidth(nice(fromSlide(num(e), 50, 40000) / per(), 2) * per()); el.querySelector('[name="width"]').value = Math.round(this.d.widthKm / per()); el.querySelector(".ts-setup-like").textContent = likeWhat(this.d.widthKm); });
+    on("wide", "change", () => this.render());
+    on("width", "change", (e) => { const v = num(e); if (v > 0) { this.setWidth(v * per()); this.render(); } });
+    on("distance", "change", (e) => { const v = num(e), [a, b] = this.line ?? []; if (!(v > 0) || !b) return; const r = mapRect(), len = Math.hypot(b[0] - a[0], (b[1] - a[1]) * r.height / r.width); if (len < 0.005) return; this.setWidth(v * per() / len); this.tool = null; this.line = null; this.drawRing(null); this.marks(); this.render(); });
     on("chill", "change", (e) => { this.d.climate.chill = num(e); this.show(); }); on("strength", "change", (e) => { this.d.strength = num(e); this.show(); }); on("travel", "change", (e) => { this.travel = e.target.checked; });
     for (const z of el.querySelectorAll("[data-zone]")) z.addEventListener("input", (e) => { this.d.climate.zones[Number(z.dataset.zone)].r = num(e) / 100; if (e.target.nextElementSibling) e.target.nextElementSibling.textContent = `${e.target.value}%`; this.marks(); this.show(); });
     if (this.step === "size") this.marks();
