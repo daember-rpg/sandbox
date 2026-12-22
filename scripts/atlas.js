@@ -335,8 +335,8 @@ function wardBlack(x, wards, W, H) {
   if (!wards?.length) return;
   x.globalCompositeOperation = "source-over";
   for (const w of wards) {
-    const cx = w.u * W, cy = w.v * H, r = Math.max(2, w.r * W);
-    const g = x.createRadialGradient(cx, cy, r * 0.55, cx, cy, r);
+    const cx = w.u * W, cy = w.v * H, r = Math.max(2, w.r * W) * 1.035;
+    const g = x.createRadialGradient(cx, cy, r * 0.92, cx, cy, r);      // the stain ends at the line itself
     g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
     x.fillStyle = g; x.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
