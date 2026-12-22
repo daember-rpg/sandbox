@@ -114,6 +114,12 @@ export function seasonState() {
   return value;
 }
 
+/** Is there a living calendar behind this map (Kronos running, seasons on here)? */
+export function seasonsLive() {
+  const scene = canvas?.scene;
+  return !!(scene && kronos() && setting("mode") !== "off" && (scene.getFlag(MODULE_ID, "seasons") ?? !!transformFor(scene)));
+}
+
 /** Shader weights for a season and progress. */
 function weights({ season, p }) {
   const w = { spring: 0, summer: 0, autumn: 0, depth: 0, melt: 0 };

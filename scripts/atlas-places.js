@@ -6,8 +6,9 @@
 import { MODULE_ID } from "./constants.js";
 import { landMask } from "./seasons.js";
 import { refreshSmoke, teardownSmoke } from "./atlas-smoke.js";
+import { refreshNight, teardownNight } from "./night.js";
 import { transformFor } from "./calibration.js";
-import { atlasOf, layerOn, fromUV, mapRect, maskSampler, corruptionPower, corruptionReach, worldOf, wardsOf, setBlightFn, lordLayers, kmToPx } from "./atlas.js";
+import { atlasOf, layerOn, fromUV, mapRect, maskSampler, corruptionPower, corruptionReach, worldOf, wardsOf, setBlightFn, lordLayers, kmToPx, eyes, visibleOn, wardRadius } from "./atlas.js";
 
 /** icon: Font Awesome solid glyph. */
 export const PLACE_TYPES = {
@@ -46,7 +47,7 @@ const SERIF = ["Cinzel", "Modesto Condensed", "serif"];
 let root = null;                 // PIXI.Container in canvas.interface
 const sprites = new Map();       // place id → { c, place }
 export const editing = { on: false };   // the Places tool is active: GM sees every place, at every zoom
-export const view = { asPlayer: false }; // the GM previews the map exactly as players see it
+export const view = eyes; // the GM previews the map exactly as players see it
 const gmView = () => game.user.isGM && !view.asPlayer;
 let selected = new Set();
 export function setSelected(ids) { selected = new Set(ids); for (const [id, { ring }] of sprites) if (ring) ring.visible = selected.has(id); }
@@ -64,7 +65,7 @@ export async function initPlaces() {
   drawPlaces();
 }
 export function teardownPlaces() {
-  teardownSmoke();
+  teardownSmoke(); teardownNight();
   if (pulse) canvas?.app?.ticker?.remove(pulse); pulse = null; lordSprites.clear();
   if (root && !root.destroyed) root.destroy({ children: true });
   root = null; sprites.clear();
@@ -93,6 +94,7 @@ export async function drawPlaces() {
   for (const ch of root.removeChildren()) ch.destroy({ children: true });
   sprites.clear(); lordSprites.clear(); wardSprites.clear();
   const a = atlasOf();
+  refreshNight(a, blight);
   root.alpha = a.opacity?.places ?? 1;
   if (!layerOn(a, "places")) return;
   drawLords(a);
@@ -261,9 +263,10 @@ const loadTex = async (src) => {
   try { const t = PIXI.Texture.from(src); if (!t.baseTexture.valid) await new Promise(r => { t.baseTexture.once("loaded", r); t.baseTexture.once("error", r); }); return t; } catch { return null; }
 };
 function drawLords(a) {
-  for (const l of a.lords ?? []) {
+  for (const l of visibleOn("lords")) {
     if (!l.actor || !Number.isFinite(l.u) || !Number.isFinite(l.v)) continue;     // an area shows a seal once it has a lord
-    if (!gmView() && !l.revealed) continue;
+    if (l.u < 0 || l.v < 0 || l.u > 1 || l.v > 1) continue;                       // he rules another part of the world
+    if (!gmView() && (!l.revealed || l.secret)) continue;
     // a seal the size of a capital's: dark rim, crimson inner ring, the lord's portrait filling it
     const u = unit(), r = u * 0.48, pos = fromUV(l.u, l.v);
     const c = new PIXI.Container(); c.position.set(pos.x, pos.y); c.zIndex = 50;
@@ -360,9 +363,10 @@ export const WARD_KINDS = {
 };
 const wardSprites = new Map();   // id → { c, ward }
 function drawWards(a) {
-  for (const w of a.wards ?? []) {
+  for (const w of visibleOn("wards")) {
     if (!gmView() && !w.revealed) continue;
-    const pos = fromUV(w.u, w.v), R = kmToPx(w.km ?? 25), u = unit(), r = u * 0.42;
+    const pos = fromUV(w.u, w.v), R = wardRadius(w), u = unit(), r = u * 0.42;
+    if (w._area && (pos.x + R < mapRect().x || pos.y + R < mapRect().y || pos.x - R > mapRect().x + mapRect().width || pos.y - R > mapRect().y + mapRect().height)) continue;
     const broken = !!w.broken, gold = broken ? 0x6b625a : 0xe2b955;
     const c = new PIXI.Container(); c.position.set(pos.x, pos.y); c.zIndex = 40;
     const g = new PIXI.Graphics();

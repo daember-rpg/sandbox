@@ -51,7 +51,7 @@ export function corruptionReach(_a) { return 0; }   // no automatic spreading: t
 /**
  * A lord rules a painted domain. While he lives, corruption radiates out from him across his
  * domain over `days`. Once defeated, cleansing radiates out from where he fell over `cleanseDays`,
- * washing away all corruption inside the domain (his and the spreading Blight's).
+ * washing away the corruption he held.
  */
 export const LORD_DEFAULTS = { days: 60, pushDays: 30, cleanseDays: 14 };
 const SEAT = 0.2;
@@ -65,15 +65,19 @@ export function lordFade(l) {
 }
 /** Days left until a fallen lord's land is clean. */
 export const lordDaysLeft = (l) => { const d = Number.isFinite(l?.cleanseDays) ? l.cleanseDays : LORD_DEFAULTS.cleanseDays; return Math.max(0, Math.ceil(d * (1 - lordFade(l)))); };
+/** Whose eyes the map is drawn for: the GM may look at it exactly as the players do. */
+export const eyes = { asPlayer: false };
+export const seesSecrets = () => !!game.user?.isGM && !eyes.asPlayer;
 export function lordLayers(a) {
-  return (a?.lords ?? []).filter(l => l.domain).map(l => {
+  const all = seesSecrets();
+  return (a?.lords ?? []).filter(l => l.domain && (all || !l.secret)).map(l => {
     const f = lordFade(l);
-    // the cleansing spreads out from where he fell; a little head start so the first day already shows
-    return { id: l.id, domain: l.domain, u: l.u, v: l.v, creep: 1, cleanse: l.alive === false ? (f >= 1 ? 1 : 0.08 + f * 0.92) : 0, defeated: l.alive === false };
+    // the cleansing spreads out from where he fell; a head start, so the wound of light already shows on the first day
+    return { id: l.id, domain: l.domain, u: l.u, v: l.v, creep: 1, cleanse: l.alive === false ? (f >= 1 ? 1 : 0.22 + f * 0.78) : 0, defeated: l.alive === false };
   });
 }
 /** Is there any corruption to show on this map (painted, spreading or from a lord)? */
-export const hasCorruption = (a) => !!(a?.corruption || a?.lords?.some(l => l.domain));
+export const hasCorruption = (a) => !!(a?.corruption || a?.lords?.some(l => l.domain && (seesSecrets() || !l.secret)));
 
 /* ---------------------------------------------------------------- wards */
 /**
@@ -82,6 +86,13 @@ export const hasCorruption = (a) => !!(a?.corruption || a?.lords?.some(l => l.do
  */
 export const kmToPx = (km, scene = canvas?.scene) => { const T = scene ? transformFor(scene) : null; return T ? km / T.kmPerPx : km / 1500 * mapRect().width; };
 export function wardsOf(a, scene = canvas?.scene) {
+  const own = ownWards(a, scene), w = scene ? worldOf(scene) : null;
+  if (!w) return own;
+  // the world map's circles also shelter the area maps they fall on
+  const sx = w.area.u1 - w.area.u0;
+  return [...own, ...ownWards(w.atlas, w.scene).map(q => ({ ...toArea(w.area, q.u, q.v), r: q.r / sx }))];
+}
+function ownWards(a, scene) {
   const T = scene ? transformFor(scene) : null;
   const widthKm = T ? T.kmPerPx * T.rect.width : 1500;
   const fromPlaces = (a?.places ?? []).filter(p => p.ward && !p.wardBroken && (p.wardKm ?? 0) > 0)
@@ -118,6 +129,39 @@ export function worldOf(scene = canvas?.scene) {
     if (area) return { scene: s, atlas: atlasOf(s), area };
   }
   return null;
+}
+
+/** World map coordinates ↔ the coordinates of an area map covering `A`. */
+export const toArea = (A, u, v) => ({ u: (u - A.u0) / (A.u1 - A.u0), v: (v - A.v0) / (A.v1 - A.v0) });
+export const toWorldUV = (A, u, v) => ({ u: A.u0 + u * (A.u1 - A.u0), v: A.v0 + v * (A.v1 - A.v0) });
+
+/**
+ * An area map and its world map are one land. Corrupted areas and circles live on the world map;
+ * an area map shows (and edits) the ones that fall on it. `visibleOn("lords" | "wards")` lists them
+ * all in the coordinates of the map on screen; `homeOf` says on which scene one is really kept.
+ */
+export function visibleOn(kind) {
+  const own = atlasOf()[kind].map(x => ({ ...x, _area: null })), w = worldOf();
+  if (!w) return own;
+  const ids = new Set(own.map(x => x.id));
+  const from = w.atlas[kind].filter(x => !ids.has(x.id)).map(x => {
+    const placed = Number.isFinite(x.u) && Number.isFinite(x.v);
+    return { ...x, ...(placed ? toArea(w.area, x.u, x.v) : {}), _area: w.area, _scene: w.scene.id };
+  });
+  return [...own, ...from];
+}
+export function homeOf(kind, id) {
+  const own = atlasOf()[kind].find(x => x.id === id);
+  if (own) return { item: own, scene: canvas.scene, area: null };
+  const w = worldOf(), item = w?.atlas[kind].find(x => x.id === id);
+  return item ? { item, scene: w.scene, area: w.area } : null;
+}
+/** A circle's radius on the map on screen, in canvas units. */
+export function wardRadius(w) {
+  if (!w._area) return kmToPx(w.km ?? 25);
+  const ws = game.scenes.get(w._scene), T = ws ? transformFor(ws) : null;
+  const widthKm = T ? T.kmPerPx * T.rect.width : 1500;
+  return (w.km ?? 25) / widthKm / (w._area.u1 - w._area.u0) * mapRect().width;
 }
 
 /* ---------------------------------------------------------------- map coordinates */
@@ -433,7 +477,8 @@ export const domainCenter = async (dataURL) => { if (!dataURL) return null; cons
 
 /** Lords' creep (corruption radiating from them) and, once fallen, the cleansing that follows. */
 async function applyLords(x, lords, W, H, land = null) {
-  for (const l of lords) {
+  // the fallen first: land that heals never washes away what a living lord (or a new stain) holds
+  for (const l of [...lords].sort((p, q) => (q.defeated ? 1 : 0) - (p.defeated ? 1 : 0))) {
     if (!(l.creep > 0) && !(l.cleanse > 0)) continue;
     const info = await domainInfo(l.domain);
     const cu = Number.isFinite(l.u) ? l.u : info.cu, cv = Number.isFinite(l.v) ? l.v : info.cv;
@@ -445,9 +490,18 @@ async function applyLords(x, lords, W, H, land = null) {
       tx.filter = `blur(${Math.max(1, Math.round(W / 220))}px)`;
       tx.drawImage(info.solid, 0, 0, W, H);              // the domain, solid inside, edges softened
       tx.filter = "none";
-      const R = Math.max(2, prog * far * 1.08), g = tx.createRadialGradient(cu * W, cv * H, R * 0.78, cu * W, cv * H, R);
-      g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
-      tx.globalCompositeOperation = "destination-in"; tx.fillStyle = g; tx.fillRect(0, 0, W, H);
+      if (prog < 1) {
+        // the front advances in uneven bays and tongues, the same ones on every screen
+        const R = Math.max(2, prog * far * 1.12), rnd = seeded(l.id), k = [2, 3, 5, 7].map(n => [n, rnd() * 6.283, (0.05 + rnd() * 0.09) * 3 / (n + 1)]);
+        const f = document.createElement("canvas"); f.width = W; f.height = H;
+        const fx = f.getContext("2d"); fx.filter = `blur(${Math.max(1, Math.round(R * 0.10))}px)`; fx.beginPath();
+        for (let i = 0; i <= 96; i++) {
+          const a = i / 96 * Math.PI * 2, r = R * (0.93 + k.reduce((q, [n, ph, am]) => q + Math.sin(a * n + ph) * am, 0));
+          fx.lineTo(cu * W + Math.cos(a) * r, cv * H + Math.sin(a) * r);
+        }
+        fx.fill();
+        tx.globalCompositeOperation = "destination-in"; tx.drawImage(f, 0, 0);
+      }
       return { t, tx };
     };
     if (l.creep > 0) {

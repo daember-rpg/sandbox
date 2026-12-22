@@ -1,0 +1,286 @@
+/**
+ * Moments: the story happens ON the map, in front of everyone.
+ *
+ * The GM triggers one (a lord falls, a circle of protection is raised or breaks, a place is
+ * revealed). It is written on the scene as a small flag, so every player looking at that map —
+ * or at an area map covering that spot — sees the camera travel there, the light or the darkness
+ * do its work, and the name appear. Then their view goes back to where it was.
+ */
+import { MODULE_ID } from "./constants.js";
+import { fromUV, mapRect, worldOf, toArea, kmToPx, newId } from "./atlas.js";
+import { transformFor } from "./calibration.js";
+
+const FLAG = "moment";
+const KINDS = {
+  //        what it is   effect length, pull of the camera (how many effect radii fit the screen), minimum radius (of the map width)
+  fall:     { id: 0, secs: 7.0, fit: 2.7, min: 0.06, tone: "gold" },
+  ward:     { id: 1, secs: 6.4, fit: 2.9, min: 0.02, tone: "gold" },
+  place:    { id: 2, secs: 5.2, fit: 5.5, min: 0.03, tone: "gold" },
+  wardfall: { id: 3, secs: 5.6, fit: 2.9, min: 0.02, tone: "blood" },
+  rise:     { id: 4, secs: 6.0, fit: 2.7, min: 0.06, tone: "blood" }
+};
+const setting = (k, d) => { try { return game.settings.get(MODULE_ID, k); } catch { return d; } };
+
+export function registerMomentSettings() {
+  game.settings.register(MODULE_ID, "moments", {
+    name: "Moments on the map", hint: "When something great happens, your view travels there and you watch it. Off: your view stays where it is.",
+    scope: "client", config: true, type: Boolean, default: true
+  });
+  game.settings.register(MODULE_ID, "momentSound", {
+    name: "Moments: sound", hint: "A deep chord under each Moment (0 = silent).",
+    scope: "client", config: true, type: Number, default: 50, range: { min: 0, max: 100, step: 5 }
+  });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && playing) { e.preventDefault(); e.stopImmediatePropagation(); playing.skip(); } }, { capture: true });
+}
+
+/** GM: ask before something big, with the choice to play it for everyone. → { show } or null */
+export async function askToShow(title, html, show = true) {
+  return foundry.applications.api.DialogV2.wait({
+    window: { title }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
+    content: `${html}<label class="ts-check"><input type="checkbox" name="show" ${show ? "checked" : ""}> Everyone watches it happen on the map</label>`,
+    buttons: [
+      { action: "yes", label: "Do it", icon: "fa-solid fa-check", default: true, callback: (_e, b) => ({ show: b.form.elements.show.checked }) },
+      { action: "no", label: "Not yet", icon: "fa-solid fa-xmark", callback: () => null }
+    ], rejectClose: false
+  }).then(r => (r && typeof r === "object") ? r : null).catch(() => null);
+}
+
+/** GM: play a moment for everyone looking at this map. u, v (and r) are in that scene's map coordinates. */
+export async function tellMoment(m, scene = canvas.scene) {
+  if (!game.user.isGM || !scene) return;
+  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, ...m, id: newId() } });
+}
+/** When, after a moment is told, the map itself should change: under the flash, never before it (ms). */
+export const TURN = { fall: 2750, rise: 2600, ward: 3300, wardfall: 2600, place: 1800 };
+export const turnOf = (kind) => new Promise(r => setTimeout(r, TURN[kind] ?? 0));
+/** Does this scene change carry a moment? And is it nothing but a moment (so the map needn't be repainted)? */
+export function momentIn(changes) {
+  const f = changes?.flags?.[MODULE_ID];
+  if (!f || !(FLAG in f)) return null;
+  const rest = Object.keys(changes).filter(k => !["_id", "flags", "_stats"].includes(k));
+  return { only: !rest.length && Object.keys(changes.flags).length === 1 && Object.keys(f).length === 1 };
+}
+/** A scene got a moment: show it here if this is that map, or an area map of that spot. */
+export function onMoment(scene) {
+  const m = scene.getFlag(MODULE_ID, FLAG);
+  if (!m || !canvas?.ready) return;
+  const kind = KINDS[m.kind]; if (!kind) return;
+  let { u, v } = m, frac = m.r;
+  if (m.km && scene.id !== canvas.scene.id) { const T = transformFor(scene); frac = m.km / (T ? T.kmPerPx * T.rect.width : 1500); }
+  if (scene.id !== canvas.scene.id) {
+    const w = worldOf(); if (w?.scene.id !== scene.id) return;
+    ({ u, v } = toArea(w.area, u, v));
+    if (u < 0 || v < 0 || u > 1 || v > 1) return;
+    if (frac) frac = Math.min(0.5, frac / (w.area.u1 - w.area.u0));
+  } else if (m.km) frac = kmToPx(m.km) / mapRect().width;
+  play({ ...m, u, v, R: Math.max(kind.min, frac ?? 0) * mapRect().width, exact: !!m.km && frac ? frac * mapRect().width : null });
+}
+
+/* ---------------------------------------------------------------- the effect */
+const VERT = `
+precision mediump float;
+attribute vec2 aVertexPosition; attribute vec2 aUv;
+uniform mat3 translationMatrix, projectionMatrix;
+varying vec2 vP;
+void main() { vP = aUv; gl_Position = vec4((projectionMatrix * translationMatrix * vec3(aVertexPosition, 1.0)).xy, 0.0, 1.0); }`;
+// vP runs from -2 to 2; the effect's own radius is 1
+const FRAG = `
+precision highp float;
+varying vec2 vP;
+uniform float uT, uKind, uSeed;
+#define TAU 6.2831853
+float h(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float n(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h(i), h(i + vec2(1, 0)), u.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), u.x), u.y); }
+float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * n(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+float ss(float a, float b, float x) { return smoothstep(a, b, x); }
+float ring(float r, float at, float w) { float d = (r - at) / w; return exp(-d * d); }
+// embers: one spark per cell, drifting upwards and dying
+float sparks(vec2 p, float t, float size, float density) {
+  p.y += t * 0.16;
+  p.x += sin(p.y * 5.0 + t) * 0.02;
+  vec2 g = p * size, c = floor(g); float k = h(c + uSeed);
+  if (k > density) return 0.0;
+  vec2 o = vec2(h(c + 3.7), h(c + 9.2)) * 0.7 + 0.15;
+  float d = length(fract(g) - o), life = fract(k * 91.7 + t * (0.25 + k));
+  return ss(0.13, 0.0, d) * sin(life * 3.14159);
+}
+void main() {
+  float r = length(vP), a = atan(vP.y, vP.x), t = uT;
+  if (r > 2.0) discard;
+  vec2 dir = vP / max(r, 0.001);                      // noise around the circle uses this, not the angle: no seam
+  vec3 gold = vec3(1.0, 0.80, 0.42), white = vec3(1.0, 0.96, 0.86), blood = vec3(0.80, 0.10, 0.08);
+  vec3 add = vec3(0.0); float dark = 0.0;
+  float fade = ss(2.0, 1.5, r);
+  if (uKind < 0.5) {                                  // a lord falls: the dark is drawn into him, then light breaks out
+    float pull = ss(0.0, 1.5, t) * (1.0 - ss(1.5, 1.75, t));
+    float swirl = fbm(mat2(cos(r * 2.6 + t * 1.5), -sin(r * 2.6 + t * 1.5), sin(r * 2.6 + t * 1.5), cos(r * 2.6 + t * 1.5)) * dir * 1.9 + dir * (r * 1.3 + t * 1.5) + uSeed);
+    float tight = mix(1.5, 0.18, ss(0.2, 1.55, t));
+    dark = pull * ss(0.30, 0.62, swirl) * ss(tight + 0.45, tight * 0.4, r) * 0.95;
+    dark = max(dark, pull * ss(tight * 0.7, 0.0, r));
+    float b = t - 1.6;
+    if (b > 0.0) {
+      float front = 1.55 * (1.0 - exp(-b * 0.85)), rough = (fbm(dir * 3.4 + uSeed + b * 0.4) - 0.5) * 0.16;
+      float on = 1.0 - ss(2.6, 4.6, b);
+      add += white * exp(-b * 3.2) * exp(-r * r * 5.0) * 2.4;                       // the flash
+      add += mix(gold, white, 0.45) * ring(r, front + rough, 0.022 + b * 0.012) * on * 0.95;
+      add += gold * ring(r, front + rough, 0.10 + b * 0.02) * on * 0.30;
+      add += gold * ss(front + rough, front + rough - 0.55, r) * exp(-b * 0.75) * 0.42;   // land lit behind the front
+      float rays = pow(fbm(dir * 6.0 + uSeed * 3.0 + b * 0.2), 3.0) * 3.2;
+      add += gold * rays * exp(-b * 1.1) * ss(1.5, 0.1, r) * ss(0.0, 0.2, b);
+      add += mix(gold, white, 0.3) * (sparks(vP, t, 9.0, 0.42) + sparks(vP * 1.7 + 4.0, t, 9.0, 0.35) * 0.7) * ss(front + 0.1, front - 0.3, r) * ss(0.1, 0.7, b) * (1.0 - ss(3.4, 5.2, b)) * 1.3;
+    }
+  } else if (uKind < 1.5) {                           // a circle of protection draws itself, its runes catch, a dome of light
+    float ang = mod(a + TAU * 0.25, TAU) / TAU, drawn = ss(0.0, 1.0, t / 2.2) * 1.02, near = ring(r, 1.0, 0.016), soft = ring(r, 1.0, 0.075);
+    float lit = step(ang, drawn), off = 1.0 - ss(4.4, 6.2, t);
+    add += gold * (near * 1.15 + soft * 0.28) * lit * off;
+    vec2 head = vec2(cos(drawn * TAU - TAU * 0.25), sin(drawn * TAU - TAU * 0.25));
+    float hd = length(vP - head);
+    add += white * (exp(-hd * hd * 260.0) * 1.8 + exp(-hd * hd * 26.0) * 0.55) * (1.0 - ss(2.1, 2.5, t)) * ss(0.0, 0.15, t);
+    float cells = 24.0, c = floor(ang * cells), f = fract(ang * cells) - 0.5;
+    float rune = max(
+      step(abs(f), 0.035) * step(abs(r - 0.915), 0.034),                                         // a stem
+      step(abs(f - (h(vec2(c, uSeed)) - 0.5) * 0.12) , 0.13) * step(abs(r - 0.90 - (h(vec2(c, uSeed + 2.0)) - 0.5) * 0.05), 0.006));
+    add += mix(gold, white, 0.35) * rune * ss(0.0, 0.25, drawn - c / cells - 0.02) * off;
+    float b = t - 2.3;
+    if (b > 0.0) {
+      add += mix(gold, white, 0.5) * exp(-b * 2.8) * ss(1.02, 0.5, r) * 0.42;
+      add += gold * ring(r, 1.0 + b * 0.32, 0.03 + b * 0.05) * exp(-b * 1.4) * 0.8;
+      float veil = 0.5 + 0.5 * fbm(vP * 3.0 + vec2(0.0, -t * 0.4));
+      add += gold * veil * ss(1.0, 0.75, r) * (0.10 + 0.22 * ss(0.5, 1.0, r)) * exp(-b * 0.55);
+      add += gold * sparks(vP, t, 10.0, 0.3) * ss(1.0, 0.8, r) * ss(0.0, 0.6, b) * (1.0 - ss(2.2, 3.8, b));
+    }
+  } else if (uKind < 2.5) {                           // a place is found: a breath of light and slow rays
+    float on = ss(0.1, 0.9, t) * (1.0 - ss(3.6, 5.1, t));
+    float rays = pow(0.5 + 0.5 * sin(a * 9.0 + t * 0.35 + 2.0 * n(dir * 2.0 + t * 0.2)), 5.0) * 0.6 + pow(0.5 + 0.5 * sin(a * 5.0 - t * 0.27 + 1.0), 7.0) * 0.6;
+    add += gold * rays * ss(1.7, 0.15, r) * 0.34 * on;
+    add += gold * exp(-r * r * 3.4) * 0.40 * on;
+    float b = t - 0.7;
+    if (b > 0.0) add += white * ring(r, 0.25 + 1.2 * (1.0 - exp(-b * 1.5)), 0.03) * exp(-b * 1.5) * 0.9;
+    add += mix(gold, white, 0.4) * sparks(vP * 1.2, t, 8.0, 0.35) * ss(1.5, 0.3, r) * on;
+  } else if (uKind < 3.5) {                           // a circle breaks: it flickers, cracks into pieces, and the dark runs in
+    float ang = mod(a + TAU * 0.25, TAU) / TAU, c = floor(ang * 26.0), k = h(vec2(c, uSeed + 5.0));
+    float gone = ss(1.0 + k * 0.9, 1.25 + k * 0.9, t), out1 = max(0.0, t - 1.0 - k * 0.9) * (0.10 + k * 0.15);
+    float flick = 0.65 + 0.35 * step(0.35, h(vec2(floor(t * 14.0), 3.0)));
+    add += mix(gold, blood, ss(0.5, 1.6, t)) * (ring(r, 1.0 + out1, 0.018) * 1.3 + ring(r, 1.0 + out1, 0.07) * 0.4) * flick * (1.0 - gone * ss(0.0, 1.4, t - 1.0 - k * 0.9));
+    float inw = ss(1.7, 4.2, t), edge = 1.15 - 1.15 * inw, f = fbm(dir * (2.2 + r) + uSeed - t * 0.35);
+    dark = ss(edge - 0.10, edge + 0.30, r + (f - 0.5) * 0.75) * ss(1.6, 2.3, t) * (1.0 - ss(1.05, 1.45, r)) * (1.0 - ss(4.4, 5.5, t)) * 0.9;
+  } else {                                            // a lord rises again
+    float b = max(0.0, t - 0.5), front = 1.45 * (1.0 - exp(-b * 0.8)), f = fbm(dir * (2.0 + r * 1.2 - t * 0.55) + uSeed);
+    dark = ss(front + 0.12, front - 0.40, r + (f - 0.5) * 0.7) * ss(0.2, 0.8, t) * (1.0 - ss(4.2, 5.9, t)) * 0.94;
+    float beat = pow(max(0.0, sin(t * 3.4)), 6.0);
+    add += blood * exp(-r * r * 16.0) * (0.35 + 0.9 * beat) * ss(0.3, 1.0, t) * (1.0 - ss(4.4, 5.8, t));
+    add += blood * ring(r, front, 0.05) * exp(-b * 0.8) * 0.5;
+  }
+  dark = clamp(dark * fade, 0.0, 1.0); add *= fade;
+  // premultiplied: darkness covers; light adds, but covers a little too, so gold stays gold over green land
+  float cover = clamp(max(add.r, max(add.g, add.b)) * 0.55, 0.0, 0.8);
+  gl_FragColor = vec4(vec3(0.02, 0.013, 0.022) * dark + add * 0.92, max(dark, cover));
+}`;
+
+let playing = null;
+export const momentPlaying = () => !!playing;
+
+function play(m) {
+  try { stage(m); }
+  catch (err) { console.error(`${MODULE_ID} | moment`, err); playing?.skip(true); document.body.classList.remove("ts-moment-on"); }   // never leave the screen dark
+}
+function stage(m) {
+  playing?.skip(true);
+  const kind = KINDS[m.kind], quiet = !setting("moments", true);
+  const at = fromUV(m.u, m.v), R = m.exact ?? m.R;
+  const back = { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x };
+  const timers = []; let done = false, mesh = null, tick = null;
+  const after = (ms, fn) => timers.push(setTimeout(fn, ms));
+  const me = playing = { skip: (replaced = false) => end(replaced) };
+
+  const fly = quiet ? 0 : 1500;
+  const lead = quiet ? 0 : 1150;                     // the effect starts just before the camera settles
+  if (!quiet) {
+    const fit = Math.min(window.innerWidth, window.innerHeight) / (R * kind.fit);
+    const cfg = CONFIG?.Canvas ?? {};
+    const scale = Math.max(cfg.minZoom ?? 0.1, Math.min(cfg.maxZoom ?? 3, 2.2, fit));
+    canvas.animatePan({ x: at.x, y: at.y, scale, duration: fly });
+    curtain(m, kind, lead);
+  }
+  after(lead, () => {
+    if (done || !canvas?.ready) return;
+    const s = R * 2, geom = new PIXI.Geometry()
+      .addAttribute("aVertexPosition", [-s, -s, s, -s, s, s, -s, s], 2)
+      .addAttribute("aUv", [-2, -2, 2, -2, 2, 2, -2, 2], 2).addIndex([0, 1, 2, 0, 2, 3]);
+    mesh = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uT: 0, uKind: kind.id, uSeed: (m.id?.charCodeAt(0) ?? 7) % 17 }));
+    mesh.position.set(at.x, at.y); mesh.eventMode = "none"; mesh.name = `${MODULE_ID}-moment`; mesh.zIndex = 2000;
+    canvas.interface.addChild(mesh);
+    tick = (dt) => { if (mesh && !mesh.destroyed) mesh.shader.uniforms.uT += Math.min(dt, 6) / 60; };
+    canvas.app.ticker.add(tick);
+    if (!quiet) chord(m.kind);
+  });
+  after(lead + kind.secs * 1000, () => end());
+
+  function end(replaced = false) {
+    if (done) return; done = true;
+    timers.forEach(clearTimeout);
+    if (tick) canvas?.app?.ticker?.remove(tick);
+    if (mesh && !mesh.destroyed) mesh.destroy();
+    document.getElementById("tarlan-sandbox-moment")?.classList.add("out");
+    document.body.classList.remove("ts-moment-on");
+    setTimeout(() => { if (playing === null || playing === me) document.getElementById("tarlan-sandbox-moment")?.remove(); }, 900);
+    if (playing === me) playing = null;
+    if (!quiet && !replaced && canvas?.ready) canvas.animatePan({ ...back, duration: 1400 });
+  }
+}
+/** The map scene is going away: stop at once, without moving the camera. */
+export function teardownMoment() { playing?.skip(true); document.getElementById("tarlan-sandbox-moment")?.remove(); }
+
+/** Dark bands, the name in large letters. */
+function curtain(m, kind, lead) {
+  document.getElementById("tarlan-sandbox-moment")?.remove();
+  const el = document.createElement("div");
+  el.id = "tarlan-sandbox-moment"; el.className = kind.tone; el.setAttribute("role", "status");
+  const title = document.createElement("div"); title.className = "tsm-title";
+  const add = (cls, text) => { if (!text) return; const d = document.createElement("div"); d.className = cls; d.textContent = text; title.append(d); };
+  add("tsm-over", m.over); add("tsm-name", m.name); title.append(Object.assign(document.createElement("i"), { className: "tsm-rule" })); add("tsm-sub", m.sub);
+  el.append(title);
+  document.body.append(el);
+  document.body.classList.add("ts-moment-on");
+  void el.offsetWidth; el.classList.add("on");
+  setTimeout(() => el.classList.add("named"), lead + (m.kind === "ward" ? 1500 : m.kind === "place" ? 500 : 1700));
+}
+
+/* ---------------------------------------------------------------- sound, made on the spot */
+let ac = null;
+function chord(kind) {
+  const vol = setting("momentSound", 50) / 100; if (!(vol > 0)) return;
+  try {
+    ac ??= new (window.AudioContext ?? window.webkitAudioContext)();
+    if (ac.state === "suspended") ac.resume();
+    score(ac, ac.destination, kind, vol);
+  } catch (err) { console.warn(`${MODULE_ID} | moment sound`, err); }
+}
+/** Writes the sound of a moment into any audio context (also an offline one, for testing). */
+export function score(ctx, out, kind, vol) {
+  const t0 = ctx.currentTime + 0.03, master = ctx.createGain(); master.gain.value = vol * 0.5;
+  const comp = ctx.createDynamicsCompressor(); master.connect(comp); comp.connect(out);
+  const tone = (f, at, dur, gain, { type = "sine", to = null, attack = 0.02 } = {}) => {
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type;
+    o.frequency.setValueAtTime(f, t0 + at); if (to) o.frequency.exponentialRampToValueAtTime(to, t0 + at + dur);
+    g.gain.setValueAtTime(0.0001, t0 + at); g.gain.exponentialRampToValueAtTime(gain, t0 + at + attack); g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
+    o.connect(g); g.connect(master); o.start(t0 + at); o.stop(t0 + at + dur + 0.05);
+  };
+  const wind = (at, dur, gain, f0, f1, peak = 0.7) => {
+    const len = Math.ceil(ctx.sampleRate * dur), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = buf; f.type = "bandpass"; f.Q.value = 0.9;
+    f.frequency.setValueAtTime(f0, t0 + at); f.frequency.exponentialRampToValueAtTime(f1, t0 + at + dur);
+    g.gain.setValueAtTime(0.0001, t0 + at); g.gain.exponentialRampToValueAtTime(gain, t0 + at + dur * peak); g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
+    s.connect(f); f.connect(g); g.connect(master); s.start(t0 + at);
+  };
+  const boom = (at, g = 0.9) => { tone(95, at, 1.8, g, { to: 32, attack: 0.008 }); wind(at, 0.7, g * 0.4, 700, 90, 0.04); };
+  const bells = (at, notes, g = 0.12, gap = 0.11) => notes.forEach((f, i) => { tone(f, at + i * gap, 3.4, g); tone(f * 2.76, at + i * gap, 1.2, g * 0.22); });
+  const pad = (at, notes, dur, g = 0.09) => notes.forEach(f => { tone(f, at, dur, g, { type: "triangle", attack: dur * 0.35 }); tone(f * 1.004, at, dur, g * 0.7, { attack: dur * 0.4 }); });
+  if (kind === "fall") { wind(0, 1.65, 0.5, 120, 1400, 0.94); boom(1.6); pad(1.7, [146.8, 220, 293.7, 370], 4.8); bells(1.9, [587.3, 740, 880, 1174.7]); }
+  else if (kind === "ward") { pad(0, [196, 293.7], 5.4); bells(0.1, [392, 440, 493.9, 587.3, 659.3, 784], 0.08, 0.36); boom(2.3, 0.45); bells(2.35, [784, 987.8, 1174.7], 0.12, 0.05); }
+  else if (kind === "place") { pad(0, [174.6, 261.6, 349.2], 4.6, 0.08); bells(0.7, [523.3, 698.5, 1046.5], 0.11, 0.16); }
+  else if (kind === "wardfall") { bells(0, [784, 740], 0.08, 0.5); for (let i = 0; i < 7; i++) tone(1300 + i * 217, 1 + i * 0.12, 0.5, 0.05, { type: "triangle", to: 700 + i * 90 }); boom(1.8, 0.7); pad(1.9, [73.4, 77.8, 110], 3.4, 0.14); }
+  else { boom(0.4, 0.8); boom(2.3, 0.6); boom(4.1, 0.45); pad(0.4, [65.4, 69.3, 98], 5.2, 0.15); wind(0.4, 4, 0.25, 90, 420, 0.5); }
+}

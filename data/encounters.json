@@ -2016,7 +2016,7 @@
       "effects": []
      },
      "criticalSuccess": {
-      "text": "One of you hears something true beneath the lies: a direction, a place where the Blight is weaker.",
+      "text": "One of you hears something true beneath the lies: a direction, a place where the corruption is weaker.",
       "effects": []
      },
      "failure": {
@@ -2055,7 +2055,7 @@
       "mode": "one"
      },
      "success": {
-      "text": "You tend the child's fever and share what you can spare. The father tells you where the Blight first broke through.",
+      "text": "You tend the child's fever and share what you can spare. The father tells you where the corruption first broke through.",
       "effects": [
        {
         "type": "delay",
@@ -2166,7 +2166,7 @@
    },
    "weight": 1,
    "when": "any",
-   "text": "The ground splits in a long crack that breathes out cold black smoke. The Blight is pouring from here.",
+   "text": "The ground splits in a long crack that breathes out cold black smoke. The corruption is pouring from here.",
    "options": [
     {
      "label": "Try to seal it",
@@ -2176,7 +2176,7 @@
       "mode": "one"
      },
      "success": {
-      "text": "The crack groans shut. Around it, for a little way, the ash already looks paler. (GM: a good moment to push the Blight back a few days.)",
+      "text": "The crack groans shut. Around it, for a little way, the ash already looks paler. (GM: a good moment to push the corruption back a few days.)",
       "effects": [
        {
         "type": "delay",

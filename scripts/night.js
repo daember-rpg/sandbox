@@ -1,0 +1,121 @@
+/**
+ * Night on the map: the land turns blue, and the towns light their windows — except where the
+ * corruption has swallowed them. A town that is lost while people watch goes out in front of them.
+ */
+import { MODULE_ID } from "./constants.js";
+import { atlasOf, layerOn, fromUV, mapRect, seesSecrets, visibleOn, wardRadius } from "./atlas.js";
+import { seasonState, seasonsLive } from "./seasons.js";
+
+/** Lights per kind of place: how many windows, how far they spread, how strong the glow is. */
+const LIGHTS = {
+  capital: { n: 34, spread: 1.7, glow: 2.6 }, city: { n: 22, spread: 1.35, glow: 2.1 }, town: { n: 12, spread: 1.05, glow: 1.5 },
+  village: { n: 6, spread: 0.9, glow: 1.05 }, castle: { n: 9, spread: 0.9, glow: 1.5 }, port: { n: 13, spread: 1.15, glow: 1.6 },
+  temple: { n: 5, spread: 0.7, glow: 1.2 }, tower: { n: 2, spread: 0.45, glow: 1.3 }, camp: { n: 3, spread: 0.4, glow: 0.9 }
+};
+const DAY = 86400, NIGHT = [0.30, 0.37, 0.62];       // what is left of the land's colours at midnight
+const on = () => { try { return game.settings.get(MODULE_ID, "mapNight"); } catch { return true; } };
+
+export function registerNightSetting() {
+  game.settings.register(MODULE_ID, "mapNight", {
+    name: "Night on the map", hint: "At night the map turns dark and its towns light up; places lost to the corruption stay dark. Follows Kronos' time of day, or the scene's own darkness.",
+    scope: "world", config: true, type: Boolean, default: true, onChange: () => refreshNight()
+  });
+}
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** How dark the world's clock says it is (0–1). Days are longer in summer, shorter in winter. */
+export function clockNight() {
+  if (!seasonsLive()) return 0;                       // no living calendar on this map: its hour means nothing
+  const h = (((game.time?.worldTime ?? 0) % DAY) + DAY) % DAY / 3600, s = seasonState();
+  const sun = s ? { summer: 1, winter: -1, spring: (s.p - 0.5) * 1.2, autumn: (0.5 - s.p) * 1.2 }[s.season] ?? 0 : 0;
+  const rise = 6.5 - sun * 1.2, set = 19 + sun * 1.6;
+  return 1 - smooth(rise - 0.8, rise + 0.8, h) * (1 - smooth(set - 0.8, set + 1, h));
+}
+const sceneDark = () => { const d = canvas?.environment?.darknessLevel ?? canvas?.darknessLevel ?? canvas?.scene?.environment?.darknessLevel ?? 0; return Number.isFinite(d) ? d : 0; };
+
+let tint = null, box = null, tick = null, level = null, dot = null, seen = new Map(), sceneId = null;
+/** A soft round light, drawn once. */
+function glowTexture() {
+  if (dot && !dot.baseTexture?.destroyed) return dot;
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const x = c.getContext("2d"), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.12, "rgba(255,255,255,.62)"); g.addColorStop(0.4, "rgba(255,255,255,.17)"); g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  return dot = PIXI.Texture.from(c);
+}
+function seeded(id) { let h = 2166136261; for (const c of String(id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296; }
+
+export function teardownNight() {
+  if (tick) canvas?.app?.ticker?.remove(tick); tick = null;
+  if (tint && !tint.destroyed) tint.destroy(); tint = null;
+  if (box && !box.destroyed) box.destroy({ children: true }); box = null;
+}
+
+let lastBlight = () => 0;
+export function refreshNight(a = atlasOf(), blight = lastBlight) {
+  lastBlight = blight;
+  const keep = level;
+  teardownNight();
+  if (!canvas?.ready || !on()) { level = null; return; }
+  if (sceneId !== canvas.scene.id) { sceneId = canvas.scene.id; seen = new Map(); }
+  const r = mapRect(), unit = r.width / 100, tex = glowTexture(), all = seesSecrets(), lights = [];
+  tint = new PIXI.Sprite(PIXI.Texture.WHITE);
+  tint.position.set(r.x, r.y); tint.width = r.width; tint.height = r.height; tint.blendMode = PIXI.BLEND_MODES.MULTIPLY; tint.eventMode = "none"; tint.name = `${MODULE_ID}-night`;
+  box = new PIXI.Container(); box.eventMode = "none"; box.name = `${MODULE_ID}-lights`;
+  const light = (x, y, size, color, alpha) => {
+    const s = new PIXI.Sprite(tex); s.anchor.set(0.5); s.position.set(x, y); s.width = s.height = size; s.tint = color; s.blendMode = PIXI.BLEND_MODES.ADD;
+    box.addChild(s); return { s, alpha };
+  };
+  const now = new Map();
+  if (layerOn(a, "places")) for (const p of a.places) {
+    const L = LIGHTS[p.type]; if (!L || (!all && !p.revealed)) continue;
+    const lost = blight(p.u, p.v) > 0.42, was = seen.get(p.id);
+    now.set(p.id, !lost);
+    if (lost && !was) continue;                       // it was dark already
+    const rnd = seeded(p.id), size = [0.8, 1, 1.3][Math.max(0, Math.min(2, (p.size ?? 2) - 1))], u = unit * size, at = fromUV(p.u, p.v), bits = [];
+    bits.push(light(at.x, at.y, u * L.glow * 5.2, 0xff8f33, 0.62));
+    bits.push(light(at.x, at.y, u * L.glow * 2.3, 0xffb765, 0.5));
+    for (let i = 0; i < L.n; i++) {
+      const t = rnd() * Math.PI * 2, d = u * (0.62 + Math.sqrt(rnd()) * L.spread);
+      bits.push(light(at.x + Math.cos(t) * d, at.y + Math.sin(t) * d * 0.8, u * (0.30 + rnd() * 0.36), rnd() < 0.8 ? 0xffc873 : 0xffe9c4, 0.85 + rnd() * 0.15));
+    }
+    lights.push({ bits, seed: rnd() * 100, out: lost ? 0 : null });
+  }
+  for (const w of visibleOn("wards")) {               // standing circles shine in the dark
+    if (w.broken || (!all && !w.revealed)) continue;
+    const at = fromUV(w.u, w.v), R = wardRadius(w), g = new PIXI.Graphics();
+    for (const [k, al] of [[0.9, 0.10], [0.5, 0.16], [0.2, 0.35]]) g.lineStyle({ width: unit * k, color: 0xffd27a, alpha: al }).drawCircle(at.x, at.y, R);
+    g.blendMode = PIXI.BLEND_MODES.ADD; box.addChild(g);
+    lights.push({ bits: [{ s: g, alpha: 1 }], seed: w.u * 50, out: null, slow: true });
+  }
+  seen = now;
+  // under the markers, above the map and the moving darkness
+  const smoke = canvas.interface.children.findIndex(c => c.name === `${MODULE_ID}-smoke`);
+  canvas.interface.addChildAt(tint, smoke + 1);
+  canvas.interface.addChildAt(box, smoke + 2);
+  level = keep;
+  let t = 0, wait = 0, goal = 0;
+  const step = (dt) => {
+    if (!box || box.destroyed) return;
+    t += dt / 60; wait -= dt;
+    if (wait <= 0) { wait = 30; const c = clockNight(), d = sceneDark(); goal = { dark: Math.max(c, d), tint: Math.max(0, c - d) }; level ??= { ...goal }; }
+    const k = Math.min(1, dt / 90);                   // the hour can jump; the light never does
+    level.dark += (goal.dark - level.dark) * k; level.tint += (goal.tint - level.tint) * k;
+    const [cr, cg, cb] = NIGHT.map(c => Math.round(255 * (1 + (c - 1) * level.tint)));
+    tint.visible = level.tint > 0.01; tint.tint = (cr << 16) | (cg << 8) | cb;
+    const glow = smooth(0.25, 0.8, level.dark);
+    box.visible = glow > 0.01;
+    if (!box.visible) return;
+    for (const L of lights) {
+      let life = 1;
+      if (L.out !== null) { L.out += dt / 60; life = L.out > 4.5 ? 0 : L.out < 1.2 ? 1 : Math.max(0, 1 - (L.out - 1.2) / 3) * (Math.sin(L.out * 23 + L.seed) > -0.3 ? 1 : 0.25); }
+      L.bits.forEach((b, i) => {
+        const dying = L.out !== null && L.out > 1.2 + (i % 9) * 0.35 ? 0 : 1;   // window by window
+        const f = L.slow ? 0.8 + 0.2 * Math.sin(t * 0.9 + L.seed) : 0.86 + 0.14 * Math.sin(t * (1.1 + (i % 5) * 0.37) + L.seed + i * 2.1);
+        b.s.alpha = b.alpha * f * glow * life * dying;
+      });
+    }
+  };
+  tick = step; step(0);
+  canvas.app.ticker.add(tick);
+}

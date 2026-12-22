@@ -1,7 +1,7 @@
 import { MODULE_ID } from "../constants.js";
 import { atlasOf, fromUV, mapRect } from "../atlas.js";
 import { PLACE_TYPES, isText } from "../atlas-places.js";
-import { revealPlaces, onCartoChange } from "../atlas-tools.js";
+import { revealPlaces, showPlace, onCartoChange } from "../atlas-tools.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -20,6 +20,7 @@ export class Gazetteer extends HandlebarsApplicationMixin(ApplicationV2) {
         if (doc?.documentName === "JournalEntryPage") doc.parent.sheet.render(true, { pageId: doc.id }); else doc?.sheet?.render(true);
       },
       eye: (_e, el) => { const id = el.closest("[data-id]").dataset.id; const p = atlasOf().places.find(x => x.id === id); revealPlaces([id], !p?.revealed); },
+      show: (_e, el) => showPlace(el.closest("[data-id]").dataset.id),
       revealAll: function () { revealPlaces(this.#filtered().map(p => p.id), true); },
       hideAll: function () { revealPlaces(this.#filtered().map(p => p.id), false); }
     }

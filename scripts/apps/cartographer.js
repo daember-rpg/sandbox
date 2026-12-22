@@ -1,5 +1,5 @@
 import { MODULE_ID } from "../constants.js";
-import { atlasOf, LAYERS, worldOf, corruptionPower, today, lordFade, lordDaysLeft } from "../atlas.js";
+import { atlasOf, visibleOn, homeOf, LAYERS, worldOf, corruptionPower, today, lordFade, lordDaysLeft } from "../atlas.js";
 import { PLACE_TYPES, view } from "../atlas-places.js";
 import { Gazetteer } from "./gazetteer.js";
 import { carto, setCartoTool, onCartoChange, undoLast, canUndo, clearCorruption, setPower, toggleLayer,
@@ -53,7 +53,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       lordsFromRegions: () => lordsFromRegions(),
       pickLord: (_e, el) => selectLord(el.closest("[data-lord]").dataset.lord),
       openArea: (_e, el) => { const id = el.closest("[data-lord]").dataset.lord; selectLord(id); },
-      lordEye: (_e, el) => { const id = el.closest("[data-lord]").dataset.lord; const l = atlasOf().lords.find(q => q.id === id); updateLord(id, { revealed: !l?.revealed }); },
+      lordEye: (_e, el) => { const id = el.closest("[data-lord]").dataset.lord; const l = homeOf("lords", id)?.item; updateLord(id, { revealed: !l?.revealed }); },
       lordDefeat: (_e, el) => defeatLord(el.closest("[data-lord]").dataset.lord),
       lordRestore: (_e, el) => restoreLord(el.closest("[data-lord]").dataset.lord),
       lordRemove: (_e, el) => removeLord(el.closest("[data-lord]").dataset.lord),
@@ -93,16 +93,16 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       brush: Math.round(carto.brush), strength: Math.round(carto.strength * 100), power: Math.round(corruptionPower(a) * 100),
       spread: null,
       acts: actsOf().map(x => ({ id: x.id, name: x.name })),
-      world: (() => { const w = worldOf(); return w ? { name: w.scene.name, corrupt: !!w.atlas.corruption } : null; })(),
+      world: (() => { const w = worldOf(); return w ? { name: w.scene.name, corrupt: !!w.atlas.corruption || w.atlas.lords.some(l => l.domain) } : null; })(),
       areas: (a.areas ?? []).map(x => game.scenes.get(x.sceneId)?.name).filter(Boolean),
       hasCorruption: !!a.corruption || a.lords.some(l => l.domain),
       layers: LAYERS.map(id => ({ id, label: LAYER_LABELS[id], on: !a.hidden?.[id], locked: !!a.locked?.[id], opacity: Math.round((a.opacity?.[id] ?? 1) * 100) })),
       asPlayer: view.asPlayer, selected: selectedCount(),
       isLords: carto.tool === "lords",
-      lords: (a.lords ?? []).map(l => {
-        const regions = sceneRegions().map(r => ({ id: r.id, name: r.name, sel: r.id === l.regionId }));
+      lords: visibleOn("lords").map(l => {
+        const regions = l._area ? [] : sceneRegions().map(r => ({ id: r.id, name: r.name, sel: r.id === l.regionId }));
         return { ...l, regions, painted: !l.regionId, selected: l.id === carto.lordId, dead: l.alive === false, hasDomain: !!l.domain, placed: Number.isFinite(l.u),
-          status: l.alive === false ? (lordFade(l) >= 1 ? "Lord fallen — the land is clean" : `Lord fallen — clean in ${lordDaysLeft(l)} ${lordDaysLeft(l) === 1 ? "day" : "days"}`) : !l.domain ? "Not painted yet" : l.actor ? `Ruled by ${l.name}` : "No lord" };
+          status: l.alive === false ? (lordFade(l) >= 1 ? "Lord fallen — the land is clean" : `Lord fallen — clean in ${lordDaysLeft(l)} ${lordDaysLeft(l) === 1 ? "day" : "days"}`) : !l.domain ? "Not painted yet" : (l.actor ? `Ruled by ${l.name}` : "No lord") + (l.secret ? " · only you see it" : "") };
       }),
       counts: { places: a.places.length, rivers: a.strokes.filter(s => s.kind === "river").length, roads: a.strokes.filter(s => s.kind === "road").length },
       canUndo: canUndo()

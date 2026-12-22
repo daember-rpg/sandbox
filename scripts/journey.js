@@ -334,7 +334,7 @@ async function advanceOnce() {
   const dt = Math.min(Math.max(0, need - j.hexProgress), avail);
 
   // Encounter somewhere inside this slice?
-  const chanceDay = (ENCOUNTER_CHANCE[terrainKey(next)] ?? 15) * (blightFactor(next) < 1 ? 1.5 : 1);   // the Blight draws trouble
+  const chanceDay = (ENCOUNTER_CHANCE[terrainKey(next)] ?? 15) * (blightFactor(next) < 1 ? 1.5 : 1);   // the corruption draws trouble
   const p = 1 - Math.pow(1 - chanceDay / 100, dt / MARCH_HOURS);
   if (Math.random() < p) {
     const u = Math.random();
@@ -379,8 +379,8 @@ async function camp(j) {
   if (here?.key && blightFactor(here.key) < 1) {
     const dc = dcFor("hard");
     log(j, `The camp lies inside the corruption — Fortitude DC ${dc}.`);
-    ChatMessage.create({ speaker: { alias: "The Blight" }, content:
-      `<p><b>The Blight seeps into the camp.</b> The air tastes of ash; nothing grows, nothing sings.</p>
+    ChatMessage.create({ speaker: { alias: "The Corruption" }, content:
+      `<p><b>The corruption seeps into the camp.</b> The air tastes of ash; nothing grows, nothing sings.</p>
        <p>Each traveller attempts @Check[fortitude|dc:${dc}|traits:disease].</p>
        <p><em>Critical success:</em> no effect, and +2 to this save for the rest of the journey. <em>Failure:</em> drained 1. <em>Critical failure:</em> drained 2 and fatigued.</p>` });
   }

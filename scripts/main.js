@@ -26,7 +26,9 @@ import { initPlaces, teardownPlaces, refreshZoom, drawPlaces, registerLordHover 
 import { registerCartoInput, onAtlasChanged, teardownCarto, setCartoTool, registerLordDrops, registerRegionSync } from "./atlas-tools.js";
 import { Cartographer } from "./apps/cartographer.js";
 import { Gazetteer } from "./apps/gazetteer.js";
-import { registerSmokeSetting } from "./atlas-smoke.js";
+import { registerSmokeSetting, registerDarknessEye } from "./atlas-smoke.js";
+import { registerNightSetting } from "./night.js";
+import { registerMomentSettings, momentIn, onMoment, teardownMoment, tellMoment } from "./moments.js";
 import { atlasOf, today } from "./atlas.js";
 
 /** Exploration & travel (fog, party, routes, journeys, ports, encounters) can be switched off as a whole. */
@@ -40,11 +42,14 @@ Hooks.once("init", () => {
   store.registerSettings();
   registerSeasonSettings();
   registerLauncherSettings();
+  registerMomentSettings();                            // first: Escape skips a Moment before anything else hears it
   registerCartoInput();
   registerLordDrops();
   registerRegionSync();
   registerLordHover();
   registerSmokeSetting();
+  registerDarknessEye();
+  registerNightSetting();
   game.keybindings.register(MODULE_ID, "openCartographer", {
     name: "Open the Cartographer (Tarlan Sandbox)", restricted: true,
     editable: [{ key: "KeyM", modifiers: ["Shift"] }],
@@ -63,7 +68,7 @@ Hooks.once("init", () => {
 
 Hooks.once("ready", async () => {
   await loadPresets();
-  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf } };
+  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, moment: tellMoment };
   if (canvas.ready) { await noteTodaysWeather(); applySeasons(); initPlaces(); }
   if (!explore()) return;
   await loadEncounters();
@@ -114,7 +119,7 @@ Hooks.on("canvasReady", async () => {
   await ensureSharedView();
 });
 
-Hooks.on("canvasTearDown", () => { teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
+Hooks.on("canvasTearDown", () => { teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
 Hooks.on("canvasPan", () => refreshZoom());
 Hooks.on("kronosDayChanged", async () => { await noteTodaysWeather(); applySeasons(); drawPlaces(); Cartographer.refresh(); checkDoom(); });
 
@@ -166,11 +171,13 @@ function seasonsOn(scene) {
 }
 
 Hooks.on("updateScene", async (scene, changes) => {
+  const moment = momentIn(changes);
+  if (moment) { onMoment(scene); if (moment.only) return; }
   if (scene.id !== canvas.scene?.id) {
     // the world map changed: an area map open right now follows its corruption
     if (!foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.atlas`) || !canvas.scene) return;
     const links = scene.getFlag(MODULE_ID, "atlas")?.areas?.some(a => a.sceneId === canvas.scene.id);
-    if (links || inheritFrom === scene.id) { applySeasons(); drawPlaces(); Cartographer.refresh(); }
+    if (links || inheritFrom === scene.id) { applySeasons(); onAtlasChanged(); Cartographer.refresh(); }
     return;
   }
   if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}`) || "background" in changes) applySeasons();

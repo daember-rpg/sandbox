@@ -5,8 +5,9 @@
  * Players: clicking a revealed place opens what it is linked to.
  */
 import { MODULE_ID } from "./constants.js";
-import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains } from "./atlas.js";
-import { mapTexture, landMask } from "./seasons.js";
+import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains, visibleOn, homeOf, toArea, toWorldUV } from "./atlas.js";
+import { mapTexture, landMask, applySeasons } from "./seasons.js";
+import { tellMoment, askToShow, turnOf } from "./moments.js";
 import { placeAt, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, WARD_KINDS } from "./atlas-places.js";
 
 export const carto = {
@@ -21,6 +22,7 @@ const listeners = new Set();
 export const onCartoChange = (fn) => listeners.add(fn);
 const emit = () => { for (const fn of listeners) fn(carto); };
 
+const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const view = () => canvas?.app?.view ?? canvas?.app?.canvas;
 const onCanvas = (e) => canvas?.ready && e.target === view();
 const cpt = (e) => canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY });
@@ -28,18 +30,19 @@ const swallow = (e) => { e.stopPropagation(); e.stopImmediatePropagation(); e.pr
 const px = (n) => n / canvas.stage.scale.x;      // screen pixels → canvas units
 
 /* ---------------------------------------------------------------- undo */
-const undo = [];
-async function save(mutator) {
-  undo.push(JSON.stringify(atlasOf()));
+const undo = [];         // each step: [{ scene, json }] — one gesture can touch an area map and its world map
+async function save(mutator, scene = canvas.scene, { join = false } = {}) {
+  const before = { scene: scene.id, json: JSON.stringify(atlasOf(scene)) };
+  if (join && undo.length) undo.at(-1).push(before); else undo.push([before]);
   if (undo.length > 25) undo.shift();
   emit();
-  return saveAtlas(mutator);
+  return saveAtlas(mutator, scene);
 }
 export async function undoLast() {
-  const last = undo.pop();
-  if (!last) return ui.notifications.info("Nothing to undo.");
+  const step = undo.pop();
+  if (!step) return ui.notifications.info("Nothing to undo.");
   emit();
-  await saveAtlas(() => JSON.parse(last));
+  for (const { scene, json } of [...step].reverse()) { const s = game.scenes.get(scene); if (s) await saveAtlas(() => JSON.parse(json), s); }
   maskFromAtlas();
 }
 export const canUndo = () => undo.length > 0;
@@ -54,7 +57,7 @@ export function setCartoTool(name) {
   refreshZoom();
   drawAreas();
   if (name === "corrupt" || name === "heal") maskFromAtlas();
-  if (name === "heal") preloadDomains(atlasOf().lords.map(l => l.domain));
+  if (name === "heal") preloadDomains(visibleOn("lords").map(l => l.domain));
   if (name !== "lords" && name !== "ward") closeAreaHud();
   if (name !== "lords") clearAreaOverlays();
   if (name === "lords") refreshAreaOverlays();
@@ -119,6 +122,7 @@ async function placeDialog(p, isNew) {
         ward: !!f.ward?.checked, wardKm: Number(f.wardKm?.value) || 30, wardBroken: !!f.wardBroken?.checked,
         _journal: f.journal.checked && !f.journal.disabled };
     } }];
+  if (!isNew) buttons.push({ action: "show", label: "Reveal to everyone", icon: "fa-solid fa-wand-sparkles", callback: () => "show" });
   if (!isNew) buttons.push({ action: "delete", label: "Delete", icon: "fa-solid fa-trash", callback: () => "delete" });
   return foundry.applications.api.DialogV2.wait({
     window: { title: isNew ? "New place" : (p.name || "Place"), icon: "fa-solid fa-location-dot" },
@@ -151,6 +155,7 @@ async function editPlace(place) {
   if (locked("places")) return;
   const res = await placeDialog(place, false);
   if (!res) return;
+  if (res === "show") return showPlace(place.id);
   const next = res === "delete" ? null : { ...place, ...res };
   if (next) await withJournal(next);
   await save(a => {
@@ -159,6 +164,16 @@ async function editPlace(place) {
     if (!next) a.places.splice(i, 1); else a.places[i] = next;
   });
   if (next) syncJournal(next);
+}
+
+/** Reveal a place as a scene of its own: every player's map travels there while it is drawn in. */
+export async function showPlace(id) {
+  const p = atlasOf().places.find(q => q.id === id); if (!p) return;
+  const scene = canvas.scene;
+  await tellMoment({ kind: "place", u: p.u, v: p.v, name: p.name || PLACE_TYPES[p.type]?.label, over: isText(p.type) ? "" : PLACE_TYPES[p.type]?.label }, scene);
+  await turnOf("place");
+  if (canvas.scene?.id === scene.id) return revealPlaces([id], true);
+  await saveAtlas(a => { const q = a.places.find(x => x.id === id); if (q) q.revealed = true; }, scene);
 }
 
 /* ---------------------------------------------------------------- journals for places */
@@ -196,7 +211,7 @@ function locked(layer) {
 let selection = new Set();
 function select(ids) { selection = new Set(ids); setSelected(selection); emit(); }
 export const selectedCount = () => selection.size;
-export function togglePlayerView() { placesView.asPlayer = !placesView.asPlayer; drawPlaces(); emit(); }
+export function togglePlayerView() { placesView.asPlayer = !placesView.asPlayer; applySeasons(); drawPlaces(); emit(); }
 export async function toggleLock(layer) { await save(a => { a.locked = { ...(a.locked ?? {}), [layer]: !a.locked?.[layer] }; }); }
 export async function setOpacity(layer, v) { await saveAtlas(a => { a.opacity = { ...(a.opacity ?? {}), [layer]: v }; }); }
 export async function revealPlaces(ids, revealed) {
@@ -304,73 +319,70 @@ async function commitMask() {
   dirty = false;
   const dabs = strokeDabs; strokeDabs = [];
   const url = maskIsEmpty() ? null : mask.toDataURL("image/png");
-  if (paintingDomain()) {
-    const id = carto.lordId;
-    const heart = url ? await domainCenter(url) : null;
-    await save(a => {
-      const l = a.lords.find(q => q.id === id); if (!l) return;
-      if (!l.domain && url) l.day0 = today();
-      l.domain = url;
-      if (heart && !Number.isFinite(l.u)) { l.u = +heart.u.toFixed(5); l.v = +heart.v.toFixed(5); }
-    });
-    return;
-  }
-  const baked = reachBaked; reachBaked = 0;
-  // healing also rubs the blight areas out under the brush (most corruption lives there now)
-  const healed = carto.tool === "heal" && dabs.length ? await healAreas(dabs) : null;
-  await save(a => {
-    a.corruption = url;
-    if (healed) {
-      for (const l of a.lords) if (l.id in healed) l.domain = healed[l.id];
-      a.lords = a.lords.filter(l => l.domain || l.actor);   // an area healed away entirely disappears (unless it has a lord)
-    }
-    if (baked > 0) {
-      // the spread so far is now part of the painting; a running spread carries on from here
-      a.reach = 0;
-      if (a.spread?.r1 !== undefined) a.spread = { ...a.spread, r0: 0, r1: Math.max(0, a.spread.r1 - baked), day0: today() };
-    }
-  });
-  await paintWorld(dabs);
+  // healing also rubs the corrupted areas out under the brush (most corruption lives there)
+  const healed = dabs.length ? await healAreas(dabs) : null;
+  await save(a => { a.corruption = url; if (healed) putDomains(a, healed); });
+  await healWorld(dabs);
 }
 
+/** Lay new shapes on corrupted areas; one healed away entirely disappears (unless it has a lord). */
+function putDomains(a, shapes) {
+  for (const l of a.lords) if (l.id in shapes) l.domain = shapes[l.id];
+  a.lords = a.lords.filter(l => l.domain || l.actor);
+}
+/** The size of a scene's corruption masks. */
+function sceneMaskSize(scene) {
+  const k = (scene.width && scene.height) ? scene.width / scene.height : 4 / 3;
+  return k >= 1 ? [MASK_LONG, Math.round(MASK_LONG / k)] : [Math.round(MASK_LONG * k), MASK_LONG];
+}
+/** A brush stroke made on an area map, in world map coordinates. */
+function dabsToWorld(dabs, A) {
+  return dabs.map(([u, v, r, a, erase]) => { const p = toWorldUV(A, u, v); return [p.u, p.v, r * (A.u1 - A.u0), a, erase]; });
+}
 /**
- * Areas and the world are one land: what is painted on an area map is painted on the world map
- * too (over the rectangle the area covers), so every other area of that region shows it.
+ * Areas and the world are one land: healing on an area map heals the world map there too — the
+ * painted corruption and every corrupted area the brush passes over. `whole` heals the entire patch.
  */
-async function paintWorld(dabs, clearRect = false) {
+async function healWorld(dabs, whole = false) {
   const w = worldOf();
-  if (!w || (!dabs.length && !clearRect)) return;
-  const ws = w.scene, A = w.area;
-  const aspect = (ws.width && ws.height) ? ws.width / ws.height : 4 / 3;
-  const W = aspect >= 1 ? MASK_LONG : Math.round(MASK_LONG * aspect), H = aspect >= 1 ? Math.round(MASK_LONG / aspect) : MASK_LONG;
-  const c = document.createElement("canvas"); c.width = W; c.height = H;
-  const x = c.getContext("2d", { willReadFrequently: true });
-  const wr = corruptionReach(w.atlas);
-  let folded = 0;
-  if (w.atlas.corruption) {
-    if (wr > 0) { const g = await grownMask(w.atlas.corruption, wr, await landMask(ws).catch(() => null)); if (g) { greyToAlpha(g, x, W, H); folded = wr; } }
-    else { const img = new Image(); img.src = w.atlas.corruption; await img.decode(); x.drawImage(img, 0, 0, W, H); }
-  }
-  const sx = A.u1 - A.u0, sy = A.v1 - A.v0;
-  if (clearRect) x.clearRect(A.u0 * W, A.v0 * H, sx * W, sy * H);
-  for (const [u, v, r, a, heal] of dabs) {
-    const px0 = (A.u0 + u * sx) * W, py0 = (A.v0 + v * sy) * H, rad = Math.max(1, r * sx * W);
-    const g = x.createRadialGradient(px0, py0, 0, px0, py0, rad);
-    g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(0.6, `rgba(255,255,255,${a * 0.6})`); g.addColorStop(1, "rgba(255,255,255,0)");
-    x.globalCompositeOperation = heal ? "destination-out" : "source-over";
-    x.fillStyle = g; x.fillRect(px0 - rad, py0 - rad, rad * 2, rad * 2);
+  if (!w || (!dabs.length && !whole)) return;
+  const A = w.area, [W, H] = sceneMaskSize(w.scene), wd = dabsToWorld(dabs, A);
+  const rub = async (src) => {
+    const img = new Image(); img.src = src; await img.decode();
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(img, 0, 0, W, H);
+    if (whole) x.clearRect(A.u0 * W, A.v0 * H, (A.u1 - A.u0) * W, (A.v1 - A.v0) * H);
+    else stampDabs(x, wd, W, H, { erase: true, firm: false });
+    return anyInk(x, W, H) ? c.toDataURL("image/png") : null;
+  };
+  const painted = w.atlas.corruption ? await rub(w.atlas.corruption) : null;
+  let shapes = null;
+  if (whole) { shapes = {}; for (const l of w.atlas.lords) if (l.domain) shapes[l.id] = await rub(l.domain); }
+  else shapes = await healAreas(wd, w.atlas.lords, [W, H]);
+  if (!w.atlas.corruption && !shapes) return;
+  await save(a => { a.corruption = painted; if (shapes) putDomains(a, shapes); }, w.scene, { join: true });
+}
+/** Replay brush dabs on a mask. `solid`: corrupted areas are whole shapes; `firm`: rub them out decisively. */
+function stampDabs(x, dabs, W, H, { solid = false, erase = false, firm = false } = {}) {
+  for (const [u, v, r, a, rub] of dabs) {
+    const cx = u * W, cy = v * H, rad = Math.max(1.5, r * W), g = x.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    const k = solid ? 1 : firm ? Math.min(1, a * 3) : a, edge = solid ? 0.8 : firm ? 0.7 : 0.6;
+    g.addColorStop(0, `rgba(255,255,255,${k})`); g.addColorStop(edge, `rgba(255,255,255,${solid || firm ? k : k * 0.6})`); g.addColorStop(1, "rgba(255,255,255,0)");
+    x.globalCompositeOperation = (erase || rub) ? "destination-out" : "source-over";
+    x.fillStyle = g; x.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
   }
   x.globalCompositeOperation = "source-over";
-  const url = c.toDataURL("image/png");
-  await saveAtlas(a => {
-    a.corruption = url;
-    if (folded > 0) { a.reach = 0; if (a.spread?.r1 !== undefined) a.spread = { ...a.spread, r0: 0, r1: Math.max(0, a.spread.r1 - folded), day0: today() }; }
-  }, ws);
+}
+function anyInk(x, W, H) {
+  const d = x.getImageData(0, 0, W, H).data;
+  for (let i = 3; i < d.length; i += 16) if (d[i] > 20) return true;
+  return false;
 }
 
 export async function clearCorruption() {
   await save(a => { a.corruption = null; a.reach = 0; a.spread = null; a.lords = a.lords.filter(l => l.actor).map(l => ({ ...l, domain: null })); });
-  await paintWorld([], true);
+  await healWorld([], true);
   maskFromAtlas();
 }
 export async function setPower(v) { await saveAtlas(a => { a.power = v; }); }
@@ -472,17 +484,19 @@ export function registerCartoInput() {
         break;
       }
       case "lords": {
-        // blight areas: drag to paint (inside an area = it grows, outside = a new area), click an area to open it
+        // corrupted areas: drag to paint (inside an area = it grows, outside = a new area), click an area to open it
         closeAreaHud();
         const lord = lordAt(pt);
         if (lord) { dragLord = { lord, start: pt, moved: false }; break; }
         const { u, v } = toUV(pt);
         const hit = blightAt(u, v);
         if (e.altKey && !hit) break;
+        // a click opens the area; a stroke grows it — unless its lord has fallen: new corruption there is a new area
+        const grow = hit && (hit.alive !== false || e.altKey) ? hit : null;
         carto.lordId = hit?.id ?? null;
-        freshMask(hit?.domain);
+        freshMask(grow);
         eraseStroke = e.altKey;
-        areaStroke = { target: hit?.id ?? null, start: pt, moved: false, client: { x: e.clientX, y: e.clientY } };
+        areaStroke = { hit: hit?.id ?? null, target: grow?.id ?? null, frozen: !!atlasOf().locked?.corruption, start: pt, moved: false, client: { x: e.clientX, y: e.clientY } };
         painting = true;
         break;
       }
@@ -513,8 +527,11 @@ export function registerCartoInput() {
       drawRing(pt);
       if (!areaStroke.moved) {
         if (Math.hypot(pt.x - areaStroke.start.x, pt.y - areaStroke.start.y) < px(5)) return;
-        areaStroke.moved = true; hideBrush(); showBrushSprite(); lastDab = null; dabAlong(areaStroke.start);
+        areaStroke.moved = true;
+        if (areaStroke.frozen) { locked("corruption"); return; }
+        hideBrush(); showBrushSprite(); lastDab = null; dabAlong(areaStroke.start);
       }
+      if (areaStroke.frozen) return;
       dabAlong(pt); updateBrushSprite();
       return;
     }
@@ -542,13 +559,13 @@ export function registerCartoInput() {
     if (e.button !== 0 || !carto.tool) return;
     if (dragWard) {
       const d = dragWard; dragWard = null; swallow(e);
-      if (d.moved) { const { u, v } = toUV(cpt(e)); save(a => { const w = a.wards.find(q => q.id === d.ward.id); if (w) { w.u = +u.toFixed(5); w.v = +v.toFixed(5); } }); }
+      if (d.moved) { const { u, v } = toUV(cpt(e)); moveHome("wards", d.ward.id, u, v); }
       else openWardHud(d.ward.id, d.client);
       return;
     }
     if (dragLord) {
       const d = dragLord; dragLord = null; swallow(e);
-      if (d.moved) { const { u, v } = toUV(cpt(e)); save(a => { const l = a.lords.find(q => q.id === d.lord.id); if (l) { l.u = +u.toFixed(5); l.v = +v.toFixed(5); } }); }
+      if (d.moved) { const { u, v } = toUV(cpt(e)); moveHome("lords", d.lord.id, u, v); }
       return;
     }
     if (dragPlace) {
@@ -569,7 +586,8 @@ export function registerCartoInput() {
     if (areaStroke) {
       swallow(e); painting = false; lastDab = null;
       const st = areaStroke; areaStroke = null;
-      if (!st.moved) { if (st.target) openAreaHud(st.target, st.client); return; }
+      if (!st.moved) { if (st.hit) openAreaHud(st.hit, st.client); return; }
+      if (st.frozen) return;
       commitArea(st);
       return;
     }
@@ -708,7 +726,7 @@ const snapshot = () => { const a = foundry.utils.deepClone(atlasOf()); delete a.
 export async function saveAct() {
   const name = await foundry.applications.api.DialogV2.prompt({
     window: { title: "Save this map state" }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
-    content: `<div class="ts-place-form"><label>Name <input type="text" name="name" placeholder="e.g. Act 2 — the Blight" autofocus></label></div>`,
+    content: `<div class="ts-place-form"><label>Name <input type="text" name="name" placeholder="e.g. Act 2 — the Corruption" autofocus></label></div>`,
     ok: { label: "Save", callback: (_e, b) => b.form.elements.name.value.trim() }, rejectClose: false
   }).catch(() => null);
   if (!name) return;
@@ -777,42 +795,65 @@ export async function addLord() {
   ui.notifications.info("Paint corrupted land on the map. Click inside an area afterwards to give it a lord.");
   return id;
 }
-export async function updateLord(id, changes) { await save(a => { const l = a.lords.find(q => q.id === id); if (l) Object.assign(l, changes); }); }
+/** Change a lord or a circle where it is really kept (this map, or the world map this one is part of). */
+async function updateHome(kind, id, changes, h = homeOf(kind, id)) {
+  if (!h) return;
+  await save(a => { const x = a[kind].find(q => q.id === id); if (x) Object.assign(x, changes); }, h.scene);
+}
+const homeUV = (h, u, v) => { const p = h?.area ? toWorldUV(h.area, u, v) : { u, v }; return { u: +p.u.toFixed(5), v: +p.v.toFixed(5) }; };
+const moveHome = (kind, id, u, v) => updateHome(kind, id, homeUV(homeOf(kind, id), u, v));
+
+export const updateLord = (id, changes) => updateHome("lords", id, changes);
 export async function removeLord(id) {
-  const l = atlasOf().lords.find(q => q.id === id);
-  const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: "Remove lord" }, content: `<p>Remove <b>${l?.name ?? "this lord"}</b> and his domain from the map?</p>` }).catch(() => false);
-  if (!ok) return;
+  const h = homeOf("lords", id); if (!h) return;
+  const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: "Remove corrupted area" }, content: `<p>Remove <b>${h.item.name ?? "this area"}</b>${h.item.actor ? " and its lord" : ""} from the map?</p>` }).catch(() => false);
+  if (!ok) return false;
   if (carto.lordId === id) { carto.lordId = null; hideBrush(); }
-  await save(a => { a.lords = a.lords.filter(q => q.id !== id); });
+  await save(a => { a.lords = a.lords.filter(q => q.id !== id); }, h.scene);
+  return true;
 }
-/** Give a lord his NPC: the actor's name and portrait, placed where it was dropped (or the domain's heart). */
+/** Give a lord his NPC: the actor's name and portrait, placed where it was dropped (or the area's heart). */
 export async function assignLordActor(id, actor, pt = null) {
-  let uv = pt ? toUV(pt) : null;
-  if (!uv) { const l = atlasOf().lords.find(q => q.id === id); if (l && !Number.isFinite(l.u)) uv = await domainCenter(l.domain); }
-  await save(a => {
-    const l = a.lords.find(q => q.id === id); if (!l) return;
-    l.actor = actor.uuid; l.name = actor.name; l.img = (actor.img && !actor.img.includes("mystery-man")) ? actor.img : (actor.prototypeToken?.texture?.src || actor.img);   // the portrait, not the framed token
-    if (uv) { l.u = +uv.u.toFixed(5); l.v = +uv.v.toFixed(5); }
-  });
+  const h = homeOf("lords", id); if (!h) return;
+  let at = null;
+  if (pt) { const { u, v } = toUV(pt); at = homeUV(h, u, v); }
+  else if (!Number.isFinite(h.item.u)) {
+    at = await domainCenter(h.item.domain);
+    // on an area map the heart may lie elsewhere in the world: seat him where the panel was opened instead
+    if (at && h.area && hudAt) { const q = toArea(h.area, at.u, at.v); if (q.u < 0 || q.v < 0 || q.u > 1 || q.v > 1) at = homeUV(h, hudAt.u, hudAt.v); }
+  }
+  const portrait = (actor.img && !actor.img.includes("mystery-man")) ? actor.img : (actor.prototypeToken?.texture?.src || actor.img);   // the portrait, not the framed token
+  await updateHome("lords", id, { actor: actor.uuid, name: actor.name, img: portrait, ...(at ? { u: +at.u.toFixed(5), v: +at.v.toFixed(5) } : {}) });
 }
-/** The lord falls: cleansing spreads from where he fell, and the doom clock is pushed back. */
+/** Where a lord sits and how far his land reaches, for the camera (world map coordinates of his home scene). */
+async function stageOf(h) {
+  const l = h.item, info = l.domain ? (await preloadDomains([l.domain]), domainInfoSync(l.domain)) : null;
+  const u = Number.isFinite(l.u) ? l.u : info?.cu ?? 0.5, v = Number.isFinite(l.v) ? l.v : info?.cv ?? 0.5;
+  const [x0, y0, x1, y1] = info?.box ?? [u - 0.05, v - 0.05, u + 0.05, v + 0.05];
+  return { u, v, r: Math.max(0.03, Math.min(0.35, Math.hypot(x1 - x0, y1 - y0) * 0.5)) };
+}
+/** The lord falls: his land starts to heal from where he fell — and everyone may watch it happen. */
 export async function defeatLord(id) {
-  const l = atlasOf().lords.find(q => q.id === id); if (!l) return;
-  const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: `${l.name} is defeated` },
-    content: `<p>The corruption starts to lift from where he fell and is gone from this area in <b>${Number.isFinite(l.cleanseDays) ? l.cleanseDays : LORD_DEFAULTS.cleanseDays} days</b> (change this in the area's panel).</p>` }).catch(() => false);
-  if (!ok) return;
-  await save(a => {
-    const q = a.lords.find(x => x.id === id); if (!q) return;
-    q.alive = false; q.defeatedDay = today();
-  });
-  ChatMessage.create({ speaker: { alias: "The Blight" }, whisper: l.revealed ? [] : ChatMessage.getWhisperRecipients("GM"),
-    content: `<p><b>${l.name} has fallen.</b> The ash begins to lift; day by day the corruption recedes from the land he held.</p>` });
+  const h = homeOf("lords", id); if (!h) return;
+  const l = h.item, days = Number.isFinite(l.cleanseDays) ? l.cleanseDays : LORD_DEFAULTS.cleanseDays;
+  const ask = await askToShow(`${l.name} is defeated`, `<p>The corruption starts to lift from where he fell and is gone from this area ${days > 0 ? `in <b>${days} days</b>` : "<b>at once</b>"} (change this in the area's panel).</p>`, l.revealed && !l.secret);
+  if (!ask) return;
+  if (ask.show) { await tellMoment({ kind: "fall", ...await stageOf(h), name: l.name, sub: "has fallen — the land begins to heal" }, h.scene); await turnOf("fall"); }
+  await updateHome("lords", id, { alive: false, defeatedDay: today(), ...(ask.show ? { revealed: true, secret: false } : {}) }, h);
+  ChatMessage.create({ speaker: { alias: "The Corruption" }, whisper: (ask.show || (l.revealed && !l.secret)) ? [] : ChatMessage.getWhisperRecipients("GM"),
+    content: `<p><b>${esc(l.name)} has fallen.</b> The ash begins to lift; day by day the corruption recedes from the land he held.</p>` });
 }
 /** Set how far a living lord has already corrupted his domain (0–100%), without waiting for days to pass. */
 export async function setLordProgress(id, pct) {
   await save(a => { const l = a.lords.find(q => q.id === id); if (l) l.day0 = today() - Math.round(Math.max(0, Math.min(1, pct / 100)) * Math.max(1, l.days)); });
 }
-export async function restoreLord(id) { await updateLord(id, { alive: true, defeatedDay: null }); }
+export async function restoreLord(id) {
+  const h = homeOf("lords", id); if (!h) return;
+  const ask = await askToShow(`${h.item.name} rises again`, "<p>The corruption takes this whole area back.</p>", false);
+  if (!ask) return;
+  if (ask.show) { await tellMoment({ kind: "rise", ...await stageOf(h), name: h.item.name, sub: "rises again" }, h.scene); await turnOf("rise"); }
+  await updateHome("lords", id, { alive: true, defeatedDay: null, ...(ask.show ? { revealed: true, secret: false } : {}) }, h);
+}
 
 /** Drag an actor from the sidebar onto the map while the Lords tool is on → it becomes that lord. */
 export function registerLordDrops() {
@@ -840,9 +881,9 @@ async function dropActor(data) {
   if (!actor) return ui.notifications.warn("Couldn't find that actor.");
   const pt = Number.isFinite(data.x) ? { x: data.x, y: data.y } : null;
   let target = null;
-  if (pt) { const { u, v } = toUV(pt); for (const l of atlasOf().lords) if (await domainContains(l.domain, u, v)) { target = l.id; break; } }
+  if (pt) { const { u, v } = toUV(pt); await preloadDomains(visibleOn("lords").map(l => l.domain)); target = blightAt(u, v)?.id ?? null; }
   target ??= carto.lordId;
-  if (!target) return ui.notifications.info("Create a lord and paint his domain first.");
+  if (!target) return ui.notifications.info("Drop him inside a corrupted area.");
   await assignLordActor(target, actor, pt);
   selectLord(target);
   ui.notifications.info(`${actor.name} now rules this domain.`);
@@ -941,36 +982,53 @@ export function registerRegionSync() {
   Hooks.on("deleteRegion", (region) => resync(region.parent));
 }
 
-/* ---------------------------------------------------------------- blight areas: paint, overlays, in-map panel */
-/** The area under a map point (uses already-decoded domains; they are preloaded with the tool). */
+/* ---------------------------------------------------------------- corrupted areas: paint, overlays, in-map panel */
+/** The area under a map point (uses already-decoded domains; they are preloaded with the tool). Living ones first. */
 function blightAt(u, v) {
-  for (const l of [...atlasOf().lords].reverse()) { const info = domainInfoSync(l.domain); if (info?.has(u, v)) return l; }
-  return null;
+  let fallen = null;
+  for (const l of visibleOn("lords").reverse()) {
+    const p = l._area ? toWorldUV(l._area, u, v) : { u, v };
+    if (!domainInfoSync(l.domain)?.has(p.u, p.v)) continue;
+    if (l.alive !== false) return l;
+    fallen ??= l;
+  }
+  return fallen;
 }
 /** Start a stroke on a fresh brush canvas holding the area's current shape (or nothing, for a new area). */
-function freshMask(dataURL) {
+function freshMask(lord) {
   const [w, h] = maskSize();
   mask = document.createElement("canvas"); mask.width = w; mask.height = h;
   maskCtx = mask.getContext("2d", { willReadFrequently: true });
-  const info = domainInfoSync(dataURL);
-  if (info) maskCtx.drawImage(info.img, 0, 0, w, h);
+  const info = domainInfoSync(lord?.domain), A = lord?._area;
+  if (info && A) { const kx = w / (A.u1 - A.u0), ky = h / (A.v1 - A.v0); maskCtx.drawImage(info.img, -A.u0 * kx, -A.v0 * ky, kx, ky); }
+  else if (info) maskCtx.drawImage(info.img, 0, 0, w, h);
   dirty = false; strokeDabs = [];
 }
 async function commitArea(st) {
-  const url = maskIsEmpty() ? null : mask.toDataURL("image/png");
-  dirty = false; strokeDabs = [];
-  if (st.target) {
-    const id = st.target;
-    if (!url) { await save(a => { a.lords = a.lords.filter(q => q.id !== id); }); carto.lordId = null; }
-    else await save(a => { const l = a.lords.find(q => q.id === id); if (l) l.domain = url; });
+  const dabs = strokeDabs; dirty = false; strokeDabs = [];
+  const h = st.target ? homeOf("lords", st.target) : null, w = worldOf();
+  const scene = h?.scene ?? w?.scene ?? canvas.scene, area = h ? h.area : w?.area ?? null;
+  let url = null;
+  if (area) {
+    // the stroke was made on an area map: the land it corrupts belongs to the world map
+    const [W, H] = sceneMaskSize(scene), c = document.createElement("canvas"); c.width = W; c.height = H;
+    const x = c.getContext("2d", { willReadFrequently: true }), info = domainInfoSync(h?.item.domain);
+    if (info) x.drawImage(info.img, 0, 0, W, H);
+    stampDabs(x, dabsToWorld(dabs, area), W, H, { solid: true });
+    url = anyInk(x, W, H) ? c.toDataURL("image/png") : null;
+  } else url = maskIsEmpty() ? null : mask.toDataURL("image/png");
+  if (h) {
+    if (!url) { await save(a => { a.lords = a.lords.filter(q => q.id !== st.target); }, scene); carto.lordId = null; }
+    else await save(a => { const l = a.lords.find(q => q.id === st.target); if (l) l.domain = url; }, scene);
   } else if (url) {
-    const id = newId(), n = atlasOf().lords.length + 1;
+    const id = newId(), names = new Set(atlasOf(scene).lords.map(l => l.name));
+    let n = 1; while (names.has(`Corrupted area ${n}`)) n++;
     await save(a => { a.lords.push({ id, name: `Corrupted area ${n}`, actor: null, img: null, u: null, v: null, domain: url,
-      alive: true, day0: today(), revealed: false, ...LORD_DEFAULTS }); });
+      alive: true, day0: today(), revealed: false, ...LORD_DEFAULTS }); }, scene);
     carto.lordId = id;
   }
   hideBrush();
-  await preloadDomains(atlasOf().lords.map(l => l.domain));
+  await preloadDomains(visibleOn("lords").map(l => l.domain));
   refreshAreaOverlays(); emit();
 }
 
@@ -979,7 +1037,7 @@ let areaOverlay = null;
 function clearAreaOverlays() { if (areaOverlay && !areaOverlay.destroyed) areaOverlay.destroy({ children: true, texture: true }); areaOverlay = null; }
 export async function refreshAreaOverlays() {
   if (carto.tool !== "lords" || !canvas?.ready) return clearAreaOverlays();
-  const list = atlasOf().lords.filter(l => l.domain);
+  const list = visibleOn("lords").filter(l => l.domain);
   await preloadDomains(list.map(l => l.domain));
   clearAreaOverlays();
   if (carto.tool !== "lords") return;
@@ -988,24 +1046,27 @@ export async function refreshAreaOverlays() {
   for (const l of list) {
     const info = domainInfoSync(l.domain); if (!info) continue;
     const sp = new PIXI.Sprite(PIXI.Texture.from(info.solid));
-    sp.position.set(r.x, r.y); sp.width = r.width; sp.height = r.height;
-    sp.tint = l.alive === false ? 0x6f8f5a : 0xa3201f;
+    const A = l._area, w = A ? r.width / (A.u1 - A.u0) : r.width, h = A ? r.height / (A.v1 - A.v0) : r.height;
+    sp.position.set(r.x - (A ? A.u0 * w : 0), r.y - (A ? A.v0 * h : 0)); sp.width = w; sp.height = h;
+    sp.tint = l.alive === false ? 0x6f8f5a : l.secret ? 0xd08a2a : 0xa3201f;
     sp.alpha = l.id === carto.lordId ? 0.42 : 0.22;
     areaOverlay.addChild(sp);
   }
+  const clip = new PIXI.Graphics().beginFill(0xffffff).drawRect(r.x, r.y, r.width, r.height).endFill();
+  areaOverlay.addChild(clip); areaOverlay.mask = clip;     // a world area may reach beyond this map
   canvas.interface.addChild(areaOverlay);
 }
 
 /* the panel that opens where you click inside an area */
-let hud = null, hudId = null;
+let hud = null, hudId = null, hudAt = null;   // hudAt: the map point the panel was opened at
 export function closeAreaHud() { hud?.remove(); hud = null; hudId = null; }
 function refreshAreaHud() {
   if (hudId?.startsWith?.("ward:")) { openWardHud(hudId.slice(5), null, true); return; }
   if (hudId) { const pos = hud ? { x: parseFloat(hud.style.left), y: parseFloat(hud.style.top) } : null; openAreaHud(hudId, pos, true); } }
 function openAreaHud(id, at, keep = false) {
-  const l = atlasOf().lords.find(q => q.id === id);
+  const l = homeOf("lords", id)?.item;
   if (!l) return closeAreaHud();
-  const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  if (at && !keep) hudAt = toUV(canvas.canvasCoordinatesFromClient(at));
   const dead = l.alive === false;
   const pos = keep && hud ? { x: parseFloat(hud.style.left), y: parseFloat(hud.style.top) } : { x: (at?.x ?? 200) + 14, y: (at?.y ?? 200) - 20 };
   hud?.remove();
@@ -1022,8 +1083,12 @@ function openAreaHud(id, at, keep = false) {
     ${dead ? (lordFade(l) >= 1 ? `<p class="ts-area-status"><i class="fa-solid fa-seedling"></i> The lord has fallen; this land is clean.</p>`
       : `<p class="ts-area-status"><i class="fa-solid fa-seedling"></i> The corruption is lifting — ${Math.round(lordFade(l) * 100)}%, clean in ${lordDaysLeft(l)} ${lordDaysLeft(l) === 1 ? "day" : "days"}. <a data-a="cleannow">Clean now</a></p>`) : ""}
     ${l.actor ? `<label class="ts-area-fade">Fades over <input type="number" name="cleanseDays" min="0" max="365" value="${Number.isFinite(l.cleanseDays) ? l.cleanseDays : LORD_DEFAULTS.cleanseDays}"> days after he falls</label>` : ""}
+    <div class="ts-area-sees"><span>Players see</span>
+      <button type="button" data-a="secret" class="${l.secret ? "" : "on"}" title="${l.secret ? "Only you see this corruption" : "Players see the corrupted land"}"><i class="fa-solid ${l.secret ? "fa-eye-slash" : "fa-eye"}"></i> The land</button>
+      ${l.actor ? `<button type="button" data-a="eye" class="${l.revealed && !l.secret ? "on" : ""}" ${l.secret ? "disabled" : ""} title="${l.revealed ? "Players see the lord's seal" : "Players don't know who rules here"}"><i class="fa-solid ${l.revealed && !l.secret ? "fa-eye" : "fa-eye-slash"}"></i> The lord</button>` : ""}
+    </div>
     <footer>
-      <button type="button" data-a="eye" title="${l.revealed ? "Players see it" : "Hidden from players"}"><i class="fa-solid ${l.revealed ? "fa-eye" : "fa-eye-slash"}"></i></button>
+      <span></span>
       ${l.actor ? (dead ? `<button type="button" data-a="restore"><i class="fa-solid fa-rotate-left"></i> Rises again</button>`
         : `<button type="button" class="kill" data-a="defeat"><i class="fa-solid fa-khanda"></i> Defeated!</button>`) : `<span></span>`}
       <button type="button" data-a="delete" title="Delete this area"><i class="fa-solid fa-trash"></i></button>
@@ -1032,12 +1097,13 @@ function openAreaHud(id, at, keep = false) {
   const on = (sel, ev, fn) => hud.querySelector(sel)?.addEventListener(ev, fn);
   on('[name="name"]', "change", (e) => updateLord(id, { name: e.target.value.trim() || l.name }));
   on('[data-a="close"]', "click", () => { closeAreaHud(); refreshAreaOverlays(); });
+  on('[data-a="secret"]', "click", () => updateLord(id, { secret: !l.secret }));
   on('[data-a="eye"]', "click", () => updateLord(id, { revealed: !l.revealed }));
   on('[data-a="defeat"]', "click", () => defeatLord(id));
   on('[data-a="restore"]', "click", () => restoreLord(id));
   on('[data-a="cleannow"]', "click", () => updateLord(id, { defeatedDay: today() - 9999 }));
   on('[name="cleanseDays"]', "change", (e) => updateLord(id, { cleanseDays: Math.max(0, Math.min(365, Math.round(Number(e.target.value) || 0))) }));
-  on('[data-a="delete"]', "click", async () => { await removeLord(id); closeAreaHud(); });
+  on('[data-a="delete"]', "click", async () => { if (await removeLord(id)) closeAreaHud(); });
   const drop = hud.querySelector("[data-drop]");
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
@@ -1056,15 +1122,30 @@ window.addEventListener("keydown", (e) => { if (e.key === "Escape" && hud) close
 async function createWard(pt, client) {
   const { u, v } = toUV(pt);
   if (u < 0 || v < 0 || u > 1 || v > 1) return;
-  const id = newId();
-  await save(a => { a.wards.push({ id, name: "Circle of protection", kind: "ritual", km: 25, u: +u.toFixed(5), v: +v.toFixed(5), item: null, broken: false, revealed: true }); });
+  const id = newId(), w = worldOf(), at = homeUV(w, u, v);   // on an area map the circle stands on the world map
+  await save(a => { a.wards.push({ id, name: "Circle of protection", kind: "ritual", km: 25, ...at, item: null, broken: false, revealed: false }); }, w?.scene ?? canvas.scene);
   openWardHud(id, client);
 }
-export async function updateWard(id, changes) { await save(a => { const w = a.wards.find(q => q.id === id); if (w) Object.assign(w, changes); }); }
+export const updateWard = (id, changes) => updateHome("wards", id, changes);
+/** Players watch the circle being drawn on the map. */
+async function raiseWard(id) {
+  const h = homeOf("wards", id); if (!h) return;
+  closeAreaHud();
+  await tellMoment({ kind: "ward", u: h.item.u, v: h.item.v, km: h.item.km, name: h.item.name, sub: "The darkness cannot cross this line" }, h.scene);
+  await turnOf("ward");
+  await updateHome("wards", id, { revealed: true, broken: false }, h);
+}
+async function toggleWard(id) {
+  const h = homeOf("wards", id); if (!h) return;
+  if (h.item.broken) return updateWard(id, { broken: false });
+  const ask = await askToShow(`${h.item.name} falls`, "<p>The circle breaks and the corruption may enter again.</p>", h.item.revealed);
+  if (!ask) return;
+  if (ask.show) { await tellMoment({ kind: "wardfall", u: h.item.u, v: h.item.v, km: h.item.km, name: h.item.name, sub: "The circle is broken" }, h.scene); await turnOf("wardfall"); }
+  await updateHome("wards", id, { broken: true, ...(ask.show ? { revealed: true } : {}) }, h);
+}
 function openWardHud(id, at, keep = false) {
-  const w = atlasOf().wards.find(q => q.id === id);
+  const w = homeOf("wards", id)?.item;
   if (!w) return closeAreaHud();
-  const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const pos = keep && hud ? { x: parseFloat(hud.style.left), y: parseFloat(hud.style.top) } : { x: (at?.x ?? 200) + 14, y: (at?.y ?? 200) - 20 };
   hud?.remove();
   hudId = `ward:${id}`;
@@ -1080,6 +1161,7 @@ function openWardHud(id, at, keep = false) {
       ${w.item ? `<img src="${esc(w.itemImg)}" alt=""><div><b>${esc(w.itemName)}</b><small>Players click the circle to see it</small></div>`
         : `<i class="fa-solid fa-gem"></i><div><b>Link the artifact</b><small>Drag an item or journal here (optional)</small></div>`}
     </div>
+    ${w.broken ? "" : `<button type="button" class="ts-show" data-a="raise"><i class="fa-solid fa-wand-sparkles"></i> Raise it before everyone</button>`}
     <footer>
       <button type="button" data-a="eye" title="${w.revealed ? "Players see it" : "Hidden from players"}"><i class="fa-solid ${w.revealed ? "fa-eye" : "fa-eye-slash"}"></i></button>
       <button type="button" class="${w.broken ? "" : "kill"}" data-a="fall">${w.broken ? `<i class="fa-solid fa-rotate-left"></i> Restore the ward` : `<i class="fa-solid fa-heart-crack"></i> The ward falls`}</button>
@@ -1093,8 +1175,9 @@ function openWardHud(id, at, keep = false) {
   for (const b of hud.querySelectorAll("[data-kind]")) b.addEventListener("click", () => updateWard(id, { kind: b.dataset.kind }));
   on('[data-a="close"]', "click", () => closeAreaHud());
   on('[data-a="eye"]', "click", () => updateWard(id, { revealed: !w.revealed }));
-  on('[data-a="fall"]', "click", () => updateWard(id, { broken: !w.broken }));
-  on('[data-a="delete"]', "click", async () => { await save(a => { a.wards = a.wards.filter(q => q.id !== id); }); closeAreaHud(); });
+  on('[data-a="fall"]', "click", () => toggleWard(id));
+  on('[data-a="raise"]', "click", () => raiseWard(id));
+  on('[data-a="delete"]', "click", async () => { await save(a => { a.wards = a.wards.filter(q => q.id !== id); }, homeOf("wards", id)?.scene); closeAreaHud(); });
   const drop = hud.querySelector("[data-drop]");
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
@@ -1108,32 +1191,21 @@ function openWardHud(id, at, keep = false) {
   });
 }
 
-/** Apply heal dabs to every blight area's shape; returns { areaId: newDataURL | null } for the ones that changed. */
-async function healAreas(dabs) {
-  const lords = atlasOf().lords.filter(l => l.domain);
+/** Apply heal dabs to corrupted areas; returns { areaId: newDataURL | null } for the ones the brush touched. */
+async function healAreas(dabs, from = atlasOf().lords, size = maskSize()) {
+  const lords = from.filter(l => l.domain);
   if (!lords.length) return null;
   await preloadDomains(lords.map(l => l.domain));
-  const [w, h] = maskSize(), out = {};
+  const [w, h] = size, out = {};
   for (const l of lords) {
     const info = domainInfoSync(l.domain); if (!info) continue;
-    // only areas the brush actually touched
-    const touched = dabs.some(([u, v, r]) => { for (const [du, dv] of [[0, 0], [r, 0], [-r, 0], [0, r * w / h], [0, -r * w / h]]) if (info.has(u + du, v + dv)) return true; return false; });
+    const touched = dabs.some(([u, v, r]) => [[0, 0], [r, 0], [-r, 0], [0, r * w / h], [0, -r * w / h]].some(([du, dv]) => info.has(u + du, v + dv)));
     if (!touched) continue;
     const c = document.createElement("canvas"); c.width = w; c.height = h;
     const x = c.getContext("2d", { willReadFrequently: true });
     x.drawImage(info.img, 0, 0, w, h);
-    x.globalCompositeOperation = "destination-out";
-    for (const [u, v, r, a] of dabs) {
-      const px0 = u * w, py0 = v * h, rad = Math.max(2, r * w);
-      const g = x.createRadialGradient(px0, py0, 0, px0, py0, rad);
-      // areas are solid shapes: heal them firmly so a pass clearly opens the land
-      const k = Math.min(1, a * 3);
-      g.addColorStop(0, `rgba(0,0,0,${k})`); g.addColorStop(0.7, `rgba(0,0,0,${k})`); g.addColorStop(1, "rgba(0,0,0,0)");
-      x.fillStyle = g; x.fillRect(px0 - rad, py0 - rad, rad * 2, rad * 2);
-    }
-    const d = x.getImageData(0, 0, w, h).data; let any = false;
-    for (let i = 3; i < d.length; i += 16) if (d[i] > 20) { any = true; break; }
-    out[l.id] = any ? c.toDataURL("image/png") : null;
+    stampDabs(x, dabs, w, h, { erase: true, firm: true });
+    out[l.id] = anyInk(x, w, h) ? c.toDataURL("image/png") : null;
   }
   return Object.keys(out).length ? out : null;
 }

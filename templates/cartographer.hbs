@@ -35,7 +35,7 @@
         <input type="text" name="lordName" value="{{name}}">
         <small>{{status}}</small>
       </div>
-      <button type="button" class="ts-lord-btn" data-action="lordEye" data-tooltip="{{#if revealed}}Players see him — click to hide{{else}}Hidden from players{{/if}}"><i class="fa-solid {{#if revealed}}fa-eye{{else}}fa-eye-slash{{/if}}"></i></button>
+      <button type="button" class="ts-lord-btn" data-action="lordEye" data-tooltip="{{#if revealed}}Players see him — click to hide{{else}}Players don't see the lord{{/if}}"><i class="fa-solid {{#if revealed}}fa-eye{{else}}fa-eye-slash{{/if}}"></i></button>
       <button type="button" class="ts-lord-btn" data-action="lordRemove" data-tooltip="Remove"><i class="fa-solid fa-trash"></i></button>
       {{#if selected}}
       <div class="ts-lord-nums">
@@ -62,7 +62,7 @@
 
   <div class="ts-carto-section">
     <h3>Corruption on this map</h3>
-    {{#if world}}<p class="ts-carto-note"><i class="fa-solid fa-link"></i> This is an area of <b>{{world.name}}</b>{{#if world.corrupt}} and shows its corruption{{/if}}. Paint here to add more.</p>{{/if}}
+    {{#if world}}<p class="ts-carto-note"><i class="fa-solid fa-link"></i> This is an area of <b>{{world.name}}</b>{{#if world.corrupt}} and shows its corruption{{/if}}. What you paint or heal here changes both maps.</p>{{/if}}
     <label class="ts-carto-slider">Density <input type="range" name="power" min="0" max="150" step="5" value="{{power}}"><span>{{power}}%</span></label>
     {{#if hasCorruption}}<button type="button" class="ts-carto-small" data-action="clearCorruption"><i class="fa-solid fa-sun"></i> Heal the whole map</button>{{/if}}
     {{#if areas.length}}<p class="ts-carto-note"><i class="fa-solid fa-vector-square"></i> Reaches the area maps: {{#each areas}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.</p>{{/if}}
