@@ -35,6 +35,10 @@ version, run `./release.sh` (creates `dist/tarlan-sandbox-<version>.zip`), commi
 
 Offered once, the first time someone opens a living map, and always there afterwards: **Shift+H**, *Show me how* in the Cartographer, or **?** in the Chronicle. Eight short lessons for the GM; a card says what to do, a ring shows where, and it moves on when you have done it (or press *Do it for me*). Lessons that draw work on a copy of the map: nothing is saved and players see nothing. Players get three short tips of their own.
 
+## Painted maps (preview)
+
+A map made of pieces instead of one picture. *Try the painted map* in the Cartographer makes a separate scene with the region of Icandores and Khaledin; the campaign's own map is not touched. On it, the **Atelier** (button at the top of the Cartographer) moves, sizes, copies and removes pieces, stamps new ones, raises a chain of mountains along a line, grows and clears forests with a brush, and pushes land into the sea or the sea into the land, with beach and waves following by themselves. Rivers, roads and names use the Cartographer's tools. Seasons, corruption, lords, circles and the Chronicle work on it like on any map. The whole map is drawn into one texture and only redrawn when something changes. Data: `scripts/painted.js`, `assets/painted/`.
+
 ## Cartographer — draw on the map
 
 Open it from the feather button in the Token or Notes controls (GM), or press **Shift+M**. Works on any scene, with exploration on or off.

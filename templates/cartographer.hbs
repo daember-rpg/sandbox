@@ -65,6 +65,7 @@
   {{/if}}
 
   {{#unless staging}}
+  {{#if painted}}<button type="button" class="ts-carto-small on" data-action="atelier"><i class="fa-solid fa-palette"></i> Atelier: mountains, forests, coast</button>{{/if}}
   <button type="button" class="ts-carto-small" data-action="guide"><i class="fa-solid fa-circle-question"></i> Show me how</button>
   <div class="ts-carto-section">
     <h3>Corruption on this map</h3>
@@ -108,6 +109,7 @@
     {{/unless}}
     <button type="button" class="ts-carto-small" data-action="undo" {{#unless canUndo}}disabled{{/unless}}><i class="fa-solid fa-rotate-left"></i> Undo</button>
     {{#unless staging}}<button type="button" class="ts-carto-small" data-action="exportImage" data-tooltip="Download the map as it looks now, as a PNG"><i class="fa-solid fa-download"></i> Export image</button>
-    <button type="button" class="ts-carto-small ts-carto-wide" data-action="chronicle" data-tooltip="Look back at the campaign, and paint the plague's coming stages (Shift+T)"><i class="fa-solid fa-timeline"></i> Chronicle</button>{{/unless}}
+    <button type="button" class="ts-carto-small ts-carto-wide" data-action="chronicle" data-tooltip="Look back at the campaign, and paint the plague's coming stages (Shift+T)"><i class="fa-solid fa-timeline"></i> Chronicle</button>
+    {{#unless painted}}<button type="button" class="ts-carto-small ts-carto-wide" data-action="paintedNew" data-tooltip="A test scene: Icandores and Khaledin built from pieces you can move"><i class="fa-solid fa-palette"></i> Try the painted map</button>{{/unless}}{{/unless}}
   </div>
 </div>

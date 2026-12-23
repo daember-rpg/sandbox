@@ -31,6 +31,9 @@ import { registerSmokeSetting, registerDarknessEye } from "./atlas-smoke.js";
 import { registerNightSetting } from "./night.js";
 import { registerMomentSettings, momentIn, onMoment, teardownMoment, tellMoment } from "./moments.js";
 import { atlasOf, today } from "./atlas.js";
+import { Atelier } from "./apps/atelier.js";
+import { registerPainter, stopPainter } from "./painter.js";
+import { createPaintedScene } from "./painted.js";
 import * as Guide from "./apps/guide.js";
 import * as Chronicle from "./apps/chronicle-bar.js";
 import { registerChronicle, chronicleOnly } from "./chronicle.js";
@@ -56,6 +59,7 @@ Hooks.once("init", () => {
   registerSmokeSetting();
   registerDarknessEye();
   registerNightSetting();
+  registerPainter();
   registerChronicle();
   registerBattle();
   Guide.registerGuide();
@@ -81,7 +85,7 @@ Hooks.once("init", () => {
 
 Hooks.once("ready", async () => {
   await loadPresets();
-  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, chronicle: () => Chronicle.toggle(), setup: () => MapSetup.open(), guide: () => Guide.open(), moment: tellMoment };
+  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, chronicle: () => Chronicle.toggle(), setup: () => MapSetup.open(), guide: () => Guide.open(), painted: createPaintedScene, moment: tellMoment };
   if (canvas.ready) { await noteTodaysWeather(); applySeasons(); initPlaces(); Guide.welcome(); }
   if (!explore()) return;
   await loadEncounters();
@@ -133,7 +137,7 @@ Hooks.on("canvasReady", async () => {
   await ensureSharedView();
 });
 
-Hooks.on("canvasTearDown", () => { Guide.stop(true); Chronicle.shut(true); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
+Hooks.on("canvasTearDown", () => { stopPainter(); Atelier.hide(); Guide.stop(true); Chronicle.shut(true); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
 Hooks.on("canvasPan", () => refreshZoom());
 Hooks.on("kronosDayChanged", async () => { await noteTodaysWeather(); applySeasons(); drawPlaces(); Cartographer.refresh(); checkDoom(); });
 
@@ -202,6 +206,7 @@ Hooks.on("updateScene", async (scene, changes) => {
   }
   if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}`) || "background" in changes) applySeasons();
   if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.atlas`)) { onAtlasChanged(); Cartographer.refresh(); Gazetteer.refresh(); }
+  if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.painted`)) Atelier.refresh();
   if (!explore()) return;
   if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}`) || "width" in changes || "height" in changes || "padding" in changes) {
     await overlay.initOverlay();

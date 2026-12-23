@@ -4,6 +4,8 @@ import { PLACE_TYPES, view } from "../atlas-places.js";
 import { Gazetteer } from "./gazetteer.js";
 import { isMapScene, profileOf } from "../calibration.js";
 import { show as showKm, mapWidthKm } from "../measure.js";
+import { paintedOf, createPaintedScene } from "../painted.js";
+import { Atelier } from "./atelier.js";
 import { MapSetup } from "./map-setup.js";
 import { previewBrush, carto, setCartoTool, onCartoChange, undoLast, canUndo, clearCorruption, setPower, toggleLayer,
   startSpread, stopSpread, consumeAll, pushBack, selectLord, addLord, updateLord, removeLord, defeatLord, restoreLord, assignLordActor, setLordProgress, linkLordRegion, lordsFromRegions, sceneRegions, togglePlayerView, toggleLock, setOpacity, selectedCount, actsOf, saveAct, loadAct, deleteAct, copyToScene, exportImage } from "../atlas-tools.js";
@@ -40,6 +42,11 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       mapSize: function () { this.close(); MapSetup.open("size"); },
       chronicle: () => import("./chronicle-bar.js").then(C => C.toggle()),
       guide: () => import("./guide.js").then(G => G.open()),
+      atelier: function () { this.close(); Atelier.show(); },
+      paintedNew: async () => {
+        const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: "Try the painted map" }, content: "<p>This makes a new scene with the region of Icandores and Khaledin built from separate pieces. Your current map is not touched.</p>" }).catch(() => false);
+        if (ok) await createPaintedScene();
+      },
       stageDone: () => import("./chronicle-bar.js").then(C => C.stopPainting()),
       playerView: () => togglePlayerView(),
       undo: () => undoLast(),
@@ -96,7 +103,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
     if (a.spread && a.spread.r1 === undefined) a.spread = null;   // an old 0.8.0 spread
     const tool = TOOLS.find(t => t.id === carto.tool);
     return {
-      staging: staging(),
+      staging: staging(), painted: !!paintedOf(),
       tools: TOOLS.filter(t => !staging() || t.id === "lords" || t.id === "heal" || t.id === "ward").filter(t => !practising() || t.id !== "area").map(t => ({ ...t, active: t.id === carto.tool })),
       tool, hint: staging() && tool?.id === "lords" ? "Start inside an area to grow it, outside to make a new one; Alt rubs out. Click inside an area to name it or give it a lord." : tool?.hint ?? "Pick a tool. Everything you draw is saved with this scene and seen by everyone.",
       width: showKm(mapWidthKm()), sizeable: !!profileOf(canvas.scene) && !worldOf(),

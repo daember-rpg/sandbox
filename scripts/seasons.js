@@ -239,13 +239,22 @@ async function analyseProfile(src, profile) {
   return res;
 }
 
-async function analyse(src, profile = null) {
+/** A painted map changes under our hands: read it from what is on screen, and again once the painter rests. */
+let readPainted = null, readTimer = null;
+async function analysePainted(scene) {
+  const live = paintedNow(), stamp = live?.stamp;
+  if (readPainted?.id === scene.id) {
+    if (readPainted.stamp !== stamp) { clearTimeout(readTimer); readTimer = setTimeout(() => { if (paintedNow()?.id !== scene.id || draftNow()) return; const old = readPainted; readPainted = null; applySeasons().then(() => { for (const t of [old?.A, old?.B]) t?.destroy(true); }); }, 1200); }
+    return readPainted;
+  }
+  const px = paintedPixels(1200), img = Object.assign(px, { naturalWidth: px.width, naturalHeight: px.height });
+  return readPainted = Object.assign(await analyse(`painted:${scene.id}`, null, img), { id: scene.id, stamp });
+}
+async function analyse(src, profile = null, given = null) {
   if (profile) return analyseProfile(src, profile);
-  if (masks.has(src)) return masks.get(src);
-  const img = new Image();
-  img.crossOrigin = "anonymous";
-  img.src = src;
-  await img.decode();
+  if (!given && masks.has(src)) return masks.get(src);
+  const img = given ?? new Image();
+  if (!given) { img.crossOrigin = "anonymous"; img.src = src; await img.decode(); }
   const scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
   const w = Math.max(1, Math.round(img.naturalWidth * scale)), h = Math.max(1, Math.round(img.naturalHeight * scale));
   const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
@@ -297,7 +306,7 @@ async function analyse(src, profile = null) {
   }
   const opts = { width: w, height: h, scaleMode: PIXI.SCALE_MODES.LINEAR, alphaMode: PIXI.ALPHA_MODES.NO_PREMULTIPLIED_ALPHA };
   const res = { A: PIXI.Texture.fromBuffer(A, w, h, opts), B: PIXI.Texture.fromBuffer(B, w, h, opts), w, h, land };
-  masks.set(src, res);
+  if (!given) masks.set(src, res);
   return res;
 }
 
@@ -441,6 +450,8 @@ void main() {
 
 /* ---------------------------------------------------------------- putting it on the map */
 
+import { paintedOf, paintedTexture, paintedNow, paintedPixels, paintedLand, dropPainted } from "./painted.js";
+import { draftNow } from "./painter.js";
 let current = null; // { mesh, original, rt, src }
 let BLANK = null;
 const blank = () => (BLANK && !BLANK.baseTexture?.destroyed) ? BLANK : (BLANK = PIXI.Texture.fromBuffer(new Uint8Array(4), 1, 1));
@@ -464,7 +475,7 @@ function findBackground(src) {
 
 function restore() {
   melting?.stop(true);
-  if (current?.mesh && current.original && !current.mesh.destroyed) current.mesh.texture = current.original;
+  if (current?.mesh && current.original && !current.mesh.destroyed) current.mesh.texture = current.real;
   current?.rt?.destroy(true);
   current = null;
 }
@@ -472,6 +483,7 @@ function restore() {
 export async function landMask(scene = canvas?.scene) {
   const src = sceneImageSrc(scene);
   if (!src) return null;
+  if (paintedOf(scene)) return paintedLand(scene);
   const m = await analyse(src, profileFor(scene));
   return { land: m.land, w: m.w, h: m.h };
 }
@@ -484,7 +496,7 @@ export function mapTexture() {
 }
 /** The map as it was painted, before seasons and corruption. */
 export function firstTexture() { const t = current?.original ?? null; return t && !t.baseTexture?.destroyed ? t : null; }
-export function teardownSeasons() { melting?.stop(false); current = null; } // the canvas is going away with everything on it
+export function teardownSeasons() { melting?.stop(false); current = null; readPainted = null; clearTimeout(readTimer); dropPainted(); } // the canvas is going away with everything on it
 
 /** The next repaint melts out of the old picture instead of replacing it. */
 let fade = 0, melting = null;
@@ -522,17 +534,19 @@ async function paint() {
   const state = src && trying?.state ? trying.state : on && src ? seasonState() : null;
   // what the GM drew with the Cartographer works on any map, with or without seasons
   const atlas = scene ? atlasOf(scene) : null;
-  const strokes = atlas ? atlas.strokes.filter(s => layerOn(atlas, s.kind === "road" ? "roads" : "rivers")) : [];
+  const painted = src && paintedOf(scene) ? await paintedTexture(scene, draftNow(scene)) : null;     // a map of pieces draws its own rivers and roads
+  if (scene !== canvas?.scene) return;
+  const strokes = atlas && !painted ? atlas.strokes.filter(s => layerOn(atlas, s.kind === "road" ? "roads" : "rivers")) : [];
   const corrupt = atlas && layerOn(atlas, "corruption") && hasCorruption(atlas) ? (atlas.corruption ?? "lords") : null;
   const wmap = scene ? worldOf(scene) : null;
   const wcorrupt = wmap && layerOn(wmap.atlas, "corruption") && layerOn(atlas, "corruption") && hasCorruption(wmap.atlas) ? (wmap.atlas.corruption ?? "lords") : null;
   inheritFrom = wmap?.scene.id ?? null;
-  if (!src || (!state && !strokes.length && !corrupt && !wcorrupt)) return restore();
+  if (!src || (!state && !strokes.length && !corrupt && !wcorrupt && !painted)) return restore();
   const mesh = current?.src === src && current.mesh && !current.mesh.destroyed ? current.mesh : findBackground(src);
   if (!mesh?.texture) return restore();
-  const original = current?.mesh === mesh ? current.original : mesh.texture;
+  const real = current?.mesh === mesh ? current.real : mesh.texture, original = painted ?? real;
   const profile = profileFor(scene), climate = profile?.climate ?? {};
-  const m = await analyse(src, profile);
+  const m = painted ? await analysePainted(scene) : await analyse(src, profile);
 
   const base = original.baseTexture;
   const max = canvas.app.renderer.gl?.getParameter(canvas.app.renderer.gl.MAX_TEXTURE_SIZE) ?? 8192;
@@ -589,6 +603,6 @@ async function paint() {
   const old = current?.rt;
   const melt = fade > 0 && !!old && mesh.texture === old; if (melt) dissolve(mesh, old, rt, fade); else mesh.texture = rt;
   fade = 0;
-  current = { mesh, original, rt, src };
+  current = { mesh, original, real, rt, src };
   if (old && old !== rt && !melt) old.destroy(true);
 }

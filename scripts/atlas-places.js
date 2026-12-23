@@ -30,6 +30,7 @@ export const PLACE_TYPES = {
   label:    { label: "Region name", icon: null, fa: "fa-font",               scale: 1.0,  zoom: 0, text: true },
   sea:      { label: "Sea name",    icon: null, fa: "fa-water",              scale: 1.0,  zoom: 0, text: true },
   mountain: { label: "Mountain name", icon: null, fa: "fa-mountain",         scale: 1.0,  zoom: 0, text: true },
+  name:     { label: "Town name",   icon: null, fa: "fa-signature",         scale: 1.0,  zoom: 0, text: true },
   note:     { label: "Small label", icon: null, fa: "fa-pen-nib",            scale: 1.0,  zoom: 1, text: true }
 };
 export const isText = (type) => !!PLACE_TYPES[type]?.text;
@@ -38,6 +39,7 @@ const TEXT_STYLE = {
   label:    { upper: true,  size: 1.6,  weight: "700", italic: false, fill: 0x2e2018, spacing: 0.45, alpha: 0.82 },
   sea:      { upper: false, size: 1.35, weight: "400", italic: true,  fill: 0x1f4a5c, spacing: 0.30, alpha: 0.85 },
   mountain: { upper: true,  size: 0.95, weight: "700", italic: false, fill: 0x5a3a22, spacing: 0.55, alpha: 0.85 },
+  name:     { upper: true,  size: 1.75, weight: "700", italic: false, fill: 0xfaf4e2, spacing: 0.05, alpha: 1, edge: 0x1c1d16, edgeWidth: 0.17 },
   note:     { upper: false, size: 0.75, weight: "400", italic: true,  fill: 0x2e2018, spacing: 0.05, alpha: 0.9 }
 };
 /** Where a place's name sits around its seal ("free": wherever the GM dragged it). */
@@ -141,7 +143,7 @@ function buildMarker(p, blighted = false) {
     const st = TEXT_STYLE[p.type];
     const style = {
       fontFamily: SERIF, fontWeight: st.weight, fontStyle: st.italic ? "italic" : "normal", fontSize: u * st.size * nameScale(p),
-      fill: st.fill, letterSpacing: u * st.spacing * nameScale(p), lineJoin: "round", stroke: PARCHMENT, strokeThickness: u * 0.1
+      fill: st.fill, letterSpacing: u * st.spacing * nameScale(p), lineJoin: "round", stroke: st.edge ?? PARCHMENT, strokeThickness: u * (st.edgeWidth ?? 0.1) * (st.edge === undefined ? 1 : nameScale(p))
     };
     const text = st.upper ? String(p.name ?? "").toUpperCase() : String(p.name ?? "");
     const t = curvedText(text, style, (p.curve ?? 0) / 100);

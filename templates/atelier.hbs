@@ -1,0 +1,22 @@
+<div class="ts-carto-body">
+  <div class="ts-carto-tools">
+    {{#each tools}}<button type="button" class="{{#if active}}active{{/if}}" data-action="tool" data-tool="{{id}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}"><i class="{{icon}}"></i><span>{{label}}</span></button>{{/each}}
+  </div>
+  <p class="ts-carto-hint">{{hint}}</p>
+  {{#if picked}}
+  <div class="ts-atelier-picked"><span class="ts-atelier-thumb" style="{{picked.thumb}}"></span><b>{{picked.name}}</b>
+    <button type="button" class="ts-lord-btn" data-action="remove" data-tooltip="Remove this piece" aria-label="Remove this piece"><i class="fa-solid fa-trash"></i></button></div>
+  <label class="ts-carto-slider">Size <input type="range" name="pickedSize" min="30" max="250" step="5" value="{{picked.size}}"><span>{{picked.size}}%</span></label>
+  {{/if}}
+  {{#if isPlace}}
+  <div class="ts-carto-seg ts-atelier-fams">{{#each families}}<button type="button" class="{{#if active}}active{{/if}}" data-action="family" data-family="{{id}}">{{label}}</button>{{/each}}</div>
+  <div class="ts-atelier-grid">{{#each pieces}}<button type="button" class="{{#if active}}active{{/if}}" data-action="piece" data-piece="{{id}}" data-tooltip="{{label}}" aria-label="{{label}}"><span class="ts-atelier-thumb" style="{{thumb}}"></span></button>{{/each}}</div>
+  {{/if}}
+  {{#if isForest}}<div class="ts-carto-seg">{{#each trees}}<button type="button" class="{{#if active}}active{{/if}}" data-action="trees" data-trees="{{id}}">{{label}}</button>{{/each}}</div>{{/if}}
+  {{#if isSize}}<label class="ts-carto-slider">Size <input type="range" name="size" min="40" max="200" step="5" value="{{size}}"><span>{{size}}%</span></label>{{/if}}
+  {{#if isBrush}}<label class="ts-carto-slider">Brush size <input type="range" name="brush" min="6" max="90" step="2" value="{{brush}}"><span>{{brush}}</span></label>{{/if}}
+  <div class="ts-carto-foot">
+    <button type="button" class="ts-carto-small" data-action="undo" {{#unless canUndo}}disabled{{/unless}}><i class="fa-solid fa-rotate-left"></i> Undo</button>
+    <button type="button" class="ts-carto-small" data-action="cartographer" data-tooltip="Names, rivers, roads, corruption and circles"><i class="fa-solid fa-feather-pointed"></i> Cartographer</button>
+  </div>
+</div>
