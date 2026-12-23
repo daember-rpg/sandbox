@@ -1276,7 +1276,7 @@ async function createWard(pt, client) {
   const { u, v } = toUV(pt);
   if (u < 0 || v < 0 || u > 1 || v > 1) return;
   const id = newId(), w = worldOf(), at = homeUV(w, u, v);   // on an area map the circle stands on the world map
-  await save(a => { a.wards.push({ id, name: "Circle of protection", kind: "ritual", script: lastScript, inscription: "", color: null, km: startKm(w?.scene), ...at, item: null, broken: false, revealed: staging() }); }, w?.scene ?? canvas.scene);
+  await save(a => { a.wards.push({ id, name: lens?.wardName ?? "Circle of protection", kind: "ritual", script: lastScript, inscription: "", color: null, km: startKm(w?.scene), ...at, item: null, broken: false, revealed: staging() }); }, w?.scene ?? canvas.scene);
   openWardHud(id, client);
 }
 /** Can this map's size be edited (Tarlan's own maps were measured by hand)? */

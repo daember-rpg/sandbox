@@ -246,8 +246,8 @@ async function paintStage(id) {
   seq++; target = null; while (moving) await wait(40);
   const p = await stagePainter(scene, id);
   painting = q; playing = null; clearUndo();
-  const hold = (atlas) => setLens({ sceneId: scene.id, day: q.day, atlas, mode: "stage", season: seasonAt(q.day), save });
-  async function save(out) { if (painting !== q) return; hold(out); await p.save(out); await repaint(); Cartographer.refresh(); }
+  const hold = (atlas) => setLens({ sceneId: scene.id, day: q.day, atlas, mode: "stage", season: seasonAt(q.day), save, wardName: wardStage(q) ? q.name : null });
+  async function save(out) { if (painting !== q) return; hold(out); await p.save(out); painting.name = stagesOf(scene).find(x => x.id === id)?.name ?? q.name; render(); await repaint(); Cartographer.refresh(); }
   hold(p.atlas); render(); meltNext(400); await repaint();
   Cartographer.show(); setCartoTool(wardStage(q) ? "ward" : "lords");
 }

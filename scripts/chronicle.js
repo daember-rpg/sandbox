@@ -108,6 +108,7 @@ async function carry(live, base, next) {
   x.globalCompositeOperation = "destination-out"; x.drawImage(less(B, N), 0, 0);
   return out.toDataURL("image/png");
 }
+const PLAIN = "Circle of protection";
 async function applyStage(a, s, masks) {
   a = { ...a, lords: a.lords.map(l => ({ ...l })) };
   if (s.corruption !== undefined && s.corruption !== s.corruptionBase) a.corruption = await carry(a.corruption, unpack(s.corruptionBase, masks), unpack(s.corruption, masks));
@@ -123,7 +124,8 @@ async function applyStage(a, s, masks) {
   }
   // circles: new ones are raised; of the old ones only what the stage changed is changed, and what is gone stays gone
   a.wards = a.wards.filter(w => !(s.wardsGone ?? []).includes(w.id));
-  for (const q of s.wards ?? []) {
+  for (const raw of s.wards ?? []) {
+    const q = raw.made && s.sort === "ward" && raw.made.name === PLAIN ? { ...raw, made: { ...raw.made, name: s.name } } : raw;     // the circle carries the name given on the line
     const i = a.wards.findIndex(x => x.id === q.id);
     if (i >= 0) a.wards[i] = { ...a.wards[i], ...(q.made ?? q.ch) }; else if (q.made) a.wards.push({ ...q.made });
   }
@@ -147,7 +149,12 @@ export async function newStage(scene, day, sort = "plague") {
   await scene.update({ [path("stages", id)]: { day: Math.max(realDay() + 1, Math.round(day)), sort, name: sort === "ward" ? `Circle ${n}` : `Stage ${n}`, wards: [], wardsGone: [], how: "show", final: false, known: false, lords: [], gone: [], done: null } });
   return id;
 }
-export const updateStage = (scene, id, ch) => scene.update({ [path("stages", id)]: ch === null ? null : { ...read(scene).stages[id], ...ch } });
+export function updateStage(scene, id, ch) {
+  const old = read(scene).stages[id], next = ch === null ? null : { ...old, ...ch };
+  // renaming the day renames the circle it raises, unless that one was given a name of its own
+  if (next && ch.name && old?.sort === "ward") next.wards = (old.wards ?? []).map(w => w.made && [PLAIN, old.name].includes(w.made.name) ? { ...w, made: { ...w.made, name: ch.name } } : w);
+  return scene.update({ [path("stages", id)]: next });
+}
 /** What the GM paints while a stage is open goes to the stage, as a difference from the ground below it. */
 export async function stagePainter(scene, id) {
   const base = await stageBase(scene, id), atlas = await stageResult(scene, id);
@@ -162,7 +169,9 @@ export async function stagePainter(scene, id) {
       if (!b) wards.push({ id: w.id, made: w });
       else if (!same(b, w)) wards.push({ id: w.id, ch: Object.fromEntries(Object.keys(w).filter(k => !same(b[k], w[k])).map(k => [k, w[k]])) });
     }
-    const next = { ...s, wards, wardsGone: base.wards.filter(b => !out.wards.some(w => w.id === b.id)).map(b => b.id), lords, gone: base.lords.filter(b => !out.lords.some(l => l.id === b.id)).map(b => b.id), corruption: pack(out.corruption, fresh), corruptionBase: pack(base.corruption, fresh) };
+    // …and a single circle renamed in its own panel gives the day its name
+    const made = wards.filter(w => w.made), name = s.sort === "ward" && made.length === 1 && made[0].made.name !== PLAIN ? made[0].made.name : s.name;
+    const next = { ...s, name, wards, wardsGone: base.wards.filter(b => !out.wards.some(w => w.id === b.id)).map(b => b.id), lords, gone: base.lords.filter(b => !out.lords.some(l => l.id === b.id)).map(b => b.id), corruption: pack(out.corruption, fresh), corruptionBase: pack(base.corruption, fresh) };
     await scene.update({ ...maskUpdate(c, fresh, { stages: { [id]: next } }), [path("stages", id)]: next });
   } };
 }
@@ -189,7 +198,7 @@ export async function arrive(scene, id, show) {
   const before = liveOf(scene).wards, change = wardStage(s) ? next.wards.map(w => ({ w, b: before.find(q => q.id === w.id) })).find(({ w, b }) => !w.broken !== !(b?.broken ?? true)) : null;
   if (wardStage(s)) {
     const w = change?.w, broke = !!w?.broken;
-    const scenes = w ? { kind: broke ? "wardfall" : "ward", u: w.u, v: w.v, km: w.km, script: w.script ?? null, inscription: w.inscription ?? null, color: w.color ?? null, name: w.name === "Circle of protection" ? s.name : w.name, sub: broke ? "The circle is broken" : "The darkness cannot cross this line" } : null;
+    const scenes = w ? { kind: broke ? "wardfall" : "ward", u: w.u, v: w.v, km: w.km, script: w.script ?? null, inscription: w.inscription ?? null, color: w.color ?? null, name: w.name === PLAIN ? s.name : w.name, sub: broke ? "The circle is broken" : "The darkness cannot cross this line" } : null;
     if (scenes && show) { await tellMoment(scenes, scene); await turnOf(scenes.kind); }
     else if (scenes) Hooks.callAll("tarlanSandbox.moment", { ...scenes, hidden: !w.revealed }, scene);
   }
