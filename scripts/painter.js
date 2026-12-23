@@ -33,7 +33,7 @@ async function commit(list, mask = null, { remember = true } = {}) {
     const s = line(now[k] ?? []), same = s === line(b.cells[k] ?? []), next = same ? null : s;
     if ((own[k] ?? null) !== next) up[`flags.${MODULE_ID}.${FLAG}.cells.${k}`] = next;
   }
-  if (mask) up[`flags.${MODULE_ID}.${FLAG}.land`] = maskURL(mask, ...units);
+  if (mask) up[`flags.${MODULE_ID}.${FLAG}.land`] = maskURL(mask, paintedNow().mw, paintedNow().mh);
   if (!Object.keys(up).length) { setDraft(null); return repaint(); }
   if (remember) { undo.push({ scene: scene.id, cells: { ...own }, land: f.land ?? null }); if (undo.length > 40) undo.shift(); }
   setDraft({ pieces: list.map(p => [...p]), mask: mask ?? draft?.mask ?? null }); repaint();
@@ -87,7 +87,7 @@ function drawRing(q, color = 0xf3c27a) {
 }
 const newPiece = (n, x, y, w) => [P.names.indexOf(n), Math.round(x * 10), Math.round(y * 10), Math.round(w * 10), 0];
 const width = (n) => P.pieces[n].w * painter.size / 100;
-const onLand = (x, y) => { const m = draft?.mask ?? paintedNow()?.mask, i = Math.floor(y) * units[0] + Math.floor(x); return x >= 0 && y >= 0 && x < units[0] && y < units[1] && (!m || m[i] > 0.5); };
+const onLand = (x, y) => { const l = paintedNow(), m = draft?.mask ?? l?.mask, i = l ? Math.floor(y * l.mk) * l.mw + Math.floor(x * l.mk) : 0; return x >= 0 && y >= 0 && x < units[0] && y < units[1] && (!m || m[i] > 0.5); };
 const any = (a) => a[Math.floor(Math.random() * a.length)];
 
 const TREES = { pine: ["pine1", "pine2", "pine2", "pine3"], broad: ["oak1", "oak2", "oak3"], mixed: ["pine1", "pine2", "oak1", "oak2", "oak3", "pine2"] }, WOODS = { pine: ["pinewood1", "pinewood2"], broad: ["oakwood1", "oakwood2"], mixed: ["mixedwood", "pinewood2", "oakwood1"] };
@@ -115,8 +115,8 @@ function range(path) {
   return out;
 }
 function coast(mask, q, add) {
-  const R = painter.brush, [W, H] = units, x0 = Math.max(0, Math.floor(q.x - R)), x1 = Math.min(W - 1, Math.ceil(q.x + R)), y0 = Math.max(0, Math.floor(q.y - R)), y1 = Math.min(H - 1, Math.ceil(q.y + R));
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const a = Math.atan2(y - q.y, x - q.x), r = R * (.93 + .05 * Math.sin(a * 5 + q.x * .11) + .035 * Math.sin(a * 9 + q.y * .13)); if (Math.hypot(x - q.x, y - q.y) < r) mask[y * W + x] = add ? 1 : 0; }
+  const { mk, mw: W, mh: H } = paintedNow(), R = painter.brush * mk; q = { x: q.x * mk, y: q.y * mk }; const x0 = Math.max(0, Math.floor(q.x - R)), x1 = Math.min(W - 1, Math.ceil(q.x + R)), y0 = Math.max(0, Math.floor(q.y - R)), y1 = Math.min(H - 1, Math.ceil(q.y + R));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const a = Math.atan2(y - q.y, x - q.x), r = R * (.93 + .05 * Math.sin(a * 5 + q.x * .11 / mk) + .035 * Math.sin(a * 9 + q.y * .13 / mk)); if (Math.hypot(x - q.x, y - q.y) < r) mask[y * W + x] = add ? 1 : 0; }
 }
 
 /* ---------------------------------------------------------------- what the panel does with the chosen piece */
@@ -132,7 +132,7 @@ export function registerPainter() {
   window.addEventListener("pointerdown", async (e) => {
     if (!on(e) || e.button !== 0 || !paintedOf()) return; swallow(e); if (busy) return;
     const q = at(e), me = busy = { q, tool: painter.tool, alt: e.altKey, path: [q], moved: false, up: false };
-    const list = await piecesOf(); if (busy !== me) return; list.sort((a, b) => a[2] - b[2]); me.list = list;
+    const list = await piecesOf(); if (busy !== me) return; { const flat = P.names.indexOf("canyon"); list.sort((a, b) => (b[0] === flat) - (a[0] === flat) || a[2] - b[2]); } me.list = list;
     if (me.tool === "move") { const p = hit(list, q); me.piece = p; pick(p); if (!p) busy = null; }
     else if (me.tool === "place") { list.push(newPiece(painter.piece, q.x, q.y, width(painter.piece))); busy = null; clearGhost(); await commit(list); return; }
     else if (me.tool === "forest") { me.n = me.alt ? rubTrees(list, q) : grow(list, q); setDraft({ pieces: list }); repaint(); }

@@ -836,10 +836,22 @@ export async function deleteAct(id) {
 }
 
 /* ---------------------------------------------------------------- copy & export */
+/** A painted map has its own names, rivers and roads: they stay, and what the campaign added comes on top. */
+async function copyToPainted(target, theirs) {
+  const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: "Bring the campaign over" },
+    content: `<p>Your places, corruption, lords and circles are copied to <b>${esc(target.name)}</b>. It keeps its own names, rivers and roads. What was copied there before is replaced.</p>` }).catch(() => false);
+  if (!ok) return;
+  const mine = snapshot(), names = (theirs.places ?? []).filter(p => p.type === "name"), known = new Set(names.map(p => p.name?.trim().toLowerCase()));
+  // a town that is already written on the painted map keeps its seal, without its name twice
+  const places = mine.places.map(p => !isText(p.type) && known.has(p.name?.trim().toLowerCase()) ? { ...p, nameSpot: "none" } : p).filter(p => !(isText(p.type) && known.has(p.name?.trim().toLowerCase())));
+  await target.update({ [`flags.${MODULE_ID}.${FLAG}`]: { ...mine, places: [...names, ...places], strokes: theirs.strokes ?? [], hidden: theirs.hidden ?? {}, areas: theirs.areas ?? [] } });
+  ui.notifications.info(`Your campaign is on ${target.name}.`);
+}
 export async function copyToScene() {
   const id = await pickScene("Copy everything drawn here to…", null);
   if (!id) return;
-  const target = game.scenes.get(id);
+  const target = game.scenes.get(id), theirs = target.getFlag(MODULE_ID, FLAG) ?? {};
+  if (target.getFlag(MODULE_ID, "painted") && !canvas.scene.getFlag(MODULE_ID, "painted")) return copyToPainted(target, theirs);
   const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: "Copy the map drawing" },
     content: `<p>Places, rivers, roads and corruption will replace what is drawn on <b>${target.name}</b>. Positions are kept relative to the map image, so it works best on another version of the same map.</p>` }).catch(() => false);
   if (!ok) return;

@@ -57,7 +57,7 @@ export async function piecesOf(scene = canvas.scene) {
 
 /* ---------------------------------------------------------------- the coast */
 /** Distances to the shore, both ways, from a mask of the land (one pixel per map unit). */
-export function shoreField(mask, w, h) {
+export function shoreField(mask, w, h, unit = 1) {     // unit: map units per mask pixel
   const edt = (inside) => {
     const INF = 1e9, d = new Float32Array(w * h), n = Math.max(w, h), f = new Float32Array(n), v = new Int32Array(n), z = new Float32Array(n + 1);
     for (let i = 0; i < d.length; i++) d[i] = (mask[i] > 0.5) === inside ? INF : 0;
@@ -76,7 +76,7 @@ export function shoreField(mask, w, h) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; t[i] = (s[y * w + Math.max(0, x - 1)] + 2 * s[i] + s[y * w + Math.min(w - 1, x + 1)]) / 4; }
   const px = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x, d = (t[Math.max(0, y - 1) * w + x] + 2 * t[i] + t[Math.min(h - 1, y + 1) * w + x]) / 4;
+    const i = y * w + x, d = (t[Math.max(0, y - 1) * w + x] + 2 * t[i] + t[Math.min(h - 1, y + 1) * w + x]) / 4 * unit;
     px[i * 4] = Math.max(0, Math.min(255, 128 + d * 5)); px[i * 4 + 1] = Math.max(0, Math.min(255, 128 + d * 0.95)); px[i * 4 + 3] = 255;
   }
   return px;
@@ -109,12 +109,17 @@ void main() {
   vec3 b = texture2D(uGrass, p / 193.0).rgb - 0.5, b2 = texture2D(uGrass, p.yx / 317.0 + 0.37).rgb - 0.5;
   g += b * 0.62 + b2 * 0.34 + (N(p, 420.0) - 0.5) * 0.16;
   float beach = clamp(1.0 - (d + (F(p, 150.0) - 0.5) * 5.0) / 5.0, 0.0, 1.0) * 0.85;
+  beach *= 1.0 - smoothstep(0.62, 0.78, min(g.r, min(g.g, g.b)));              // no sand on snow
   g = mix(g, texture2D(uSand, p / 190.0).rgb, beach);
   // water: shallow to deep, long strokes, three lines following the shore
   float o = max(0.0, -d), t = pow(clamp(o / 50.0, 0.0, 1.0), 0.6);
   t = clamp(t + ((N(p, 210.0) - 0.5) * 0.45 + (N(p.yx, 90.0) - 0.5) * 0.2) * step(0.1, t), 0.0, 1.0);
   vec3 w = mix(vec3(0.36, 0.573, 0.627), vec3(0.172, 0.306, 0.408), t);
-  w += (texture2D(uNoise, p / vec2(300.0, 260.0)).b - 0.5) * 0.10 + (texture2D(uNoise, p / vec2(120.0, 110.0) + 0.4).b - 0.5) * 0.05;
+  // currents: strokes that bend, strong in some waters and gone in others; broad patches of deeper blue
+  vec2 bend = vec2(0.0, (N(p, 760.0) - 0.5) * 70.0 + (N(p.yx, 310.0) - 0.5) * 22.0);
+  w *= 1.0 + ((N(p.yx + 90.0, 1500.0) - 0.5) * 0.42 + (N(p, 640.0) - 0.5) * 0.20) * smoothstep(0.35, 1.0, t);
+  float calm = smoothstep(0.38, 0.66, N(p + 210.0, 980.0));
+  w += ((texture2D(uNoise, (p + bend) / vec2(330.0, 270.0)).b - 0.5) * 0.085 + (texture2D(uNoise, (p.xy + bend * 1.4) / vec2(170.0, 118.0) + 0.4).b - 0.5) * 0.04) * (0.25 + 0.75 * calm);
   float q = o + (F(p, 210.0) - 0.5) * 3.4; vec3 foam = vec3(0.81, 0.886, 0.886);
   w = mix(w, foam, exp(-pow((q - 1.7) / 0.75, 2.0)) * 0.75 * clamp(N(p, 150.0) * 1.7 - 0.1, 0.25, 1.0));
   w = mix(w, foam, exp(-pow((q - 6.3) / 0.5, 2.0)) * 0.42 * clamp(N(p + 40.0, 150.0) * 1.9 - 0.35, 0.1, 1.0));
@@ -125,7 +130,7 @@ void main() {
 }`;
 let live = null;     // { id, key, rt, shadeRT, ground, units, … } for the scene on screen
 export const paintedNow = () => live;
-export function dropPainted() { if (!live) return; const l = live; live = null; for (const t of [l.rt, l.shadeRT, l.groundRT, l.shore]) if (t && !t.baseTexture?.destroyed) t.destroy(true); }
+export function dropPainted() { if (!live) return; const l = live; live = null; for (const t of [l.rt, l.shadeRT, l.shore]) if (t && !t.baseTexture?.destroyed) t.destroy(true); }
 
 function strokePath(pts, W, H) {                      // corners rounded twice, like every line on these maps
   let P = []; for (let i = 0; i < pts.length; i += 2) P.push([pts[i] * W, pts[i + 1] * H]);
@@ -160,26 +165,24 @@ export function spriteOf(P, p, shade = false) {
 export async function paintedTexture(scene, draft = null) {
   const f = paintedOf(scene); if (!f?.base) return null;
   const [P, b] = await Promise.all([loadPack(), loadBase(f.base)]), r = canvas.app.renderer, [uw, uh] = b.units;
-  const max = r.gl?.getParameter(r.gl.MAX_TEXTURE_SIZE) ?? 8192, W = Math.min(max, uw * SCALE), H = Math.round(W * uh / uw), z = W / (uw * SCALE);
-  if (live?.id !== scene.id || live.rt.baseTexture?.destroyed) { dropPainted(); live = { id: scene.id, rt: PIXI.RenderTexture.create({ width: W, height: H }), groundRT: PIXI.RenderTexture.create({ width: W, height: H }), shadeRT: PIXI.RenderTexture.create({ width: W / 2, height: H / 2 }), units: b.units, landKey: null, key: null, stamp: 0 }; }
+  const max = r.gl?.getParameter(r.gl.MAX_TEXTURE_SIZE) ?? 8192, W = Math.min(max, Math.round(uw * (b.tex ?? SCALE))), H = Math.round(W * uh / uw), z = W / (uw * SCALE);
+  if (live?.id !== scene.id || live.rt.baseTexture?.destroyed) { dropPainted(); live = { id: scene.id, rt: PIXI.RenderTexture.create({ width: W, height: H }), shadeRT: PIXI.RenderTexture.create({ width: Math.ceil(W / 2), height: Math.ceil(H / 2) }), units: b.units, mask: null, mw: Math.round(uw * (b.mask ?? 1)), mh: Math.round(uh * (b.mask ?? 1)), mk: b.mask ?? 1, landKey: null, key: null, stamp: 0 }; }
   const L = live, a = atlasOf(scene), strokes = a.strokes.filter(s => layerOn(a, s.kind === "road" ? "roads" : "rivers"));
   const landKey = draft?.mask ? `d${draft.stamp}` : f.land ?? b.land, key = `${landKey.length}${landKey.slice(-40)}|${draft ? `d${draft.stamp}` : f.rev ?? 0}|${JSON.stringify(strokes)}`;
   if (key === L.key) return L.rt;
   if (landKey !== L.landKey) {
-    const mask = draft?.mask ?? maskFrom(f.land ? await image(f.land) : b.landImg, uw, uh);
+    const mask = draft?.mask ?? maskFrom(f.land ? await image(f.land) : b.landImg, L.mw, L.mh);
     if (live !== L) return null;
-    L.mask = mask; const px = shoreField(mask, uw, uh); L.shore?.destroy(true); L.shore = PIXI.Texture.fromBuffer(px, uw, uh, { scaleMode: PIXI.SCALE_MODES.LINEAR });
-    const geom = new PIXI.Geometry().addAttribute("aVertexPosition", [0, 0, W, 0, W, H, 0, H], 2).addAttribute("aUv", [0, 0, 1, 0, 1, 1, 0, 1], 2).addIndex([0, 1, 2, 0, 2, 3]);
-    const quad = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uShore: L.shore, uGround: b.groundTex, uGrass: P.grass, uSand: P.sand, uNoise: P.noise, uUnits: [uw, uh] }));
-    r.render(quad, { renderTexture: L.groundRT, clear: true }); quad.destroy(); geom.destroy(); L.landKey = landKey;
+    L.mask = mask; L.shore?.destroy(true); L.shore = PIXI.Texture.fromBuffer(shoreField(mask, L.mw, L.mh, 1 / L.mk), L.mw, L.mh, { scaleMode: PIXI.SCALE_MODES.LINEAR }); L.landKey = landKey;
   }
   const list = draft?.pieces ?? await piecesOf(scene); if (live !== L) return null;
-  list.sort((p, q) => p[2] - q[2] || p[1] - q[1]);
+  const flat = P.names.indexOf("canyon"), low = (p) => p[0] === flat ? 1 : 0; list.sort((p, q) => low(q) - low(p) || p[2] - q[2] || p[1] - q[1]);
   const shades = new PIXI.Container(); shades.scale.set(z / 2); for (const p of list) { const s = spriteOf(P, p, true); if (s) shades.addChild(s); }
   r.render(shades, { renderTexture: L.shadeRT, clear: true }); shades.destroy({ children: true });
-  const all = new PIXI.Container(), ground = new PIXI.Sprite(L.groundRT), lines = linesOf(strokes, uw * SCALE, uh * SCALE, (x, y) => (L.mask?.[Math.min(uh - 1, Math.floor(y / SCALE)) * uw + Math.min(uw - 1, Math.floor(x / SCALE))] ?? 1) > 0.5), sh = new PIXI.Sprite(L.shadeRT), body = new PIXI.Container();
+  const all = new PIXI.Container(), geom = new PIXI.Geometry().addAttribute("aVertexPosition", [0, 0, W, 0, W, H, 0, H], 2).addAttribute("aUv", [0, 0, 1, 0, 1, 1, 0, 1], 2).addIndex([0, 1, 2, 0, 2, 3]),
+    ground = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uShore: L.shore, uGround: b.groundTex, uGrass: P.grass, uSand: P.sand, uNoise: P.noise, uUnits: [uw, uh] })), lines = linesOf(strokes, uw * SCALE, uh * SCALE, (x, y) => (L.mask?.[Math.max(0, Math.min(L.mh - 1, Math.floor(y / SCALE * L.mk))) * L.mw + Math.max(0, Math.min(L.mw - 1, Math.floor(x / SCALE * L.mk)))] ?? 1) > 0.5), sh = new PIXI.Sprite(L.shadeRT), body = new PIXI.Container();
   sh.scale.set(2); sh.tint = 0xffffff; sh.alpha = 0.42; lines.scale.set(z); body.scale.set(z); for (const p of list) { const s = spriteOf(P, p); if (s) body.addChild(s); }
-  all.addChild(ground, lines, sh, body); r.render(all, { renderTexture: L.rt, clear: true }); all.destroy({ children: true });
+  all.addChild(ground, lines, sh, body); r.render(all, { renderTexture: L.rt, clear: true }); all.destroy({ children: true }); geom.destroy();
   L.key = key; L.stamp++; L.list = list;
   return L.rt;
 }
@@ -192,12 +195,18 @@ export function paintedPixels(width = 1200) {
 }
 
 /* ---------------------------------------------------------------- a new scene from a painted map */
-export async function createPaintedScene(baseId = "icandores") {
+export async function createPaintedScene(baseId = null) {
   if (!game.user.isGM) return;
-  const b = await loadBase(baseId), src = `${DIR}${baseId}.webp`, W = b.units[0] * 3, H = b.units[1] * 3, km = 0.6;   // Tarlan's own scale: 0.6 km per unit
+  baseId ??= await foundry.applications.api.DialogV2.wait({
+    window: { title: "Painted map" }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
+    content: "<p>This makes a <b>new scene</b> built from separate pieces: every mountain, forest and town can be moved. Your current map is not touched.</p><p>The continent has all of Tarlan. The region is smaller and sharper up close.</p>",
+    buttons: [{ action: "tarlan", label: "The whole continent", icon: "fa-solid fa-earth-europe", default: true }, { action: "icandores", label: "Icandores and Khaledin", icon: "fa-solid fa-mountain" }], rejectClose: false
+  }).catch(() => null);
+  if (!["tarlan", "icandores"].includes(baseId)) return;
+  const b = await loadBase(baseId), src = `${DIR}${baseId}.webp`, px = b.px ?? 3, W = b.units[0] * px, H = b.units[1] * px, km = 0.6;   // Tarlan's own scale: 0.6 km per unit
   const n = game.scenes.filter?.(s => s.name?.startsWith(`${b.label} (painted)`)).length ?? 0;
   const scene = await Scene.create({
-    name: `${b.label} (painted)${n ? ` ${n + 1}` : ""}`, background: { src }, width: W, height: H, padding: 0, tokenVision: false, fog: { exploration: false }, grid: { type: 0, size: 100, distance: +(km / 3 * 100).toFixed(2), units: "km" },
+    name: `${b.label} (painted)${n ? ` ${n + 1}` : ""}`, background: { src }, width: W, height: H, padding: 0, tokenVision: false, fog: { exploration: false }, grid: { type: 0, size: 100, distance: +(km / px * 100).toFixed(2), units: "km" },
     flags: { [MODULE_ID]: { painted: { base: baseId, rev: 1, cells: {}, land: null }, mapRole: "world", enabled: true,
       calibration: { a: km, b: 0, tx: b.origin[0] * km, ty: b.origin[1] * km, refWidth: b.units[0], presetId: null, ignore: [] },
       atlas: { places: b.places, strokes: b.strokes, corruption: null, power: 1, reach: 0, spread: null, areas: [], lords: [], wards: [], hidden: {} } } }
@@ -213,7 +222,7 @@ export async function createPaintedScene(baseId = "icandores") {
 
 /** Where the land is, for whatever must stop at the shore. */
 export async function paintedLand(scene) {
-  const f = paintedOf(scene), b = await loadBase(f.base), [w, h] = b.units;
+  const f = paintedOf(scene), b = await loadBase(f.base), [w, h] = b.units.map(n => Math.round(n * (b.mask ?? 1)));
   const land = live?.id === scene.id && live.mask ? live.mask : maskFrom(f.land ? await image(f.land) : b.landImg, w, h);
   return { land, w, h };
 }

@@ -247,7 +247,7 @@ async function analysePainted(scene) {
     if (readPainted.stamp !== stamp) { clearTimeout(readTimer); readTimer = setTimeout(() => { if (paintedNow()?.id !== scene.id || draftNow()) return; const old = readPainted; readPainted = null; applySeasons().then(() => { for (const t of [old?.A, old?.B]) t?.destroy(true); }); }, 1200); }
     return readPainted;
   }
-  const px = paintedPixels(1200), img = Object.assign(px, { naturalWidth: px.width, naturalHeight: px.height });
+  const px = paintedPixels(paintedNow().units[0] > 1500 ? 2048 : 1200), img = Object.assign(px, { naturalWidth: px.width, naturalHeight: px.height });
   return readPainted = Object.assign(await analyse(`painted:${scene.id}`, null, img), { id: scene.id, stamp });
 }
 async function analyse(src, profile = null, given = null) {

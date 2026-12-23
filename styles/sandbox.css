@@ -671,7 +671,7 @@ body.ts-moment-on #tarlan-sandbox-chronicle { opacity: 0; pointer-events: none; 
 #tarlan-sandbox-chronicle.painting { width: min(600px, calc(100vw - 40px)); }
 
 /* ------------------------------------------------------------------ Atelier */
-.ts-atelier-thumb { display: block; width: 48px; height: 48px; background-size: 384px 288px; background-repeat: no-repeat; flex: none; }
+.ts-atelier-thumb { display: block; width: 48px; height: 48px; background-size: 384px 336px; background-repeat: no-repeat; flex: none; }
 .tarlan-sandbox.ts-atelier .ts-atelier-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .tarlan-sandbox.ts-atelier .ts-atelier-grid button { width: 100%; height: 56px; min-height: 56px; padding: 0; display: flex; align-items: center; justify-content: center; background: rgba(150, 156, 112, .28); border: 1px solid var(--em-line); border-radius: 6px; cursor: pointer; }
 .tarlan-sandbox.ts-atelier .ts-atelier-grid button:hover { background: rgba(150, 156, 112, .5); }

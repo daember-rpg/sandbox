@@ -43,10 +43,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       chronicle: () => import("./chronicle-bar.js").then(C => C.toggle()),
       guide: () => import("./guide.js").then(G => G.open()),
       atelier: function () { this.close(); Atelier.show(); },
-      paintedNew: async () => {
-        const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: "Try the painted map" }, content: "<p>This makes a new scene with the region of Icandores and Khaledin built from separate pieces. Your current map is not touched.</p>" }).catch(() => false);
-        if (ok) await createPaintedScene();
-      },
+      paintedNew: () => createPaintedScene(),
       stageDone: () => import("./chronicle-bar.js").then(C => C.stopPainting()),
       playerView: () => togglePlayerView(),
       undo: () => undoLast(),

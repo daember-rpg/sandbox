@@ -13,7 +13,7 @@ const TOOLS = [
   { id: "erase", label: "Erase", icon: "fa-solid fa-eraser", hint: "Rub out every piece under the brush. The land stays." }
 ];
 const FAMILIES = { mountain: "Mountains", hill: "Hills", tree: "Trees", wood: "Woods", town: "Towns" };
-const NAMES = { spine: "Diagonal range", mesa: "Table mountain", foothills1: "Foothills", foothills2: "Low hill", crag: "Green crag", walled: "Walled town", khaledin: "Khaledin", woodhouse: "House in the woods", mixedwood: "Mixed wood", shore1: "Windswept tree", shore2: "Windswept tree" };
+const NAMES = { desertcity: "Desert city", snowpeak: "Snowy peak", harbor: "Harbour town", blackfort: "Black fortress", canyon: "Canyon", spine: "Diagonal range", mesa: "Table mountain", foothills1: "Foothills", foothills2: "Low hill", crag: "Green crag", walled: "Walled town", khaledin: "Khaledin", woodhouse: "House in the woods", mixedwood: "Mixed wood", shore1: "Windswept tree", shore2: "Windswept tree" };
 const label = (n) => NAMES[n] ?? n.replace(/(\d+)$/, " $1").replace("wood", " wood").replace(/^./, c => c.toUpperCase());
 
 /** The Atelier: the pieces of a painted map, and the tools that move them. */
