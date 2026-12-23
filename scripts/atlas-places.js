@@ -239,6 +239,15 @@ export function hitPlace(pt) {
   return best;
 }
 /** Move a marker while it is dragged (saved on release). */
+/** The name written on the map under a point, following its angle (towns' seals don't count). */
+export function hitName(pt) {
+  for (const { c, place } of [...sprites.values()].reverse()) {
+    const t = c.children[0]; if (!c.visible || !isText(place.type) || !t) continue;
+    const a = -(place.angle ?? 0) * Math.PI / 180, dx = pt.x - c.x, dy = pt.y - c.y, x = dx * Math.cos(a) - dy * Math.sin(a), y = dx * Math.sin(a) + dy * Math.cos(a), b = t.getLocalBounds();
+    if (x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height) return place;
+  }
+  return null;
+}
 export function nudge(id, pt) { const s = sprites.get(id); if (s) s.c.position.set(pt.x, pt.y); }
 
 /** Open whatever the place is linked to (a journal, a page, an actor — e.g. from Persona). */

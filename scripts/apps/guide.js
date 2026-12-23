@@ -70,7 +70,7 @@ const LESSONS = [
 ];
 const FOR_PLAYERS = { id: "player", icon: "fa-compass", title: "A living map", about: "What you can do here", steps: [
   { title: "It moves with the world", text: "The seasons turn on this map, night falls, and what happens in the campaign leaves its trace. Drag with the right button to look around, and scroll to come closer." },
-  { title: "Touch things", text: "Click a town to open what is known about it. If there is corruption, rest your pointer inside it and wait. If there is a circle of runes, rest your pointer on its seal: your character may be able to read it." },
+  { title: "Touch things", text: "Rest your pointer on the coast, a forest or the mountains and listen (volume in the module settings). Click a town to open what is known about it. If there is corruption, rest your pointer inside it and wait. If there is a circle of runes, rest your pointer on its seal: your character may be able to read it." },
   { title: "Look back", text: "The <b>Chronicle</b> takes you to any past day of the campaign. Open it with this button or <b>Shift+T</b>, then drag the handle or press play.", target: control("chronicle"), done: () => Chronicle.isOpen(), help: () => Chronicle.open() }
 ] };
 

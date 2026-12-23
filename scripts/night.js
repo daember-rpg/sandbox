@@ -27,7 +27,8 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 /** How dark the world's clock says it is (0–1). Days are longer in summer, shorter in winter. */
 export function clockNight() {
   if ((lens && lens.mode !== "practice") || !seasonsLive()) return 0;                       // no living calendar on this map: its hour means nothing
-  const h = (((game.time?.worldTime ?? 0) % DAY) + DAY) % DAY / 3600, s = seasonState();
+  let into = null; try { into = game.modules.get("foundry-kronos")?.api?.getDate?.()?.secondsIntoDay; } catch { /* no calendar yet */ }   // its midnight, not the world clock's
+  const h = (Number.isFinite(into) ? into : (((game.time?.worldTime ?? 0) % DAY) + DAY) % DAY) / 3600, s = seasonState();
   const sun = s ? { summer: 1, winter: -1, spring: (s.p - 0.5) * 1.2, autumn: (0.5 - s.p) * 1.2 }[s.season] ?? 0 : 0;
   const rise = 6.5 - sun * 1.2, set = 19 + sun * 1.6;
   return 1 - smooth(rise - 0.8, rise + 0.8, h) * (1 - smooth(set - 0.8, set + 1, h));
@@ -46,6 +47,8 @@ function glowTexture() {
 }
 function seeded(id) { let h = 2166136261; for (const c of String(id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296; }
 
+/** How dark it is on the map right now, by the calendar or by the scene. */
+export const nightNow = () => Math.max(clockNight(), sceneDark());
 export function teardownNight() {
   if (tick) canvas?.app?.ticker?.remove(tick); tick = null;
   if (tint && !tint.destroyed) tint.destroy(); tint = null;

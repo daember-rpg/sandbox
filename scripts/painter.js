@@ -3,14 +3,15 @@
  * While something is being done the map is painted from a draft; letting go saves it with the scene.
  */
 import { MODULE_ID } from "./constants.js";
-import { mapRect } from "./atlas.js";
+import { mapRect, atlasOf, saveAtlas, newId, simplify } from "./atlas.js";
+import { hitName, previewPlace, drawPlaces } from "./atlas-places.js";
 import { applySeasons } from "./seasons.js";
 import { setCartoTool } from "./atlas-tools.js";
-import { FLAG, SCALE, paintedOf, paintedNow, loadPack, loadBase, piecesOf, cellOf, pack1, spriteOf, maskURL } from "./painted.js";
+import { FLAG, SCALE, paintedOf, paintedNow, loadPack, loadBase, piecesOf, cellOf, pack1, spriteOf, maskURL, cliffsOf, depthOf, byDepth } from "./painted.js";
 
-export const painter = { tool: null, piece: "peak1", family: "mountain", trees: "mixed", size: 100, brush: 28, picked: null };
+export const painter = { tool: null, piece: "peak1", family: "mountain", trees: "mixed", size: 100, brush: 28, picked: null, name: null };
 const listeners = new Set(); export const onPainter = (fn) => listeners.add(fn); const emit = () => { for (const f of listeners) f(); };
-let draft = null, stamp = 0, P = null, units = [800, 640], busy = null, ghost = null, ring = null, frame = null, undo = [];
+let draft = null, stamp = 0, maskStamp = 0, P = null, units = [800, 640], busy = null, ghost = null, ring = null, frame = null, undo = [];
 export const draftNow = (scene = canvas?.scene) => draft && draft.sceneId === scene?.id ? draft : null;
 export const canUndoPaint = () => undo.length > 0;
 
@@ -18,7 +19,7 @@ const el = () => canvas?.app?.view ?? canvas?.app?.canvas;
 const at = (e) => { const p = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY }), r = mapRect(); return { x: (p.x - r.x) / r.width * units[0], y: (p.y - r.y) / r.height * units[1] }; };
 const unitPx = () => mapRect().width / units[0];
 const family = (p) => P.pieces[P.names[p[0]]]?.f;
-const setDraft = (d) => { draft = d ? { ...d, sceneId: canvas.scene.id, stamp: ++stamp } : null; };
+const setDraft = (d, coastMoved = false) => { if (d?.mask && coastMoved) maskStamp = ++stamp; draft = d ? { ...d, sceneId: canvas.scene.id, stamp: ++stamp, maskStamp } : null; };
 let painting = false, again = false;
 /** Repaint from the draft, never more than one at a time. */
 async function repaint() { if (painting) { again = true; return; } painting = true; try { do { again = false; await applySeasons(); } while (again); } finally { painting = false; } }
@@ -41,10 +42,28 @@ async function commit(list, mask = null, { remember = true } = {}) {
   await scene.update(up); setDraft(null); await repaint(); emit();
 }
 export async function undoPaint() {
-  const u = undo.pop(), scene = canvas.scene, f = paintedOf(scene); if (!u || u.scene !== scene.id || !f) return ui.notifications.info("Nothing to undo.");
+  const u = undo.pop(), scene = canvas.scene, f = paintedOf(scene);
+  if (u?.places && u.scene === scene.id) { await saveAtlas(a => { a.places = u.places; }, scene); return emit(); }
+  if (u?.strokes && u.scene === scene.id && f) { await saveAtlas(a => { a.strokes = [...a.strokes.filter(s => s.kind !== "cliff"), ...u.strokes]; }, scene); await scene.update({ [`flags.${MODULE_ID}.${FLAG}.gone`]: u.gone }); return emit(); }
+  if (!u || u.scene !== scene.id || !f) return ui.notifications.info("Nothing to undo.");
   const up = { [`flags.${MODULE_ID}.${FLAG}.land`]: u.land, [`flags.${MODULE_ID}.${FLAG}.rev`]: (f.rev ?? 0) + 1 };
   for (const k of new Set([...Object.keys(f.cells ?? {}), ...Object.keys(u.cells)])) up[`flags.${MODULE_ID}.${FLAG}.cells.${k}`] = u.cells[k] ?? null;
   pick(null); await scene.update(up); emit();
+}
+
+/* ---------------------------------------------------------------- cliffs */
+const rememberCliffs = () => { undo.push({ scene: canvas.scene.id, strokes: atlasOf().strokes.filter(s => s.kind === "cliff"), gone: [...(paintedOf().gone ?? [])] }); };
+async function addCliff(path, flip) {
+  const uv = simplify(path.flatMap(p => [p.x / units[0], p.y / units[1]]), .7 / units[0]).map(n => +n.toFixed(5)); if (uv.length < 6) return ui.notifications.info("Draw a longer line for the cliff to follow.");
+  rememberCliffs(); await saveAtlas(a => { a.strokes.push({ id: newId(), kind: "cliff", h: Math.round(16 * painter.size / 100), flip, pts: uv }); }, canvas.scene); emit();
+}
+/** Cliffs the eraser passed over. Those the map came with are only marked as gone, so undo can bring them back. */
+async function rubCliffs(path) {
+  const scene = canvas.scene, b = await loadBase(paintedOf(scene).base), R = painter.brush, hits = cliffsOf(scene, b).filter(s => { for (let i = 0; i < s.pts.length; i += 2) { const x = s.pts[i] * units[0], y = s.pts[i + 1] * units[1]; if (path.some(q => Math.hypot(q.x - x, q.y - y - (s.h ?? 16) * .4) < R)) return true; } return false; });
+  if (!hits.length) return 0; rememberCliffs(); const ids = new Set(hits.map(s => s.id)), base = (b.cliffs ?? []).filter(c => ids.has(c.id)).map(c => c.id);
+  if (hits.length > base.length) await saveAtlas(a => { a.strokes = a.strokes.filter(s => !ids.has(s.id)); }, scene);
+  if (base.length) await scene.update({ [`flags.${MODULE_ID}.${FLAG}.gone`]: [...(paintedOf(scene).gone ?? []), ...base] });
+  return hits.length;
 }
 
 /* ---------------------------------------------------------------- tools */
@@ -66,7 +85,7 @@ function hit(list, q) {
   }
   return null;
 }
-export function pick(p) { painter.picked = p ? [...p] : null; drawFrame(); emit(); }
+export function pick(p) { painter.picked = p ? [...p] : null; painter.name = null; drawFrame(); emit(); }
 function drawFrame() {
   if (frame && !frame.destroyed) frame.destroy(); frame = null;
   const p = painter.picked; if (!p || !P || !canvas?.ready) return;
@@ -75,10 +94,22 @@ function drawFrame() {
   frame.lineStyle({ width: 4 * z, color: 0x1c1512, alpha: .55 }).drawRoundedRect(x - w / 2, y - h, w, h, 6 * z); frame.lineStyle({ width: 2 * z, color: 0xf3c27a }).drawRoundedRect(x - w / 2, y - h, w, h, 6 * z);
   canvas.interface.addChild(frame);
 }
+function boxOf(p) { const m = P.pieces[P.names[p[0]]], w = p[3] / 10, h = m ? w * m.r[3] / m.r[2] : w; return [p[1] / 10 - w / 2, p[2] / 10 - h, p[1] / 10 + w / 2, p[2] / 10]; }
+const meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+/** Push the chosen piece past the next one it overlaps: in front of it, or behind it. */
+export async function shiftPicked(front) {
+  const old = painter.picked; if (!old) return; const list = (await piecesOf()).sort(byDepth(P)), i = list.findIndex(p => p.join() === old.join()); if (i < 0) return pick(null);
+  const me = list[i], b = boxOf(me), d = depthOf(P, me), other = (front ? list.slice(i + 1) : list.slice(0, i).reverse()).find(q => P.names[q[0]] !== "canyon" && meet(b, boxOf(q)));
+  if (!other) return ui.notifications.info(front ? "Nothing stands in front of it." : "Nothing stands behind it.");
+  const next = [...me.slice(0, 5), Math.round((me[5] ?? 0) + depthOf(P, other) - d + (front ? 1 : -1))]; list[i] = next; pick(next); await commit(list);
+}
 function clearGhost() { if (ghost && !ghost.destroyed) ghost.destroy({ children: true }); ghost = null; }
 function showGhost(p, alpha = 1) {
   clearGhost(); if (!P) return; ghost = new PIXI.Container(); ghost.eventMode = "none"; ghost.zIndex = 1000; const r = mapRect(); ghost.position.set(r.x, r.y); ghost.scale.set(unitPx() / SCALE); ghost.alpha = alpha;
-  const sh = spriteOf(P, p, true), s = spriteOf(P, p); if (!s) return; sh.alpha = .42; ghost.addChild(sh, s); canvas.interface.addChild(ghost);
+  const sh = spriteOf(P, p, true), s = spriteOf(P, p); if (!s) return; sh.alpha = .42; ghost.addChild(sh, s);
+  // whatever stands in front of it is drawn over it again, so it slips behind as it will when let go
+  const b = boxOf(p), d = depthOf(P, p); for (const q of (busy?.list ?? paintedNow()?.list ?? [])) if (q !== busy?.piece && depthOf(P, q) > d && meet(b, boxOf(q))) { const t = spriteOf(P, q); if (t) ghost.addChild(t); }
+ canvas.interface.addChild(ghost);
 }
 function drawRing(q, color = 0xf3c27a) {
   if (!ring || ring.destroyed) { ring = new PIXI.Graphics(); ring.eventMode = "none"; ring.zIndex = 1002; canvas.interface.addChild(ring); }
@@ -119,6 +150,16 @@ function coast(mask, q, add) {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const a = Math.atan2(y - q.y, x - q.x), r = R * (.93 + .05 * Math.sin(a * 5 + q.x * .11 / mk) + .035 * Math.sin(a * 9 + q.y * .13 / mk)); if (Math.hypot(x - q.x, y - q.y) < r) mask[y * W + x] = add ? 1 : 0; }
 }
 
+/* ---------------------------------------------------------------- names */
+const placesNow = () => atlasOf().places;
+const rememberNames = () => { undo.push({ scene: canvas.scene.id, places: structuredClone(placesNow()) }); if (undo.length > 40) undo.shift(); };
+export const pickedName = () => painter.name ? placesNow().find(p => p.id === painter.name) ?? null : null;
+export async function changeName(ch) {
+  const id = painter.name; if (!id) return; rememberNames(); if (!ch) painter.name = null;
+  await saveAtlas(a => { const i = a.places.findIndex(p => p.id === id); if (i < 0) return; if (ch) Object.assign(a.places[i], ch); else a.places.splice(i, 1); }, canvas.scene); emit();
+}
+export const tryName = (ch) => { if (painter.name) previewPlace(painter.name, ch); };
+
 /* ---------------------------------------------------------------- what the panel does with the chosen piece */
 export async function changePicked(fn) {
   const old = painter.picked; if (!old) return; const list = await piecesOf(), i = list.findIndex(p => p.join() === old.join()); if (i < 0) return pick(null);
@@ -131,13 +172,17 @@ export function registerPainter() {
   const swallow = (e) => { e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault(); }, on = (e) => painter.tool && canvas?.ready && e.target === el();
   window.addEventListener("pointerdown", async (e) => {
     if (!on(e) || e.button !== 0 || !paintedOf()) return; swallow(e); if (busy) return;
+    if (painter.tool === "move") {
+      const pt = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY }), name = hitName(pt);
+      if (name) { busy = { tool: "name", name, from: pt, moved: false, copy: e.altKey }; painter.picked = null; painter.name = name.id; drawFrame(); emit(); return; }
+    }
     const q = at(e), me = busy = { q, tool: painter.tool, alt: e.altKey, path: [q], moved: false, up: false };
-    const list = await piecesOf(); if (busy !== me) return; { const flat = P.names.indexOf("canyon"); list.sort((a, b) => (b[0] === flat) - (a[0] === flat) || a[2] - b[2]); } me.list = list;
+    const list = await piecesOf(); if (busy !== me) return; list.sort(byDepth(P)); me.list = list;
     if (me.tool === "move") { const p = hit(list, q); me.piece = p; pick(p); if (!p) busy = null; }
     else if (me.tool === "place") { list.push(newPiece(painter.piece, q.x, q.y, width(painter.piece))); busy = null; clearGhost(); await commit(list); return; }
     else if (me.tool === "forest") { me.n = me.alt ? rubTrees(list, q) : grow(list, q); setDraft({ pieces: list }); repaint(); }
     else if (me.tool === "erase") { me.n = rub(list, q); if (me.n) { setDraft({ pieces: list }); repaint(); } }
-    else if (me.tool === "land" || me.tool === "sea") { const m = paintedNow()?.mask; if (!m) { busy = null; return; } me.mask = Float32Array.from(m); coast(me.mask, q, (me.tool === "land") !== me.alt); setDraft({ pieces: list, mask: me.mask }); repaint(); }
+    else if (me.tool === "land" || me.tool === "sea") { const m = paintedNow()?.mask; if (!m) { busy = null; return; } me.mask = Float32Array.from(m); coast(me.mask, q, (me.tool === "land") !== me.alt); setDraft({ pieces: list, mask: me.mask }, true); repaint(); }
     if (me.up) finish(me);
   }, { capture: true });
   const rubTrees = (list, q) => { const R = painter.brush, keep = list.filter(p => !["tree", "wood"].includes(family(p)) || Math.hypot(p[1] / 10 - q.x, p[2] / 10 - 5 - q.y) > R), n = list.length - keep.length; list.length = 0; list.push(...keep); return n; };
@@ -145,32 +190,43 @@ export function registerPainter() {
     if (!painter.tool || !canvas?.ready || !P) return; const q = at(e), over = e.target === el(), b = busy;
     if (["forest", "erase", "land", "sea"].includes(painter.tool)) drawRing(over || b ? q : null, painter.tool === "erase" ? 0xe0634c : painter.tool === "sea" ? 0x7fc0d6 : 0xf3c27a); else if (ring && !ring.destroyed) ring.clear();
     if (painter.tool === "place" && !b) { if (over) showGhost(newPiece(painter.piece, q.x, q.y, width(painter.piece)), .75); else clearGhost(); }
-    if (painter.tool === "move" && !b && over) el().style.cursor = hit(paintedNow()?.list ?? [], q) ? "grab" : "";
+    if (painter.tool === "move" && !b && over) el().style.cursor = hitName(canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY })) || hit(paintedNow()?.list ?? [], q) ? "grab" : "";
+    if (b?.tool === "name") {
+      swallow(e); const pt = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY }), r = mapRect(), du = (pt.x - b.from.x) / r.width, dv = (pt.y - b.from.y) / r.height;
+      if (!b.moved && Math.hypot(pt.x - b.from.x, pt.y - b.from.y) * canvas.stage.scale.x < 3) return; b.moved = true; b.to = { u: +(b.name.u + du).toFixed(5), v: +(b.name.v + dv).toFixed(5) }; previewPlace(b.name.id, b.to); return;
+    }
     if (!b?.list) return; swallow(e);
     if (b.tool === "move" && b.piece) {
       if (!b.moved && Math.hypot(q.x - b.q.x, q.y - b.q.y) < 1.2) return;
       if (!b.moved) { b.moved = true; b.from = [...b.piece]; if (!b.alt) { setDraft({ pieces: b.list.filter(p => p !== b.piece) }); repaint(); } }
-      b.next = [b.from[0], Math.round(b.from[1] + (q.x - b.q.x) * 10), Math.round(b.from[2] + (q.y - b.q.y) * 10), b.from[3], b.from[4]]; showGhost(b.next); painter.picked = b.next; drawFrame(); return;
+      b.next = [b.from[0], Math.round(b.from[1] + (q.x - b.q.x) * 10), Math.round(b.from[2] + (q.y - b.q.y) * 10), ...b.from.slice(3, 5)]; showGhost(b.next); painter.picked = b.next; drawFrame(); return;
     }
-    const last = b.path.at(-1), step = b.tool === "range" ? 3 : painter.brush * .3; if (Math.hypot(q.x - last.x, q.y - last.y) < step) return; b.path.push(q);
+    const last = b.path.at(-1), step = b.tool === "range" || b.tool === "cliff" ? 3 : painter.brush * .3; if (Math.hypot(q.x - last.x, q.y - last.y) < step) return; b.path.push(q);
     if (b.tool === "forest") { b.n += b.alt ? rubTrees(b.list, q) : grow(b.list, q); setDraft({ pieces: b.list }); repaint(); }
     if (b.tool === "erase") { const n = rub(b.list, q); b.n += n; if (n) { setDraft({ pieces: b.list }); repaint(); } }
-    if (b.tool === "land" || b.tool === "sea") { const d = Math.hypot(q.x - last.x, q.y - last.y), n = Math.ceil(d / (painter.brush * .3)); for (let i = 1; i <= n; i++) coast(b.mask, { x: last.x + (q.x - last.x) * i / n, y: last.y + (q.y - last.y) * i / n }, (b.tool === "land") !== b.alt); setDraft({ pieces: b.list, mask: b.mask }); repaint(); }
-    if (b.tool === "range") { const r = mapRect(), k = unitPx(); if (!ring || ring.destroyed) drawRing(null); ring.clear(); ring.lineStyle({ width: 5 / canvas.stage.scale.x, color: 0xf3c27a, alpha: .9 }); b.path.forEach((p, i) => ring[i ? "lineTo" : "moveTo"](r.x + p.x * k, r.y + p.y * k)); }
+    if (b.tool === "land" || b.tool === "sea") { const d = Math.hypot(q.x - last.x, q.y - last.y), n = Math.ceil(d / (painter.brush * .3)); for (let i = 1; i <= n; i++) coast(b.mask, { x: last.x + (q.x - last.x) * i / n, y: last.y + (q.y - last.y) * i / n }, (b.tool === "land") !== b.alt); setDraft({ pieces: b.list, mask: b.mask }, true); repaint(); }
+    if (b.tool === "range" || b.tool === "cliff") { const r = mapRect(), k = unitPx(); if (!ring || ring.destroyed) drawRing(null); ring.clear(); ring.lineStyle({ width: 5 / canvas.stage.scale.x, color: 0xf3c27a, alpha: .9 }); b.path.forEach((p, i) => ring[i ? "lineTo" : "moveTo"](r.x + p.x * k, r.y + p.y * k)); }
   }, { capture: true });
   async function finish(b) {
     busy = null; ring?.destroyed || ring?.clear();
+    if (b.tool === "name") {
+      if (!b.moved) return; if (!b.copy) return changeName(b.to);
+      rememberNames(); const id = newId(); painter.name = id; await saveAtlas(a => { a.places.push({ ...b.name, ...b.to, id, link: null }); }, canvas.scene); return emit();
+    }
     if (b.tool === "move") { if (!b.moved) return; const list = b.alt ? [...b.list, b.next] : b.list.map(p => p === b.piece ? b.next : p); await commit(list); clearGhost(); pick(b.next); return; }
+    if (b.tool === "cliff") return addCliff(b.path, b.alt);
+    if (b.tool === "erase") await rubCliffs(b.path);
     if (b.tool === "range") { const add = range(b.path); if (!add.length) return ui.notifications.info("Draw a longer line for the mountains to follow."); await commit([...b.list, ...add]); return; }
     if (b.tool === "land" || b.tool === "sea") return commit(b.list, b.mask);
     if (b.n) return commit(b.list); setDraft(null);
   }
-  window.addEventListener("pointerup", (e) => { const b = busy; if (!b || e.button !== 0) return; swallow(e); if (!b.list) { b.up = true; return; } finish(b); }, { capture: true });
+  window.addEventListener("pointerup", (e) => { const b = busy; if (!b || e.button !== 0) return; swallow(e); if (b.tool === "name") return finish(b); if (!b.list) { b.up = true; return; } finish(b); }, { capture: true });
   window.addEventListener("keydown", (e) => {
     if (!painter.tool || e.target?.matches?.("input, textarea, select, [contenteditable]")) return;
-    if ((e.key === "Delete" || e.key === "Backspace") && painter.picked) { swallow(e); changePicked(() => null); }
+    if ((e.key === "Delete" || e.key === "Backspace") && painter.name) { swallow(e); changeName(null); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && painter.picked) { swallow(e); changePicked(() => null); }
     else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") { swallow(e); undoPaint(); }
-    else if (e.key === "Escape") { swallow(e); if (painter.picked) pick(null); else setPainter(null); }
+    else if (e.key === "Escape") { swallow(e); if (painter.picked || painter.name) pick(null); else setPainter(null); }
   }, { capture: true });
   Hooks.on("canvasPan", () => { if (painter.picked) drawFrame(); });
 }

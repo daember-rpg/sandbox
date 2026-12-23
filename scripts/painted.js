@@ -20,8 +20,8 @@ const image = async (src) => { const i = new Image(); i.crossOrigin = "anonymous
 const texture = (img, wrap = false) => new PIXI.Texture(new PIXI.BaseTexture(img, { scaleMode: PIXI.SCALE_MODES.LINEAR, mipmap: wrap ? PIXI.MIPMAP_MODES.ON : PIXI.MIPMAP_MODES.ON, wrapMode: wrap ? PIXI.WRAP_MODES.REPEAT : PIXI.WRAP_MODES.CLAMP }));
 export async function loadPack() {
   return pack ??= (async () => {
-    const [meta, img, grass, sand] = await Promise.all([fetch(DIR + "pack.json").then(r => r.json()), image(DIR + "pack.webp"), image(DIR + "grass.jpg"), image(DIR + "sand.jpg")]);
-    const t = texture(img), out = { names: meta.names, pieces: {}, size: meta.size, thumbs: DIR + "thumbs.webp", grass: texture(grass, true), sand: texture(sand, true), noise: noiseTexture() };
+    const [meta, img, grass, sand, cliff] = await Promise.all([fetch(DIR + "pack.json").then(r => r.json()), image(DIR + "pack.webp"), image(DIR + "grass.jpg"), image(DIR + "sand.jpg"), image(DIR + "cliff.webp")]);
+    const t = texture(img), out = { names: meta.names, pieces: {}, size: meta.size, thumbs: DIR + "thumbs.webp", grass: texture(grass, true), sand: texture(sand, true), cliff: texture(cliff, true), noise: noiseTexture() };
     for (const [n, p] of Object.entries(meta.pieces)) out.pieces[n] = { ...p, tex: new PIXI.Texture(t.baseTexture, new PIXI.Rectangle(...p.r)), shade: new PIXI.Texture(t.baseTexture, new PIXI.Rectangle(...p.s)) };
     return out;
   })().catch(err => { pack = null; throw err; });
@@ -45,6 +45,14 @@ function noiseTexture() {
 
 /* ---------------------------------------------------------------- pieces as data */
 export const cellOf = (p) => `${Math.floor(p[1] / 10 / CELL)}_${Math.floor(p[2] / 10 / CELL)}`;
+/**
+ * Who stands in front. Things are ordered by where they touch the ground, and a broad thing touches it
+ * around its middle, not at its front corner: a tree beside a town's near wall is in front of it, a tree
+ * past its middle is behind. The sixth number of a piece, if it has one, is the GM's own push forward or back.
+ */
+const FOOT = { town: 2, wood: 1.1, mountain: 1.3, hill: 1.5 };          // tenths of the width, in tenths of a unit
+export const depthOf = (P, p) => P.names[p[0]] === "canyon" ? -1e6 + p[2] : p[2] - (FOOT[P.pieces[P.names[p[0]]]?.f] ?? 0) * p[3] / 10 + (p[5] ?? 0);
+export const byDepth = (P) => (p, q) => depthOf(P, p) - depthOf(P, q) || p[1] - q[1];
 export const pack1 = (list) => list.map(p => p.join(",")).join(";");
 const unpack1 = (s) => s ? s.split(";").map(q => q.split(",").map(Number)) : [];
 /** Every piece of a scene: [name, x of its middle, y of its foot, width, mirrored]. */
@@ -130,12 +138,61 @@ void main() {
 }`;
 let live = null;     // { id, key, rt, shadeRT, ground, units, … } for the scene on screen
 export const paintedNow = () => live;
-export function dropPainted() { if (!live) return; const l = live; live = null; for (const t of [l.rt, l.shadeRT, l.shore]) if (t && !t.baseTexture?.destroyed) t.destroy(true); }
+export function dropPainted() { if (!live) return; const l = live; live = null; l.vec?.destroy({ children: true }); for (const t of [l.rt, l.shadeRT, l.shore]) if (t && !t.baseTexture?.destroyed) t.destroy(true); }
 
 function strokePath(pts, W, H) {                      // corners rounded twice, like every line on these maps
   let P = []; for (let i = 0; i < pts.length; i += 2) P.push([pts[i] * W, pts[i + 1] * H]);
   for (let k = 0; k < 3; k++) { const Q = [P[0]]; for (let i = 0; i < P.length - 1; i++) { const [a, b] = [P[i], P[i + 1]]; Q.push([a[0] * .75 + b[0] * .25, a[1] * .75 + b[1] * .25], [a[0] * .25 + b[0] * .75, a[1] * .25 + b[1] * .75]); } Q.push(P.at(-1)); P = Q; }
   return P;
+}
+/** The cliffs of a scene: those the map came with, unless taken away, and those drawn on it. */
+export function cliffsOf(scene, b, f = paintedOf(scene)) {
+  const gone = new Set(f?.gone ?? []);
+  return [...(b.cliffs ?? []).filter(c => !gone.has(c.id)), ...atlasOf(scene).strokes.filter(s => s.kind === "cliff")];
+}
+const CLIFF_VERT = `attribute vec2 aVertexPosition; attribute vec2 aUv; attribute vec2 aLight; uniform mat3 translationMatrix, projectionMatrix; varying vec2 vUv, vLight;
+void main() { vUv = aUv; vLight = aLight; gl_Position = vec4((projectionMatrix * translationMatrix * vec3(aVertexPosition, 1.0)).xy, 0.0, 1.0); }`;
+const CLIFF_FRAG = `precision mediump float; varying vec2 vUv, vLight; uniform sampler2D uWall; uniform float uShade;
+void main() {
+  if (uShade > 0.5) { float a = (1.0 - vUv.y) * (1.0 - vUv.y) * 0.5 * vLight.y; gl_FragColor = vec4(vec3(0.17, 0.20, 0.13) * a, a); return; }
+  vec4 c = texture2D(uWall, vec2(vUv.x, clamp(vUv.y, 0.01, 0.99)));            // premultiplied, like every texture here
+  float cool = clamp(1.0 - vLight.x, 0.0, 1.0); gl_FragColor = vec4(c.rgb * vLight.x * mix(vec3(1.0), vec3(0.93, 0.98, 1.08), cool), c.a);
+}`;
+const seedOf = (id) => { let s = 7; for (const ch of String(id)) s = (s * 31 + ch.charCodeAt(0)) % 2147483647; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
+/**
+ * A cliff follows its line. The ground drops on one side, the one that faces us most: there the wall shows
+ * its full height; along the flanks it narrows, and where it runs out only a crack is left, as on the old map.
+ */
+function cliffMesh(P, s, uw, uh) {
+  const rnd = seedOf(s.id), H = (s.h ?? 16), raw = strokePath(s.pts, uw, uh), pts = [raw[0]]; let len = 0;
+  for (const p of raw) { const q = pts.at(-1), d = Math.hypot(p[0] - q[0], p[1] - q[1]), n = Math.floor(d / 2.2); for (let i = 1; i <= n; i++) pts.push([q[0] + (p[0] - q[0]) * i / n, q[1] + (p[1] - q[1]) * i / n]); }
+  if (pts.length < 4) return null;
+  // an edge broken by nature: slow bays, small notches
+  const a = rnd() * 6, b = rnd() * 6, wob = (t) => Math.sin(t * .21 + a) * 1.1 + Math.sin(t * .53 + b) * .7, N = pts.length, at = [0]; for (let i = 1; i < N; i++) at.push(len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const nrm = pts.map((_, i) => { const p = pts[Math.max(0, i - 3)], q = pts[Math.min(N - 1, i + 3)], d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [-(q[1] - p[1]) / d, (q[0] - p[0]) / d]; });
+  const side = (nrm.reduce((t, n) => t + n[1], 0) >= 0 ? 1 : -1) * (s.flip ? -1 : 1), top = [], low = [], light = [], tall = [];
+  for (let i = 0; i < N; i++) {
+    const nx = nrm[i][0] * side, ny = nrm[i][1] * side, end = Math.min(1, Math.min(at[i], len - at[i]) / Math.min(26, len * .3)), t = end * end * (3 - 2 * end), face = Math.max(0, ny), w = wob(at[i]);
+    const h = H * t * (.34 + .66 * Math.pow(face, .7)) * (ny < -.3 ? .35 : 1) * (.92 + .16 * Math.sin(at[i] * .13 + b));
+    top.push([pts[i][0] + nx * w, pts[i][1] + ny * w]); low.push([top[i][0] + nx * h * .42, top[i][1] + h * (.30 + .70 * face)]); tall.push(h); light.push(1.04 - .20 * Math.max(0, nx) * (1 - face * .5) + .05 * Math.max(0, -nx));
+  }
+  const S = SCALE, build = (A, B, shade) => {
+    const v = [], uv = [], li = [], ix = []; for (let i = 0; i < N; i++) { v.push(A[i][0] * S, A[i][1] * S, B[i][0] * S, B[i][1] * S); const u = at[i] / (H * 8); uv.push(u, 0, u, 1); const k = Math.min(1, tall[i] / (H * .5)); li.push(light[i], k, light[i], k); if (i) { const j = i * 2; ix.push(j - 2, j - 1, j, j - 1, j + 1, j); } }
+    const g = new PIXI.Geometry().addAttribute("aVertexPosition", v, 2).addAttribute("aUv", uv, 2).addAttribute("aLight", li, 2).addIndex(ix); return new PIXI.Mesh(g, PIXI.Shader.from(CLIFF_VERT, CLIFF_FRAG, { uWall: P.cliff, uShade: shade ? 1 : 0 }));
+  };
+  const c = new PIXI.Container(), foot = low.map((p, i) => [p[0] - (p[0] - top[i][0]) * .15, p[1] - tall[i] * .14]), cast = foot.map((p, i) => [p[0] + tall[i] * .34, p[1] + tall[i] * .5 + .4]);
+  c.addChild(build(foot, cast, true));
+  // the crack along the whole edge, with short side cracks running into the high ground
+  const g = new PIXI.Graphics(), run = (width, color, alpha, dx, dy) => { g.lineStyle({ width: width * S, color, alpha, cap: PIXI.LINE_CAP.ROUND, join: PIXI.LINE_JOIN.ROUND }); g.moveTo((top[0][0] + dx) * S, (top[0][1] + dy) * S); for (const p of top) g.lineTo((p[0] + dx) * S, (p[1] + dy) * S); };
+  run(2.1, 0x2b241d, .16, 0, .2); run(1.4, 0x2b241d, .42, 0, .2); run(.7, 0x1d1815, .75, 0, .1);
+  g.lineStyle({ width: .55 * S, color: 0x2b241d, alpha: .7, cap: PIXI.LINE_CAP.ROUND });
+  for (let d = 6; d < len; d += 9 + rnd() * 17) { const i = at.findIndex(q => q >= d); if (i < 1) continue; let [x, y] = top[i], ang = Math.atan2(-nrm[i][1] * side, -nrm[i][0] * side) + (rnd() - .5) * 1.7; g.moveTo(x * S, y * S); for (let k = 0; k < 3; k++) { ang += (rnd() - .5) * 1.1; x += Math.cos(ang) * (1.2 + rnd() * 1.6); y += Math.sin(ang) * (1 + rnd() * 1.3); g.lineTo(x * S, y * S); } }
+  c.addChild(g, build(top, low, false));
+  // what fell from it lies at its foot
+  const rock = P.pieces.boulders; for (let d = 8 + rnd() * 8; d < len - 6; d += 9 + rnd() * 20) { const i = at.findIndex(q => q >= d); if (i < 0 || tall[i] < H * .45) continue; const r = new PIXI.Sprite(rock.tex), w = (5 + rnd() * 7) * Math.min(1.3, H / 18); r.anchor.set(.5, 1); r.scale.set(w * S / rock.r[2] * (rnd() < .5 ? -1 : 1), w * S / rock.r[2]); r.position.set((low[i][0] + (rnd() - .5) * 4) * S, (low[i][1] + 1 + rnd() * 2.4) * S); r.tint = 0xd2d6da; c.addChild(r); }
+  // sunlit grass along the brink
+  const e = new PIXI.Graphics(); e.lineStyle({ width: .8 * S, color: 0xe6dcae, alpha: .38, cap: PIXI.LINE_CAP.ROUND, join: PIXI.LINE_JOIN.ROUND }); let on = false; for (let i = 0; i < N; i++) { const p = top[i], q = [p[0] * S, (p[1] - .35) * S]; if (tall[i] > H * .3) { on ? e.lineTo(...q) : e.moveTo(...q); on = true; } else on = false; } c.addChild(e);
+  return c;
 }
 function linesOf(strokes, W, H, dry) {
   const g = new PIXI.Graphics(), S = SCALE, style = (width, color, alpha) => g.lineStyle({ width, color, alpha, cap: PIXI.LINE_CAP.ROUND, join: PIXI.LINE_JOIN.ROUND });
@@ -158,32 +215,80 @@ export function spriteOf(P, p, shade = false) {
   else { s.scale.set(p[4] ? -k : k, k); s.anchor.set(0.5, 1); }
   s.position.set(x, y); return s;
 }
+/** The shore again, but only around what changed: everything farther than the field reaches stays as it was. */
+function patchShore(L, mask, box) {
+  const reach = Math.ceil(142 * L.mk) + 2, x0 = Math.max(0, box[0] - reach), y0 = Math.max(0, box[1] - reach), x1 = Math.min(L.mw, box[2] + reach + 1), y1 = Math.min(L.mh, box[3] + reach + 1);
+  const X0 = Math.max(0, x0 - reach), Y0 = Math.max(0, y0 - reach), X1 = Math.min(L.mw, x1 + reach), Y1 = Math.min(L.mh, y1 + reach), w = X1 - X0, h = Y1 - Y0;
+  if (w * h > L.mw * L.mh * .6) { L.field = shoreField(mask, L.mw, L.mh, 1 / L.mk); return [0, 0, L.mw, L.mh]; }
+  const part = new Float32Array(w * h); for (let y = 0; y < h; y++) part.set(mask.subarray((Y0 + y) * L.mw + X0, (Y0 + y) * L.mw + X1), y * w);
+  const px = shoreField(part, w, h, 1 / L.mk); for (let y = y0; y < y1; y++) L.field.set(px.subarray(((y - Y0) * w + x0 - X0) * 4, ((y - Y0) * w + x1 - X0) * 4), (y * L.mw + x0) * 4);
+  return [x0, y0, x1, y1];
+}
+const QUALITY = { full: 1, balanced: 0.75, light: 0.5 };
+export function registerPaintedSetting(redraw) {
+  game.settings.register(MODULE_ID, "paintedDetail", {
+    name: "Painted maps: detail", hint: "How finely painted maps are drawn on this screen. Lower it if your computer struggles; others are not affected.",
+    scope: "client", config: true, type: String, default: "balanced", choices: { full: "Full", balanced: "Balanced", light: "Light" }, onChange: redraw
+  });
+}
+const quality = () => { try { return QUALITY[game.settings.get(MODULE_ID, "paintedDetail")] ?? 0.75; } catch { return 0.75; } };
+const grow = (a, b) => a && b ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : a ?? b;
+/** The ground a piece can touch, its shadow included, in map units. */
+function reachOf(P, p) { const m = P.pieces[P.names[p[0]]], w = p[3] / 10, h = m ? w * m.r[3] / m.r[2] : w, x = p[1] / 10, y = p[2] / 10; return [x - w * .62, y - h * 1.04, x + w * .62 + h * .8, y + h * .45 + 2]; }
+const touches = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+/** What the season's layer still has to repaint: "all", nothing (null) or a rectangle in map units. Asking clears it. */
+export function takeDirty() { const d = live?.dirty ?? null; if (live) live.dirty = null; return d; }
+/** A container that draws only inside a rectangle of its target: the graphics card never touches the rest. */
+export function onlyWithin(box, x, y, w, h) { const g = new PIXI.Graphics(); g.beginFill(0xffffff).drawRect(x, y, w, h).endFill(); box.addChild(g); box.mask = g; return box; }
 /**
  * The scene's painted texture, brought up to date. `draft` (from the tools) stands in for what is saved:
- * { pieces, mask } while something is being moved or painted.
+ * { pieces, mask } while something is being moved or painted. Only the part that changed is drawn again.
  */
 export async function paintedTexture(scene, draft = null) {
   const f = paintedOf(scene); if (!f?.base) return null;
   const [P, b] = await Promise.all([loadPack(), loadBase(f.base)]), r = canvas.app.renderer, [uw, uh] = b.units;
-  const max = r.gl?.getParameter(r.gl.MAX_TEXTURE_SIZE) ?? 8192, W = Math.min(max, Math.round(uw * (b.tex ?? SCALE))), H = Math.round(W * uh / uw), z = W / (uw * SCALE);
-  if (live?.id !== scene.id || live.rt.baseTexture?.destroyed) { dropPainted(); live = { id: scene.id, rt: PIXI.RenderTexture.create({ width: W, height: H }), shadeRT: PIXI.RenderTexture.create({ width: Math.ceil(W / 2), height: Math.ceil(H / 2) }), units: b.units, mask: null, mw: Math.round(uw * (b.mask ?? 1)), mh: Math.round(uh * (b.mask ?? 1)), mk: b.mask ?? 1, landKey: null, key: null, stamp: 0 }; }
-  const L = live, a = atlasOf(scene), strokes = a.strokes.filter(s => layerOn(a, s.kind === "road" ? "roads" : "rivers"));
-  const landKey = draft?.mask ? `d${draft.stamp}` : f.land ?? b.land, key = `${landKey.length}${landKey.slice(-40)}|${draft ? `d${draft.stamp}` : f.rev ?? 0}|${JSON.stringify(strokes)}`;
+  const max = r.gl?.getParameter(r.gl.MAX_TEXTURE_SIZE) ?? 8192, W = Math.min(max, Math.round(uw * (b.tex ?? SCALE) * quality() / 4) * 4), H = Math.round(W * uh / uw), z = W / (uw * SCALE);
+  if (live?.id !== scene.id || live.rt.baseTexture?.destroyed || live.rt.width !== W) { dropPainted(); live = { id: scene.id, rt: PIXI.RenderTexture.create({ width: W, height: H }), shadeRT: PIXI.RenderTexture.create({ width: Math.ceil(W / 2), height: Math.ceil(H / 2) }), units: b.units, mask: null, mw: Math.round(uw * (b.mask ?? 1)), mh: Math.round(uh * (b.mask ?? 1)), mk: b.mask ?? 1, landKey: null, key: null, stamp: 0, dirty: "all" }; }
+  const L = live, a = atlasOf(scene), strokes = a.strokes.filter(s => s.kind === "cliff" || layerOn(a, s.kind === "road" ? "roads" : "rivers"));
+  const landKey = draft?.mask ? `d${draft.maskStamp ?? draft.stamp}` : `${(f.land ?? b.land).length}${(f.land ?? b.land).slice(-40)}`, vecKey = `${JSON.stringify(strokes)}|${(f.gone ?? []).join()}`, key = `${landKey}|${draft ? `d${draft.stamp}` : f.rev ?? 0}|${vecKey}`;
   if (key === L.key) return L.rt;
+  let box = null, all = !L.key;                       // in map units: what has to be drawn again
   if (landKey !== L.landKey) {
     const mask = draft?.mask ?? maskFrom(f.land ? await image(f.land) : b.landImg, L.mw, L.mh);
     if (live !== L) return null;
-    L.mask = mask; L.shore?.destroy(true); L.shore = PIXI.Texture.fromBuffer(shoreField(mask, L.mw, L.mh, 1 / L.mk), L.mw, L.mh, { scaleMode: PIXI.SCALE_MODES.LINEAR }); L.landKey = landKey;
+    let ch = null; if (L.shown) { let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1; for (let y = 0, i = 0; y < L.mh; y++) for (let x = 0; x < L.mw; x++, i++) if ((mask[i] > .5) !== (L.shown[i] > .5)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; } if (x1 >= 0) ch = [x0, y0, x1, y1]; }
+    if (!L.shown) { L.field = shoreField(mask, L.mw, L.mh, 1 / L.mk); L.shore = PIXI.Texture.fromBuffer(L.field, L.mw, L.mh, { scaleMode: PIXI.SCALE_MODES.LINEAR }); }
+    else if (ch) { const q = patchShore(L, mask, ch); if (L.shore.baseTexture.resource.data !== L.field) L.shore.baseTexture.resource.data = L.field; L.shore.baseTexture.update(); box = grow(box, q.map((n, i) => n / L.mk + (i < 2 ? -3 : 3))); L.vecKey = null; }
+    L.mask = mask; L.shown = Float32Array.from(mask); L.landKey = landKey;
   }
   const list = draft?.pieces ?? await piecesOf(scene); if (live !== L) return null;
-  const flat = P.names.indexOf("canyon"), low = (p) => p[0] === flat ? 1 : 0; list.sort((p, q) => low(q) - low(p) || p[2] - q[2] || p[1] - q[1]);
-  const shades = new PIXI.Container(); shades.scale.set(z / 2); for (const p of list) { const s = spriteOf(P, p, true); if (s) shades.addChild(s); }
-  r.render(shades, { renderTexture: L.shadeRT, clear: true }); shades.destroy({ children: true });
-  const all = new PIXI.Container(), geom = new PIXI.Geometry().addAttribute("aVertexPosition", [0, 0, W, 0, W, H, 0, H], 2).addAttribute("aUv", [0, 0, 1, 0, 1, 1, 0, 1], 2).addIndex([0, 1, 2, 0, 2, 3]),
-    ground = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uShore: L.shore, uGround: b.groundTex, uGrass: P.grass, uSand: P.sand, uNoise: P.noise, uUnits: [uw, uh] })), lines = linesOf(strokes, uw * SCALE, uh * SCALE, (x, y) => (L.mask?.[Math.max(0, Math.min(L.mh - 1, Math.floor(y / SCALE * L.mk))) * L.mw + Math.max(0, Math.min(L.mw - 1, Math.floor(x / SCALE * L.mk)))] ?? 1) > 0.5), sh = new PIXI.Sprite(L.shadeRT), body = new PIXI.Container();
-  sh.scale.set(2); sh.tint = 0xffffff; sh.alpha = 0.42; lines.scale.set(z); body.scale.set(z); for (const p of list) { const s = spriteOf(P, p); if (s) body.addChild(s); }
-  all.addChild(ground, lines, sh, body); r.render(all, { renderTexture: L.rt, clear: true }); all.destroy({ children: true }); geom.destroy();
-  L.key = key; L.stamp++; L.list = list;
+  list.sort(byDepth(P));
+  if (L.list && !all) { // compare what stands there now with what stood there before
+    const was = new Map(); for (const s of L.sig) was.set(s, (was.get(s) ?? 0) + 1); const now = [];
+    for (const p of list) { const s = p.join(); now.push(s); const n = was.get(s) ?? 0; if (n) was.set(s, n - 1); else box = grow(box, reachOf(P, p)); }
+    for (const [s, n] of was) if (n > 0) box = grow(box, reachOf(P, s.split(",").map(Number))); L.sig = now;
+  } else L.sig = list.map(p => p.join());
+  if (vecKey !== L.vecKey) {
+    if (L.vecKey !== null && L.vecText !== vecKey) all = true; L.vec?.destroy({ children: true });
+    const v = L.vec = new PIXI.Container(), dry = (x, y) => (L.mask?.[Math.max(0, Math.min(L.mh - 1, Math.floor(y / SCALE * L.mk))) * L.mw + Math.max(0, Math.min(L.mw - 1, Math.floor(x / SCALE * L.mk)))] ?? 1) > 0.5;
+    v.addChild(linesOf(strokes, uw * SCALE, uh * SCALE, dry)); for (const s of cliffsOf(scene, b, f)) { const m = cliffMesh(P, s, uw, uh); if (m) v.addChild(m); }
+    v.scale.set(z); if (L.vecText !== undefined && L.vecText !== vecKey) all = true; L.vecKey = L.vecText = vecKey;
+  }
+  if (all) box = [0, 0, uw, uh];
+  if (!box) { L.key = key; L.list = list; return L.rt; }
+  box = [Math.max(0, Math.floor(box[0]) - 1), Math.max(0, Math.floor(box[1]) - 1), Math.min(uw, Math.ceil(box[2]) + 1), Math.min(uh, Math.ceil(box[3]) + 1)];
+  if (box[2] > box[0] && box[3] > box[1]) {
+    const k = W / uw, near = all ? list : list.filter(p => touches(reachOf(P, p), box)), px = (q) => [Math.floor(box[0] * k * q), Math.floor(box[1] * k * q), Math.ceil((box[2] - box[0]) * k * q) + 1, Math.ceil((box[3] - box[1]) * k * q) + 1];
+    const wipe = new PIXI.Container(), shades = new PIXI.Container(), clear = new PIXI.Graphics(), hb = px(.5); shades.scale.set(z / 2); for (const p of near) { const s = spriteOf(P, p, true); if (s) shades.addChild(s); }
+    clear.blendMode = PIXI.BLEND_MODES.ERASE; clear.beginFill(0xffffff).drawRect(...hb).endFill(); wipe.addChild(clear, shades); if (!all) onlyWithin(wipe, ...hb);
+    r.render(wipe, { renderTexture: L.shadeRT, clear: all }); wipe.destroy({ children: true });
+    const top = new PIXI.Container(), geom = new PIXI.Geometry().addAttribute("aVertexPosition", [0, 0, W, 0, W, H, 0, H], 2).addAttribute("aUv", [0, 0, 1, 0, 1, 1, 0, 1], 2).addIndex([0, 1, 2, 0, 2, 3]),
+      ground = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uShore: L.shore, uGround: b.groundTex, uGrass: P.grass, uSand: P.sand, uNoise: P.noise, uUnits: [uw, uh] })), sh = new PIXI.Sprite(L.shadeRT), body = new PIXI.Container();
+    sh.scale.set(2); sh.alpha = 0.42; body.scale.set(z); for (const p of near) { const s = spriteOf(P, p); if (s) body.addChild(s); }
+    top.addChild(ground, L.vec, sh, body); if (!all) onlyWithin(top, ...px(1)); r.render(top, { renderTexture: L.rt, clear: all }); top.removeChild(L.vec); top.destroy({ children: true }); geom.destroy();
+    L.dirty = all || L.dirty === "all" ? "all" : grow(L.dirty, box); L.stamp++;
+  }
+  L.key = key; L.list = list;
   return L.rt;
 }
 /** The painted map as a small canvas, for whatever needs to read its colours (what is sea, forest, rock). */

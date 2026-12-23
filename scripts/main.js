@@ -33,7 +33,8 @@ import { registerMomentSettings, momentIn, onMoment, teardownMoment, tellMoment 
 import { atlasOf, today } from "./atlas.js";
 import { Atelier } from "./apps/atelier.js";
 import { registerPainter, stopPainter } from "./painter.js";
-import { createPaintedScene } from "./painted.js";
+import { createPaintedScene, registerPaintedSetting } from "./painted.js";
+import { registerSoundscape } from "./soundscape.js";
 import * as Guide from "./apps/guide.js";
 import * as Chronicle from "./apps/chronicle-bar.js";
 import { registerChronicle, chronicleOnly } from "./chronicle.js";
@@ -60,6 +61,8 @@ Hooks.once("init", () => {
   registerDarknessEye();
   registerNightSetting();
   registerPainter();
+  registerPaintedSetting(() => applySeasons());
+  registerSoundscape();
   registerChronicle();
   registerBattle();
   Guide.registerGuide();

@@ -233,21 +233,38 @@ async function analyseProfile(src, profile) {
     B[o] = protect[i] * 255; B[o + 1] = clamp01((landB[i] - 0.08) * 3) * water[i] * 255; B[o + 2] = blurL[i] * 255; B[o + 3] = land[i] * 255;
   }
   const opts = { width: w, height: h, scaleMode: PIXI.SCALE_MODES.LINEAR, alphaMode: PIXI.ALPHA_MODES.NO_PREMULTIPLIED_ALPHA };
-  const res = { A: PIXI.Texture.fromBuffer(A, w, h, opts), B: PIXI.Texture.fromBuffer(B, w, h, opts), w, h, land };
+  const res = { A: PIXI.Texture.fromBuffer(A, w, h, opts), B: PIXI.Texture.fromBuffer(B, w, h, opts), w, h, land, px: A };
   if (draft) for (const [q, m] of masks) if (q.startsWith(src + "|") && m.draft) { m.A.destroy(true); m.B.destroy(true); masks.delete(q); }
   res.draft = !!draft; masks.set(key, res);
   return res;
 }
 
 /** A painted map changes under our hands: read it from what is on screen, and again once the painter rests. */
+let ground = null, asking = null;
+/** How much water, forest and rock lies within `r` (a fraction of the map's width) of a point. */
+export function groundAt(u, v, r) {
+  const scene = canvas?.scene; if (!scene) return null;
+  if (ground?.id !== scene.id) {                       // nothing painted on this map yet: read it once, for the ear
+    if (asking !== scene.id) { asking = scene.id; const src = sceneImageSrc(scene); if (src && !paintedOf(scene)) analyse(src, profileFor(scene)).then(m => { if (canvas?.scene?.id === scene.id) ground = { id: scene.id, m }; }).catch(() => null); }
+    return null;
+  }
+  const { px, w, h } = ground.m; if (!px) return null;
+  let n = 0, a = 0, f = 0, k = 0; const R = Math.max(1, r * w);
+  for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
+    if (i * i + j * j > 18) continue; const x = Math.round(u * w + i / 4 * R), y = Math.round(v * h + j / 4 * R); n++;
+    if (x < 0 || y < 0 || x >= w || y >= h) { a += u < 0 || v < 0 ? 0 : 1; continue; }
+    const o = (y * w + x) * 4; a += px[o] / 255; f += px[o + 2] / 255; k += px[o + 3] / 255;
+  }
+  return { water: a / n, forest: f / n, rock: k / n };
+}
 let readPainted = null, readTimer = null;
 async function analysePainted(scene) {
   const live = paintedNow(), stamp = live?.stamp;
   if (readPainted?.id === scene.id) {
-    if (readPainted.stamp !== stamp) { clearTimeout(readTimer); readTimer = setTimeout(() => { if (paintedNow()?.id !== scene.id || draftNow()) return; const old = readPainted; readPainted = null; applySeasons().then(() => { for (const t of [old?.A, old?.B]) t?.destroy(true); }); }, 1200); }
+    if (readPainted.stamp !== stamp) { clearTimeout(readTimer); const again = () => { if (paintedNow()?.id !== scene.id) return; if (painter.tool) { readTimer = setTimeout(again, 3000); return; } const old = readPainted; readPainted = null; applySeasons().then(() => { for (const t of [old?.A, old?.B]) t?.destroy(true); }); }; readTimer = setTimeout(again, 1200); }
     return readPainted;
   }
-  const px = paintedPixels(paintedNow().units[0] > 1500 ? 2048 : 1200), img = Object.assign(px, { naturalWidth: px.width, naturalHeight: px.height });
+  const px = paintedPixels(paintedNow().units[0] > 1500 ? 1440 : 1000), img = Object.assign(px, { naturalWidth: px.width, naturalHeight: px.height });
   return readPainted = Object.assign(await analyse(`painted:${scene.id}`, null, img), { id: scene.id, stamp });
 }
 async function analyse(src, profile = null, given = null) {
@@ -305,7 +322,7 @@ async function analyse(src, profile = null, given = null) {
     B[i * 4] = protect[i] * 255; B[i * 4 + 1] = coast * 255; B[i * 4 + 2] = blurL[i] * 255; B[i * 4 + 3] = land[i] * 255;
   }
   const opts = { width: w, height: h, scaleMode: PIXI.SCALE_MODES.LINEAR, alphaMode: PIXI.ALPHA_MODES.NO_PREMULTIPLIED_ALPHA };
-  const res = { A: PIXI.Texture.fromBuffer(A, w, h, opts), B: PIXI.Texture.fromBuffer(B, w, h, opts), w, h, land };
+  const res = { A: PIXI.Texture.fromBuffer(A, w, h, opts), B: PIXI.Texture.fromBuffer(B, w, h, opts), w, h, land, px: A };
   if (!given) masks.set(src, res);
   return res;
 }
@@ -450,8 +467,10 @@ void main() {
 
 /* ---------------------------------------------------------------- putting it on the map */
 
-import { paintedOf, paintedTexture, paintedNow, paintedPixels, paintedLand, dropPainted } from "./painted.js";
-import { draftNow } from "./painter.js";
+import { paintedOf, paintedTexture, paintedNow, paintedPixels, paintedLand, dropPainted, takeDirty, onlyWithin } from "./painted.js";
+import { draftNow, painter } from "./painter.js";
+/** Another picture on the same mesh, whatever its own size: what is seen keeps its place and extent. */
+const wear = (mesh, tex) => { const w = mesh.width, h = mesh.height; mesh.texture = tex; if (Math.abs(mesh.width - w) > .5) mesh.width = w; if (Math.abs(mesh.height - h) > .5) mesh.height = h; };
 let current = null; // { mesh, original, rt, src }
 let BLANK = null;
 const blank = () => (BLANK && !BLANK.baseTexture?.destroyed) ? BLANK : (BLANK = PIXI.Texture.fromBuffer(new Uint8Array(4), 1, 1));
@@ -475,7 +494,7 @@ function findBackground(src) {
 
 function restore() {
   melting?.stop(true);
-  if (current?.mesh && current.original && !current.mesh.destroyed) current.mesh.texture = current.real;
+  if (current?.mesh && current.original && !current.mesh.destroyed) wear(current.mesh, current.real);
   current?.rt?.destroy(true);
   current = null;
 }
@@ -514,7 +533,7 @@ function dissolve(mesh, from, to, ms) {
     over.alpha = (s - shown) / (1 - shown); shown = s;
     canvas.app.renderer.render(over, { renderTexture: from, clear: false });
   };
-  const stop = (show) => { melting = null; canvas?.app?.ticker?.remove(step); over.destroy(); if (show && !mesh.destroyed) mesh.texture = to; if (from.baseTexture && !from.baseTexture.destroyed) from.destroy(true); };
+  const stop = (show) => { melting = null; canvas?.app?.ticker?.remove(step); over.destroy(); if (show && !mesh.destroyed) wear(mesh, to); if (from.baseTexture && !from.baseTexture.destroyed) from.destroy(true); };
   melting = { stop }; canvas.app.ticker.add(step);
 }
 let busy = false, again = false;
@@ -536,7 +555,7 @@ async function paint() {
   const atlas = scene ? atlasOf(scene) : null;
   const painted = src && paintedOf(scene) ? await paintedTexture(scene, draftNow(scene)) : null;     // a map of pieces draws its own rivers and roads
   if (scene !== canvas?.scene) return;
-  const strokes = atlas && !painted ? atlas.strokes.filter(s => layerOn(atlas, s.kind === "road" ? "roads" : "rivers")) : [];
+  const strokes = atlas && !painted ? atlas.strokes.filter(s => s.kind !== "cliff" && layerOn(atlas, s.kind === "road" ? "roads" : "rivers")) : [];
   const corrupt = atlas && layerOn(atlas, "corruption") && hasCorruption(atlas) ? (atlas.corruption ?? "lords") : null;
   const wmap = scene ? worldOf(scene) : null;
   const wcorrupt = wmap && layerOn(wmap.atlas, "corruption") && layerOn(atlas, "corruption") && hasCorruption(wmap.atlas) ? (wmap.atlas.corruption ?? "lords") : null;
@@ -547,6 +566,7 @@ async function paint() {
   const real = current?.mesh === mesh ? current.real : mesh.texture, original = painted ?? real;
   const profile = profileFor(scene), climate = profile?.climate ?? {};
   const m = painted ? await analysePainted(scene) : await analyse(src, profile);
+  ground = { id: scene.id, m };
 
   const base = original.baseTexture;
   const max = canvas.app.renderer.gl?.getParameter(canvas.app.renderer.gl.MAX_TEXTURE_SIZE) ?? 8192;
@@ -583,7 +603,7 @@ async function paint() {
     .addAttribute("aVertexPosition", [0, 0, W, 0, W, H, 0, H], 2)
     .addAttribute("aUv", [0, 0, 1, 0, 1, 1, 0, 1], 2)
     .addIndex([0, 1, 2, 0, 2, 3]);
-  const shader = PIXI.Shader.from(VERT, FRAG, {
+  const uniforms = {
     uMap: original, uA: m.A, uB: m.B,
     uOrigin: [p0.x, p0.y], uSpan: [p1.x - p0.x, p1.y - p0.y], uWorldTop: worldTop, uWorldH: worldH,
     uSpring: w.spring, uSummer: w.summer, uAutumn: w.autumn, uDepth: w.depth, uMelt: w.melt,
@@ -593,16 +613,22 @@ async function paint() {
     uCorruptW: (wcorrupt && await corruptionTexture(wmap.atlas.corruption, corruptionReach(wmap.atlas), await landMask(wmap.scene).catch(() => null), wardsOf(wmap.atlas, wmap.scene), lordLayers(wmap.atlas))) || blank(), uCorruptPowerW: wcorrupt ? corruptionPower(wmap.atlas) : 0,
     uLayerA: new Float32Array([atlas?.opacity?.rivers ?? 1, atlas?.opacity?.roads ?? 1, atlas?.opacity?.corruption ?? 1]),
     uAreaRect: wcorrupt ? new Float32Array([wmap.area.u0, wmap.area.v0, wmap.area.u1, wmap.area.v1]) : new Float32Array([0, 0, 1, 1])
-  });
-  const quad = new PIXI.Mesh(geom, shader);
-  const rt = PIXI.RenderTexture.create({ width: W, height: H });
-  canvas.app.renderer.render(quad, { renderTexture: rt, clear: true });
-  quad.destroy(); geom.destroy(); decor?.destroy(true);
+  };
+  // a painted map that only changed in one corner: the same picture is touched up there, nothing is made anew
+  const sig = Object.entries(uniforms).map(([k, v]) => `${k}:${v?.baseTexture ? v.baseTexture.uid : ArrayBuffer.isView(v) ? [...v].join() : v}`).join("|"), dirty = painted ? takeDirty() : "all";
+  const keep = painted && !(fade > 0) && !melting && current?.mesh === mesh && current.rt && !current.rt.baseTexture?.destroyed && current.rt.width === W && current.rt.height === H;
+  const part = keep && sig === current.sig && dirty !== "all" ? dirty : "all";
+  if (keep && part === null) { geom.destroy(); decor?.destroy(true); return; }
+  const quad = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, uniforms)), whole = new PIXI.Container(); whole.addChild(quad);
+  if (part !== "all") { const [uw, uh] = paintedNow().units; onlyWithin(whole, Math.floor(part[0] / uw * W), Math.floor(part[1] / uh * H), Math.ceil((part[2] - part[0]) / uw * W) + 1, Math.ceil((part[3] - part[1]) / uh * H) + 1); }
+  const rt = keep ? current.rt : PIXI.RenderTexture.create({ width: W, height: H });
+  canvas.app.renderer.render(whole, { renderTexture: rt, clear: part === "all" });
+  whole.destroy({ children: true }); geom.destroy(); decor?.destroy(true);
 
   melting?.stop(true);                              // a picture still melting settles first
   const old = current?.rt;
-  const melt = fade > 0 && !!old && mesh.texture === old; if (melt) dissolve(mesh, old, rt, fade); else mesh.texture = rt;
+  const melt = fade > 0 && !!old && mesh.texture === old; if (melt) dissolve(mesh, old, rt, fade); else if (mesh.texture !== rt) wear(mesh, rt);
   fade = 0;
-  current = { mesh, original, real, rt, src };
+  current = { mesh, original, real, rt, src, sig };
   if (old && old !== rt && !melt) old.destroy(true);
 }

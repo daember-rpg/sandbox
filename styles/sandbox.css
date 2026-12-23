@@ -671,7 +671,7 @@ body.ts-moment-on #tarlan-sandbox-chronicle { opacity: 0; pointer-events: none; 
 #tarlan-sandbox-chronicle.painting { width: min(600px, calc(100vw - 40px)); }
 
 /* ------------------------------------------------------------------ Atelier */
-.ts-atelier-thumb { display: block; width: 48px; height: 48px; background-size: 384px 336px; background-repeat: no-repeat; flex: none; }
+.ts-atelier-thumb { display: block; width: 48px; height: 48px; background-size: 384px 432px; background-repeat: no-repeat; flex: none; }
 .tarlan-sandbox.ts-atelier .ts-atelier-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .tarlan-sandbox.ts-atelier .ts-atelier-grid button { width: 100%; height: 56px; min-height: 56px; padding: 0; display: flex; align-items: center; justify-content: center; background: rgba(150, 156, 112, .28); border: 1px solid var(--em-line); border-radius: 6px; cursor: pointer; }
 .tarlan-sandbox.ts-atelier .ts-atelier-grid button:hover { background: rgba(150, 156, 112, .5); }
@@ -680,3 +680,7 @@ body.ts-moment-on #tarlan-sandbox-chronicle { opacity: 0; pointer-events: none; 
 .tarlan-sandbox.ts-atelier .ts-atelier-picked { display: flex; align-items: center; gap: 10px; }
 .tarlan-sandbox.ts-atelier .ts-atelier-picked b { flex: 1; font-family: "Cinzel", serif; font-size: 14px; }
 .tarlan-sandbox.ts-atelier .ts-atelier-picked .ts-atelier-thumb { background-color: rgba(150, 156, 112, .28); border-radius: 6px; }
+.tarlan-sandbox.ts-atelier .ts-atelier-picked input[type=text] { flex: 1; min-width: 0; height: 32px; padding: 0 9px; color: var(--em-parchment); background: rgba(0, 0, 0, .28); border: 1px solid var(--em-line); border-radius: 6px; font: 700 14px "Cinzel", serif; }
+.tarlan-sandbox.ts-atelier .ts-atelier-grid { max-height: 300px; overflow-y: auto; }
+.tarlan-sandbox.ts-atelier .ts-atelier-picked .ts-lord-btn { flex: 0 0 32px; width: 32px; }
+.tarlan-sandbox.ts-atelier .ts-atelier-picked b { min-width: 0; line-height: 1.25; }
