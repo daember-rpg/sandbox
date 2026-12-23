@@ -6,6 +6,7 @@ import { MODULE_ID } from "./constants.js";
 import { atlasOf, layerOn, fromUV, mapRect, lens, seesSecrets, visibleOn, wardRadius } from "./atlas.js";
 import { paintedNow, packNow } from "./painted.js";
 import { colorOf } from "./runes.js";
+import { isMapScene } from "./calibration.js";
 import { seasonState, seasonsLive } from "./seasons.js";
 
 /** Lights per kind of place: how many windows, how far they spread, how strong the glow is. */
@@ -35,6 +36,18 @@ export function clockNight() {
   return 1 - smooth(rise - 0.8, rise + 0.8, h) * (1 - smooth(set - 0.8, set + 1, h));
 }
 const sceneDark = () => { const d = canvas?.environment?.darknessLevel ?? canvas?.darknessLevel ?? canvas?.scene?.environment?.darknessLevel ?? 0; return Number.isFinite(d) ? d : 0; };
+
+/**
+ * One night is enough. Kronos turns up the darkness of new scenes, and Foundry then blacks out a map that has
+ * no lamps of its own: nothing is left to tint. Maps follow the clock by themselves, so that is switched off,
+ * once for each map; whoever switches it back on afterwards keeps it.
+ */
+export async function ownNight(scene = canvas?.scene) {
+  if (!scene || !game.user.isGM || !(game.users.activeGM?.isSelf ?? game.users.activeGM?.id === game.user.id) || !on() || !isMapScene(scene) || scene.getFlag(MODULE_ID, "ownNight")) return;
+  const up = { [`flags.${MODULE_ID}.ownNight`]: true };
+  if (game.modules.get("foundry-kronos")?.active && scene.getFlag("foundry-kronos", "darknessControl") === true) { up["flags.foundry-kronos.darknessControl"] = false; up["environment.darknessLevel"] = 0; }
+  await scene.update(up).catch(err => console.warn(`${MODULE_ID} | night`, err));
+}
 
 let tint = null, box = null, tick = null, level = null, dot = null, seen = new Map(), sceneId = null;
 /** A soft round light, drawn once. */
@@ -96,7 +109,7 @@ export function refreshNight(a = atlasOf(), blight = lastBlight) {
     lights.push({ bits, seed: rnd() * 100, out: lost ? 0 : null });
   }
   for (const w of visibleOn("wards")) {               // standing circles shine in the dark
-    if (w.broken || (!all && !w.revealed)) continue;
+    if (w.broken || !w.revealed) continue;
     const at = fromUV(w.u, w.v), R = wardRadius(w), g = new PIXI.Graphics();
     for (const [k, al] of [[0.9, 0.10], [0.5, 0.16], [0.2, 0.35]]) g.lineStyle({ width: unit * k, color: colorOf(w), alpha: al }).drawCircle(at.x, at.y, R);
     g.blendMode = PIXI.BLEND_MODES.ADD; box.addChild(g);

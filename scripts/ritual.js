@@ -9,7 +9,7 @@
  *   GM user      flags.ritual { id, name, script, color, text, secs, wander, people: [{ user, name, tint, rune }], phase, p, at }
  *   each player  flags.hold   { id, on, left }
  */
-import { MODULE_ID } from "./constants.js";
+import { MODULE_ID, SOUND } from "./constants.js";
 import { SCRIPTS, inscriptionOf } from "./runes.js";
 
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -173,7 +173,7 @@ function frame(now) {
 
 /* ---------------------------------------------------------------- its sound: every hand adds a voice */
 let ac = null, voices = null;
-const loud = () => { try { return game.settings.get("core", "globalInterfaceVolume") === 0 ? 0 : clamp(game.settings.get(MODULE_ID, "momentSound") / 100); } catch { return .5; } };
+const loud = () => { if (!SOUND) return 0; try { return game.settings.get("core", "globalInterfaceVolume") === 0 ? 0 : clamp(game.settings.get(MODULE_ID, "momentSound") / 100); } catch { return .5; } };
 const CHORD = [1, 1.5, 2, 2.25, 3, 4, 4.5, 6];
 function wake() { if (!loud()) return; try { ac ??= new AudioContext(); if (ac.state === "suspended") ac.resume(); } catch { ac = null; } }
 function hum(list, p, over) {

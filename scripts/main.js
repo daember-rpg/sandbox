@@ -28,7 +28,7 @@ import { Cartographer } from "./apps/cartographer.js";
 import { Gazetteer } from "./apps/gazetteer.js";
 import { MapSetup, registerMapSetup } from "./apps/map-setup.js";
 import { registerSmokeSetting, registerDarknessEye } from "./atlas-smoke.js";
-import { registerNightSetting } from "./night.js";
+import { registerNightSetting, ownNight } from "./night.js";
 import { registerMomentSettings, momentIn, onMoment, teardownMoment, tellMoment } from "./moments.js";
 import { atlasOf, today } from "./atlas.js";
 import { Atelier } from "./apps/atelier.js";
@@ -132,6 +132,7 @@ Hooks.once("ready", async () => {
 Hooks.on("canvasReady", async () => {
   resumeSeasons();
   applySeasons();
+  setTimeout(ownNight, 1500);
   setCartoTool(null);
   initPlaces();
   Cartographer.refresh();

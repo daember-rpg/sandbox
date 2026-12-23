@@ -366,7 +366,7 @@ export async function createPaintedScene(baseId = null) {
   const n = game.scenes.filter?.(s => s.name?.startsWith(`${b.label} (painted)`)).length ?? 0;
   const scene = await Scene.create({
     name: `${b.label} (painted)${n ? ` ${n + 1}` : ""}`, background: { src }, width: W, height: H, padding: 0, tokenVision: false, fog: { exploration: false }, grid: { type: 0, size: 100, distance: +(km / px * 100).toFixed(2), units: "km" },
-    flags: { [MODULE_ID]: { painted: { base: baseId, rev: 1, cells: {}, land: null }, mapRole: "world", enabled: true,
+    flags: { "foundry-kronos": { darknessControl: false }, [MODULE_ID]: { ownNight: true, painted: { base: baseId, rev: 1, cells: {}, land: null }, mapRole: "world", enabled: true,
       calibration: { a: km, b: 0, tx: b.origin[0] * km, ty: b.origin[1] * km, refWidth: b.units[0], presetId: null, ignore: [] },
       atlas: { places: b.places.map(p => ({ ...p, nameSize: Math.round((p.nameSize ?? 100) * .8) })), strokes: b.strokes, corruption: null, power: 1, reach: 0, spread: null, areas: [], lords: [], wards: [], hidden: {} } } }
   });

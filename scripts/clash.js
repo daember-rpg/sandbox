@@ -116,7 +116,7 @@ export function refreshClash() {
   const all = seesSecrets(), unit = mapRect().width / 100, still = new Map(), under = canvas.interface.children.findIndex(c => c.name === `${MODULE_ID}-places`);
   box = new PIXI.Container(); box.eventMode = "none"; box.name = `${MODULE_ID}-clash`;
   for (const w of visibleOn("wards")) {
-    if (w.broken || (!all && !w.revealed)) continue;
+    if (w.broken || !w.revealed) continue;
     const at = fromUV(w.u, w.v), R = wardRadius(w), t = touchOf(at.x, at.y, R);
     if (Math.max(...t) < 0.08) continue;
     const buf = new Uint8Array(64 * 2 * 4); t.forEach((v, i) => { for (const row of [0, 64]) { const o = (row + i) * 4; buf[o] = Math.round(v * 255); buf[o + 3] = 255; } });

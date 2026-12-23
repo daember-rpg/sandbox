@@ -45,12 +45,12 @@ const LESSONS = [
     pick("ward", "A ritual or an artifact can hold the corruption back.", "Wards"),
     { title: "Raise a circle", text: "Click on the map where it should stand.", map: true, was: () => count("wards"), done: (n) => count("wards") > n },
     { title: "Runes and size", text: "Choose the script, write an inscription the players can decipher, and set the radius. You can also drag the <b>line of the circle</b> on the map.", target: ".ts-ward-hud" },
-    { title: "Show it", text: "<b>Raise it before everyone</b> plays the scene for the table. If the circle breaks one day, this panel is where you say so.", target: '.ts-ward-hud [data-a="raise"]' }
+    { title: "Show it", text: "Until it is raised, only you see it and it holds nothing back. <b>Raise it before everyone</b> plays the scene for the table. <b>Ritual with the players</b> lets them raise it together. If the circle breaks one day, this panel is where you say so.", target: '.ts-ward-hud [data-a="raise"]' }
   ] },
   { id: "chronicle", icon: "fa-timeline", title: "The Chronicle", about: "Look back at the campaign", steps: [
     { title: "Open it", text: "Your players have this button too. Or press <b>Shift+T</b>.", target: control("chronicle"), done: () => Chronicle.isOpen(), help: () => Chronicle.open() },
     { title: "Go back in time", text: "Drag the round handle to the left. The map returns to that day. If the Chronicle is still young, there is little to see yet.", target: ".ts-chr-track", was: () => lens?.mode === "view", done: (w) => !w && lens?.mode === "view" },
-    { title: "It writes itself", text: "Every scene you show on the map leaves a mark here. Use <b>Write</b> to add your own.", target: '#tarlan-sandbox-chronicle [data-c="note"]' },
+    { title: "It writes itself", text: "Every scene you show on the map leaves a mark here. Use <b>Write</b> to add your own, then click the map where it happened.", target: '#tarlan-sandbox-chronicle [data-c="note"]' },
     { title: "The recap", text: "<b>Play for everyone</b> shows the campaign so far to the whole table. A good way to open a session.", target: '#tarlan-sandbox-chronicle [data-c="perform"]' }
   ] },
   { id: "stages", icon: "fa-hourglass-half", title: "Stages of the plague", about: "Paint what is still to come", steps: [
@@ -70,7 +70,7 @@ const LESSONS = [
 ];
 const FOR_PLAYERS = { id: "player", icon: "fa-compass", title: "A living map", about: "What you can do here", steps: [
   { title: "It moves with the world", text: "The seasons turn on this map, night falls, and what happens in the campaign leaves its trace. Drag with the right button to look around, and scroll to come closer." },
-  { title: "Touch things", text: "Rest your pointer on the coast, a forest or the mountains and listen (volume in the module settings). Click a town to open what is known about it. If there is corruption, rest your pointer inside it and wait. If there is a circle of runes, rest your pointer on its seal: your character may be able to read it." },
+  { title: "Touch things", text: "Click a town to open what is known about it. If there is corruption, rest your pointer inside it and wait. If there is a circle of runes, rest your pointer on its seal: your character may be able to read it." },
   { title: "Look back", text: "The <b>Chronicle</b> takes you to any past day of the campaign. Open it with this button or <b>Shift+T</b>, then drag the handle or press play.", target: control("chronicle"), done: () => Chronicle.isOpen(), help: () => Chronicle.open() }
 ] };
 

@@ -132,8 +132,8 @@ function ownWards(a, scene) {
   const widthKm = T ? T.kmPerPx * T.rect.width : 1500;
   const fromPlaces = (a?.places ?? []).filter(p => p.ward && !p.wardBroken && (p.wardKm ?? 0) > 0)
     .map(p => ({ u: p.u, v: p.v, r: p.wardKm / widthKm }));
-  // circles of protection the players won (rituals, artifacts, relics)
-  const circles = (a?.wards ?? []).filter(w => !w.broken && (w.km ?? 0) > 0).map(w => ({ u: w.u, v: w.v, r: w.km / widthKm }));
+  // circles of protection the players won (rituals, artifacts, relics); one the GM has not raised yet holds nothing back
+  const circles = (a?.wards ?? []).filter(w => !w.broken && w.revealed !== false && (w.km ?? 0) > 0).map(w => ({ u: w.u, v: w.v, r: w.km / widthKm }));
   return [...fromPlaces, ...circles];
 }
 

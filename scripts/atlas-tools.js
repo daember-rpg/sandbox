@@ -935,13 +935,13 @@ export async function assignLordActor(id, actor, pt = null) {
   const h = homeOf("lords", id); if (!h) return;
   const l = h.item, fallen = l.alive === false, other = l.actor && l.actor !== actor.uuid;
   if (fallen && !other && l.actor) return restoreLord(id);
-  let show = false;
+  let show = false, line;
   if (fallen || other) {
     const land = landOf(l) || "this land";
     const ask = await askToShow(fallen ? `${actor.name} claims ${land}` : `${actor.name} overthrows ${l.name}`,
-      fallen ? `<p><b>${esc(l.name)}</b> has fallen here. With <b>${esc(actor.name)}</b> the corruption takes the whole area back.</p>` : `<p><b>${esc(actor.name)}</b> rules here from now on, in place of <b>${esc(l.name)}</b>.</p>`, l.revealed && !l.secret);
+      fallen ? `<p><b>${esc(l.name)}</b> has fallen here. With <b>${esc(actor.name)}</b> the corruption takes the whole area back.</p>` : `<p><b>${esc(actor.name)}</b> rules here from now on, in place of <b>${esc(l.name)}</b>.</p>`, l.revealed && !l.secret, fallen ? `claims ${landOf(l) || "the land of the fallen"}` : `overthrows ${l.name}`);
     if (!ask) return;
-    show = ask.show;
+    show = ask.show; line = ask.sub;
   }
   let at = null;
   if (pt) { const { u, v } = toUV(pt); at = homeUV(h, u, v); }
@@ -955,17 +955,20 @@ export async function assignLordActor(id, actor, pt = null) {
     ...(at ? { u: +at.u.toFixed(5), v: +at.v.toFixed(5) } : {}), ...(show ? { revealed: true, secret: false } : other || fallen ? { revealed: false } : {}),
     past: other ? [...(l.past ?? []), { name: l.name, img: l.img, actor: l.actor, fell: fallen, day: fallen ? l.defeatedDay ?? today() : today() }].slice(-12) : l.past ?? [] };
   if (show) {
-    await tellMoment({ kind: "rise", ...await stageOf({ ...h, item: { ...l, ...next } }), grow: fallen, name: actor.name, img: portrait, sub: fallen ? `claims ${next.land || "the land of the fallen"}` : `overthrows ${l.name}` }, h.scene);
+    await tellMoment({ kind: "rise", ...await stageOf({ ...h, item: { ...l, ...next } }), grow: fallen, name: actor.name, img: portrait, sub: line ?? (fallen ? `claims ${next.land || "the land of the fallen"}` : `overthrows ${l.name}`) }, h.scene);
     await turnOf("rise");
   }
   await updateHome("lords", id, next, h);
 }
 /** Everyone watches the corruption break out in the shape it was painted (and meets its lord, if he is to be seen). */
+/** What is read under the name when an area is shown to everyone, unless the GM wrote something else. */
+const areaLine = (l) => { const land = landOf(l); return l.actor ? l.secret ? `takes ${land || "this land"}` : `rules ${land || "this land"}` : land ? "is lost to the corruption" : ""; };
 export async function unleashArea(id) {
   const h = homeOf("lords", id); if (!h) return;
   const l = h.item, land = landOf(l), hidden = !!l.secret, lord = !!l.actor;
   closeAreaHud(); setCartoTool(null);
-  const words = lord ? { name: l.name, img: l.img, sub: hidden ? `takes ${land || "this land"}` : `rules ${land || "this land"}` } : land ? { name: land, sub: "is lost to the corruption" } : { name: "The corruption spreads", sub: "" };
+  const words = lord ? { name: l.name, img: l.img } : { name: land || "The corruption spreads" };
+  words.sub = l.motto ?? areaLine(l);
   const kind = lord ? "rise" : "emerge";
   await tellMoment({ kind, ...await stageOf(h), grow: hidden || !lord, ...words }, h.scene);
   await turnOf(kind);
@@ -983,12 +986,12 @@ async function stageOf(h) {
 export async function defeatLord(id, given = null) {
   const h = given?.home ?? homeOf("lords", id); if (!h) return;
   const l = h.item, days = Number.isFinite(l.cleanseDays) ? l.cleanseDays : LORD_DEFAULTS.cleanseDays;
-  const ask = given ?? await askToShow(`${l.name} is defeated`, `<p>The corruption starts to lift from where he fell and is gone from this area ${days > 0 ? `in <b>${days} days</b>` : "<b>at once</b>"} (change this in the area's panel).</p>`, l.revealed && !l.secret);
+  const ask = given ?? await askToShow(`${l.name} is defeated`, `<p>The corruption starts to lift from where he fell and is gone from this area ${days > 0 ? `in <b>${days} days</b>` : "<b>at once</b>"} (change this in the area's panel).</p>`, l.revealed && !l.secret, `has fallen, and ${landOf(l) || "the land"} begins to heal`);
   if (!ask) return;
-  if (ask.show) { await tellMoment({ kind: "fall", day: l.slain ?? null, ...await stageOf(h), name: l.name, img: l.img, sub: `has fallen — ${landOf(l) || "the land"} begins to heal` }, h.scene); await turnOf("fall"); }
+  if (ask.show) { await tellMoment({ kind: "fall", day: l.slain ?? null, ...await stageOf(h), name: l.name, img: l.img, sub: ask.sub ?? `has fallen, and ${landOf(l) || "the land"} begins to heal` }, h.scene); await turnOf("fall"); }
   await updateHome("lords", id, { alive: false, slain: null, defeatedDay: given?.day ?? l.slain ?? today(), ...(ask.show ? { revealed: true, secret: false } : {}) }, h);
   if (lens) return;
-  if (!ask.show) { const q = await stageOf(h); Hooks.callAll("tarlanSandbox.moment", { kind: "fall", day: l.slain ?? null, name: l.name, img: l.img, sub: `has fallen${landOf(l) ? ` in ${landOf(l)}` : ""}`, u: q.u, v: q.v, hidden: !l.revealed || l.secret }, h.scene); }
+  if (!ask.show) { const q = await stageOf(h); Hooks.callAll("tarlanSandbox.moment", { kind: "fall", day: l.slain ?? null, name: l.name, img: l.img, sub: ask.sub ?? `has fallen${landOf(l) ? ` in ${landOf(l)}` : ""}`, u: q.u, v: q.v, hidden: !l.revealed || l.secret }, h.scene); }
   Hooks.callAll("tarlanSandbox.lordFell", l, h.scene);
   ChatMessage.create({ speaker: { alias: "The Corruption" }, whisper: (ask.show || (l.revealed && !l.secret)) ? [] : ChatMessage.getWhisperRecipients("GM"),
     content: `<p><b>${esc(l.name)} has fallen.</b> The ash begins to lift; day by day the corruption recedes from the land he held.</p>` });
@@ -999,9 +1002,9 @@ export async function setLordProgress(id, pct) {
 }
 export async function restoreLord(id) {
   const h = homeOf("lords", id); if (!h) return;
-  const ask = await askToShow(`${h.item.name} rises again`, "<p>The corruption takes this whole area back.</p>", false);
+  const ask = await askToShow(`${h.item.name} rises again`, "<p>The corruption takes this whole area back.</p>", false, landOf(h.item) ? `rises again in ${landOf(h.item)}` : "rises again");
   if (!ask) return;
-  if (ask.show) { await tellMoment({ kind: "rise", ...await stageOf(h), grow: true, name: h.item.name, img: h.item.img, sub: landOf(h.item) ? `rises again in ${landOf(h.item)}` : "rises again" }, h.scene); await turnOf("rise"); }
+  if (ask.show) { await tellMoment({ kind: "rise", ...await stageOf(h), grow: true, name: h.item.name, img: h.item.img, sub: ask.sub ?? "rises again" }, h.scene); await turnOf("rise"); }
   await updateHome("lords", id, { alive: true, defeatedDay: null, ...(ask.show ? { revealed: true, secret: false } : {}) }, h);
 }
 
@@ -1248,6 +1251,7 @@ function openAreaHud(id, at, keep = false) {
       <button type="button" data-a="secret" class="${l.secret ? "" : "on"}" title="${l.secret ? "Only you see this corruption" : "Players see the corrupted land"}"><i class="fa-solid ${l.secret ? "fa-eye-slash" : "fa-eye"}"></i> The land</button>
       ${l.actor ? `<button type="button" data-a="eye" class="${l.revealed && !l.secret ? "on" : ""}" ${l.secret ? "disabled" : ""} title="${l.revealed ? "Players see the lord's seal" : "Players don't know who rules here"}"><i class="fa-solid ${l.revealed && !l.secret ? "fa-eye" : "fa-eye-slash"}"></i> The lord</button>` : ""}
     </div>
+    ${l.alive === false || staging() ? "" : `<label class="ts-area-land">Under the name <input type="text" name="motto" maxlength="120" value="${esc(l.motto ?? areaLine(l))}" placeholder="nothing" title="What everyone reads when you show it"></label>`}
     ${dead || staging() ? "" : `<button type="button" class="ts-show" data-a="unleash"><i class="fa-solid fa-wand-sparkles"></i> ${l.secret ? "Unleash it before everyone" : l.actor && !l.revealed ? "Reveal its lord to everyone" : "Show it to everyone again"}</button>`}
     <footer>
       ${l.actor ? (dead ? `<button type="button" data-a="restore"><i class="fa-solid fa-rotate-left"></i> Rises again</button>`
@@ -1260,6 +1264,7 @@ function openAreaHud(id, at, keep = false) {
   on('[name="name"]', "change", (e) => updateLord(id, { name: e.target.value.trim() || l.name }));
   on('[data-a="close"]', "click", () => { closeAreaHud(); refreshAreaOverlays(); });
   on('[data-a="unleash"]', "click", () => unleashArea(id));
+  on('[name="motto"]', "change", (e) => updateLord(id, { motto: e.target.value.trim() }));
   on('[name="land"]', "change", (e) => updateLord(id, { land: e.target.value.trim() }));
   on('[data-a="secret"]', "click", () => updateLord(id, { secret: !l.secret }));
   on('[data-a="eye"]', "click", () => updateLord(id, { revealed: !l.revealed }));
@@ -1303,19 +1308,20 @@ function besideWard(id) {
   const x = p.x + R + 300 < window.innerWidth ? p.x + R : p.x - R - 300 > 0 ? p.x - R - 290 : null;
   return x === null ? null : { x, y: p.y - 200 };
 }
+export const WARD_LINE = "The darkness cannot cross this line";
 export async function raiseWard(id) {
   const h = homeOf("wards", id); if (!h) return;
   closeAreaHud();
-  await tellMoment({ kind: "ward", u: h.item.u, v: h.item.v, km: h.item.km, script: scriptOf(h.item), inscription: h.item.inscription ?? null, color: h.item.color ?? null, name: h.item.name, sub: "The darkness cannot cross this line" }, h.scene);
+  await tellMoment({ kind: "ward", u: h.item.u, v: h.item.v, km: h.item.km, script: scriptOf(h.item), inscription: h.item.inscription ?? null, color: h.item.color ?? null, name: h.item.name, sub: h.item.motto ?? WARD_LINE }, h.scene);
   await turnOf("ward");
   await updateHome("wards", id, { revealed: true, broken: false }, h);
 }
 async function toggleWard(id) {
   const h = homeOf("wards", id); if (!h) return;
   if (h.item.broken) return updateWard(id, { broken: false });
-  const ask = await askToShow(`${h.item.name} falls`, "<p>The circle breaks and the corruption may enter again.</p>", h.item.revealed);
+  const ask = await askToShow(`${h.item.name} falls`, "<p>The circle breaks and the corruption may enter again.</p>", h.item.revealed, "The circle is broken");
   if (!ask) return;
-  if (ask.show) { await tellMoment({ kind: "wardfall", u: h.item.u, v: h.item.v, km: h.item.km, script: scriptOf(h.item), inscription: h.item.inscription ?? null, color: h.item.color ?? null, name: h.item.name, sub: "The circle is broken" }, h.scene); await turnOf("wardfall"); }
+  if (ask.show) { await tellMoment({ kind: "wardfall", u: h.item.u, v: h.item.v, km: h.item.km, script: scriptOf(h.item), inscription: h.item.inscription ?? null, color: h.item.color ?? null, name: h.item.name, sub: ask.sub ?? "The circle is broken" }, h.scene); await turnOf("wardfall"); }
   await updateHome("wards", id, { broken: true, ...(ask.show ? { revealed: true } : {}) }, h);
 }
 function openWardHud(id, at, keep = false) {
@@ -1334,6 +1340,7 @@ function openWardHud(id, at, keep = false) {
     <div class="ts-ward-kinds">${kinds}</div>
     <div class="ts-rune-scripts">${Object.entries(SCRIPTS).map(([k, q]) => `<button type="button" data-script="${k}" class="${k === scriptOf(w) ? "on" : ""}" style="--rune:#${(k === scriptOf(w) ? colorOf(w) : q.color).toString(16).padStart(6, "0")}" title="${q.label} runes">${runesSVG(k, "rae", { h: 20 })}<small>${q.label}</small></button>`).join("")}</div>
     <label class="ts-rune-text">The runes say <input type="text" name="inscription" maxlength="90" value="${esc(w.inscription)}" placeholder="${esc(w.name)}"></label>
+    <label class="ts-rune-text">Under its name <input type="text" name="motto" maxlength="120" value="${esc(w.motto ?? WARD_LINE)}" placeholder="nothing" title="What everyone reads when the circle rises"></label>
     <div class="ts-rune-line" style="color:#${colorOf(w).toString(16).padStart(6, "0")}">${runesSVG(scriptOf(w), plain(w.inscription) || w.name, { h: 18 })}</div>
     <div class="ts-rune-tools"><label title="The colour of its light">Light <input type="color" name="color" value="#${colorOf(w).toString(16).padStart(6, "0")}"></label>${w.color ? `<a data-a="uncolor">Default</a>` : "<span></span>"}<button type="button" data-a="alphabet" title="Download this alphabet as a picture, to hand to your players"><i class="fa-solid fa-scroll"></i> Alphabet</button></div>
     <div class="ts-ward-size"><span>Radius</span><input type="range" name="km" min="0" max="1000" step="1" value="${toSlide(w.km, lo, hi)}" aria-label="Radius">
@@ -1343,10 +1350,11 @@ function openWardHud(id, at, keep = false) {
       ${w.item ? `<img src="${esc(w.itemImg)}" alt=""><div><b>${esc(w.itemName)}</b><small>Players click the circle to see it</small></div>`
         : `<i class="fa-solid fa-gem"></i><div><b>Link the artifact</b><small>Drag an item or journal here (optional)</small></div>`}
     </div>
+    ${w.revealed || w.broken || staging() ? "" : `<p class="ts-ward-wait"><i class="fa-solid fa-eye-slash"></i> Not raised yet. Only you see it, and it holds nothing back.</p>`}
     ${w.broken || staging() ? "" : `<button type="button" class="ts-show" data-a="raise"><i class="fa-solid fa-wand-sparkles"></i> Raise it before everyone</button>`}
     ${staging() || practising() ? "" : `<button type="button" class="ts-show ts-ritual-go" data-a="ritual" title="Everyone holds a rune on their own screen, together"><i class="fa-solid fa-hands"></i> Ritual with the players</button>`}
     <footer>
-      <button type="button" data-a="eye" title="${w.revealed ? "Players see it" : "Hidden from players"}"><i class="fa-solid ${w.revealed ? "fa-eye" : "fa-eye-slash"}"></i></button>
+      <button type="button" data-a="eye" title="${w.revealed ? "It stands, and players see it" : "Raise it quietly: players see it and the corruption gives way"}"><i class="fa-solid ${w.revealed ? "fa-eye" : "fa-eye-slash"}"></i></button>
       <button type="button" class="${w.broken ? "" : "kill"}" data-a="fall">${w.broken ? `<i class="fa-solid fa-rotate-left"></i> Restore the ward` : `<i class="fa-solid fa-heart-crack"></i> The ward falls`}</button>
       <button type="button" data-a="delete" title="Remove"><i class="fa-solid fa-trash"></i></button>
     </footer>`;
@@ -1362,6 +1370,7 @@ function openWardHud(id, at, keep = false) {
   on('[data-a="mapsize"]', "click", async () => { closeAreaHud(); setCartoTool(null); (await import("./apps/map-setup.js")).MapSetup.open("size"); });
   for (const b of hud.querySelectorAll("[data-script]")) b.addEventListener("click", () => { lastScript = b.dataset.script; updateWard(id, { script: lastScript, color: null }); });
   on('[name="inscription"]', "input", (e) => { hud.querySelector(".ts-rune-line").innerHTML = runesSVG(scriptOf(w), plain(e.target.value) || w.name, { h: 18 }); });
+  on('[name="motto"]', "change", (e) => updateWard(id, { motto: e.target.value.trim() }));
   on('[name="inscription"]', "change", (e) => updateWard(id, { inscription: e.target.value.trim() }));
   on('[name="color"]', "change", (e) => updateWard(id, { color: e.target.value }));
   on('[data-a="uncolor"]', "click", () => updateWard(id, { color: null }));

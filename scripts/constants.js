@@ -68,3 +68,6 @@ export const PALETTE = {
   ember: 0xb3402a,
   ink: 0x46281a
 };
+
+/** The sounds made in code are resting until recorded ones take their place; only a lord's fall is still heard. */
+export const SOUND = false;

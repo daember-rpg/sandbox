@@ -410,7 +410,7 @@ function putWard(w) {
     const g = new PIXI.Graphics(), lay = layRunes(inscriptionOf(w), R, u);
     if (!broken) g.beginFill(gold, 0.07).drawCircle(0, 0, R).endFill();
     drawRing(g, script, R, u, lay.h, gold, broken ? 0.4 : 1);
-    c.addChild(g);
+    c.addChild(g); if (!w.revealed) c.alpha = 0.5;       // laid out, not raised yet
     // the runes, one by one: a light wanders along the words
     const runes = [];
     lay.runes.forEach((q, i) => {

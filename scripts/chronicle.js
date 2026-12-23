@@ -75,7 +75,8 @@ export async function addEvent(scene, e) {
   await scene.update({ [path("events", id)]: { day: realDay(), kind: "note", name: "", sub: "", u: null, v: null, img: null, pub: true, ...e } });
   return id;
 }
-export const updateEvent = (scene, id, ch) => scene.update({ [path("events", id)]: ch === null ? null : { ...read(scene).events[id], ...ch } });
+/** Only what changed is written, so a name and a place given at the same moment do not undo each other. */
+export const updateEvent = (scene, id, ch) => scene.update(ch === null ? { [path("events", id)]: null } : Object.fromEntries(Object.entries(ch).map(([k, v]) => [path("events", id, k), v])));
 
 /** The whole book, taken along to another map: the update that writes it there in place of what that one had. */
 export function bookFor(from, to) {
@@ -187,6 +188,7 @@ export const wardStage = (s) => plagueless(s) && (s.sort === "ward" || !!(s.ward
 const plagueless = (s) => !(s.lords?.length || s.gone?.length || (s.corruption ?? null) !== (s.corruptionBase ?? null));
 export const stageEmpty = (s) => !(s.wards?.length || s.wardsGone?.length || s.lords?.length || s.gone?.length || (s.corruption ?? null) !== (s.corruptionBase ?? null));
 
+export const tideLine = (s) => s.final ? "nothing is left untouched" : "the corruption advances";
 /** The stage comes: the whole stain moves at once, and from then on it is the map. */
 export async function arrive(scene, id, show) {
   const s = stagesOf(scene).find(x => x.id === id); if (!s || s.done) return;
@@ -200,12 +202,12 @@ export async function arrive(scene, id, show) {
     const k = scene.width / scene.height || 4 / 3, w = box[2] - box[0], h = (box[3] - box[1]) / k;
     where = { u: (box[0] + box[2]) / 2, v: (box[1] + box[3]) / 2, far: +(Math.hypot(w, h) / 2).toFixed(4), r: Math.max(0.12, Math.min(0.4, Math.hypot(w, h) / 2)) };
   }
-  const tale = { kind: "tide", ...where, stage: id, grow: true, name: s.name, over: s.final ? "The end of the land" : null, sub: s.final ? "nothing is left untouched" : "the corruption advances" };
+  const tale = { kind: "tide", ...where, stage: id, grow: true, name: s.name, over: s.final ? "The end of the land" : null, sub: s.motto ?? tideLine(s) };
   // a day of circles: the first one raised, or broken, is the scene
   const before = liveOf(scene).wards, change = wardStage(s) ? next.wards.map(w => ({ w, b: before.find(q => q.id === w.id) })).find(({ w, b }) => !w.broken !== !(b?.broken ?? true)) : null;
   if (wardStage(s)) {
     const w = change?.w, broke = !!w?.broken;
-    const scenes = w ? { kind: broke ? "wardfall" : "ward", u: w.u, v: w.v, km: w.km, script: w.script ?? null, inscription: w.inscription ?? null, color: w.color ?? null, name: w.name === PLAIN ? s.name : w.name, sub: broke ? "The circle is broken" : "The darkness cannot cross this line" } : null;
+    const scenes = w ? { kind: broke ? "wardfall" : "ward", u: w.u, v: w.v, km: w.km, script: w.script ?? null, inscription: w.inscription ?? null, color: w.color ?? null, name: w.name === PLAIN ? s.name : w.name, sub: broke ? "The circle is broken" : w.motto ?? "The darkness cannot cross this line" } : null;
     if (scenes && show) { await tellMoment(scenes, scene); await turnOf(scenes.kind); }
     else if (scenes) Hooks.callAll("tarlanSandbox.moment", { ...scenes, hidden: !w.revealed }, scene);
   }

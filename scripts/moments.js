@@ -6,7 +6,7 @@
  * or at an area map covering that spot — sees the camera travel there, the light or the darkness
  * do its work, and the name appear. Then their view goes back to where it was.
  */
-import { MODULE_ID } from "./constants.js";
+import { MODULE_ID, SOUND } from "./constants.js";
 import { lens, practising, atlasOf, lordLayers, fromUV, mapRect, worldOf, toArea, kmToPx, newId, grownMask, wardsOf } from "./atlas.js";
 import { SCRIPTS, scriptOf, colorOf, inscriptionOf, layRunes, drawGlyph } from "./runes.js";
 import { landMask } from "./seasons.js";
@@ -31,20 +31,21 @@ export function registerMomentSettings() {
     scope: "client", config: true, type: Boolean, default: true
   });
   game.settings.register(MODULE_ID, "momentSound", {
-    name: "Moments: sound", hint: "A deep chord under each Moment (0 = silent).",
+    name: "Sound of a lord's fall", hint: "Heard when a lord is destroyed (0 = silent).",
     scope: "client", config: true, type: Number, default: 50, range: { min: 0, max: 100, step: 5 }
   });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && playing) { e.preventDefault(); e.stopImmediatePropagation(); playing.skip(); } }, { capture: true });
 }
 
-/** GM: ask before something big, with the choice to play it for everyone. → { show } or null */
-export async function askToShow(title, html, show = true) {
+const quote = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+/** GM: ask before something big, with the choice to play it for everyone and the line read under the name (`sub`: what it would say). → { show, sub } or null */
+export async function askToShow(title, html, show = true, sub = null) {
   if (lens && !practising()) return { show: false };                  // painting a stage of the future: nobody watches that
   return foundry.applications.api.DialogV2.wait({
     window: { title }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
-    content: `${html}<label class="ts-check"><input type="checkbox" name="show" ${show ? "checked" : ""}> Everyone watches it happen on the map</label>`,
+    content: `${html}<label class="ts-check"><input type="checkbox" name="show" ${show ? "checked" : ""}> Everyone watches it happen on the map</label>${sub === null ? "" : `<label class="ts-moment-sub">Under the name <input type="text" name="sub" maxlength="120" value="${quote(sub)}" placeholder="nothing"></label>`}`,
     buttons: [
-      { action: "yes", label: "Do it", icon: "fa-solid fa-check", default: true, callback: (_e, b) => ({ show: b.form.elements.show.checked }) },
+      { action: "yes", label: "Do it", icon: "fa-solid fa-check", default: true, callback: (_e, b) => ({ show: b.form.elements.show.checked, ...(sub === null ? {} : { sub: b.form.elements.sub.value.trim() }) }) },
       { action: "no", label: "Not yet", icon: "fa-solid fa-xmark", callback: () => null }
     ], rejectClose: false
   }).then(r => (r && typeof r === "object") ? r : null).catch(() => null);
@@ -340,7 +341,7 @@ function curtain(m, kind, lead) {
 /* ---------------------------------------------------------------- sound, made on the spot */
 let ac = null;
 function chord(kind, pitch = 1) {
-  const vol = setting("momentSound", 50) / 100; if (!(vol > 0)) return;
+  const vol = SOUND || kind === "fall" ? setting("momentSound", 50) / 100 : 0; if (!(vol > 0)) return;
   try {
     ac ??= new (window.AudioContext ?? window.webkitAudioContext)();
     if (ac.state === "suspended") ac.resume();

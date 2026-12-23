@@ -3,13 +3,13 @@
  * leaves and birds in a forest (crickets at night), wind on the heights, and something that is not
  * quite a voice inside the corruption. All of it is made here, on each player's own screen; no files.
  */
-import { MODULE_ID } from "./constants.js";
+import { MODULE_ID, SOUND } from "./constants.js";
 import { isMapScene } from "./calibration.js";
 import { groundAt, seasonState } from "./seasons.js";
 import { blightAtCanvas, mapRect } from "./atlas.js";
 import { nightNow } from "./night.js";
 
-const volume = () => { try { return Math.max(0, Math.min(100, game.settings.get(MODULE_ID, "mapSound"))) / 100; } catch { return 0; } };
+const volume = () => { if (!SOUND) return 0; try { return Math.max(0, Math.min(100, game.settings.get(MODULE_ID, "mapSound"))) / 100; } catch { return 0; } };
 const muted = () => { try { return game.settings.get("core", "globalAmbientVolume") === 0; } catch { return false; } };
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), step = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
@@ -68,8 +68,9 @@ let pointer = null;
 export function registerSoundscape() {
   game.settings.register(MODULE_ID, "mapSound", {
     name: "Sound of the map", hint: "Surf, brooks, forests, wind on the heights and whispers in the corruption, from whatever is under your pointer (0 = silent). Also silent while Foundry's Ambient volume is at zero.",
-    scope: "client", config: true, type: Number, default: 45, range: { min: 0, max: 100, step: 5 }
+    scope: "client", config: SOUND, type: Number, default: 45, range: { min: 0, max: 100, step: 5 }
   });
+  if (!SOUND) return;
   // browsers only let sound start after a click or a key
   const wake = () => { if (ctx || !(volume() > 0) || !canvas?.ready || !isMapScene()) return; try { ctx = new (window.AudioContext ?? window.webkitAudioContext)(); inst = instrument(ctx, ctx.destination); timer = setInterval(tick, 220); } catch (err) { console.warn(`${MODULE_ID} | map sound`, err); } };
   for (const t of ["pointerdown", "keydown"]) window.addEventListener(t, wake, { capture: true, passive: true });
