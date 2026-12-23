@@ -51,6 +51,12 @@ export function saveAtlas(mutator, scene = canvas?.scene) {
   }).catch(err => console.error(`${MODULE_ID} | atlas save`, err));
   return queue;
 }
+/** What was drawn on another map, as a painted map wears it: that one keeps its own lettering, rivers and roads. */
+export function onPainted(atlas, own) {
+  const key = (p) => p.name?.trim().toLowerCase(), names = (own.places ?? []).filter(p => p.type === "name"), known = new Set(names.map(key)), text = (p) => ["label", "sea", "mountain", "name", "note"].includes(p.type);
+  const places = (atlas.places ?? []).filter(p => !(text(p) && known.has(key(p)))).map(p => !text(p) && known.has(key(p)) ? { ...p, nameSpot: "none" } : p);
+  return { ...atlas, places: [...names, ...places], strokes: own.strokes ?? [] };
+}
 export const newId = () => foundry.utils.randomID(10);
 
 /* ---------------------------------------------------------------- corruption over time */
@@ -152,7 +158,7 @@ export const BLIGHT_DEEP = 0.4;   // above this the land is lost: travel slows, 
 export function worldOf(scene = canvas?.scene) {
   if (!scene) return null;
   for (const s of game.scenes) {
-    if (s.id === scene.id) continue;
+    if (s.id === scene.id || s.getFlag(MODULE_ID, "mapRole") === "none") continue;      // a map that was put to rest rules nothing
     const a = s.getFlag(MODULE_ID, FLAG);
     const area = a?.areas?.find(x => x.sceneId === scene.id);
     if (area) return { scene: s, atlas: atlasOf(s), area };

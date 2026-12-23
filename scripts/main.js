@@ -36,6 +36,7 @@ import { registerPainter, stopPainter } from "./painter.js";
 import { createPaintedScene, registerPaintedSetting } from "./painted.js";
 import { registerSoundscape } from "./soundscape.js";
 import { registerTide, refreshTide, teardownTide } from "./tide.js";
+import { registerRitual } from "./ritual.js";
 import * as Guide from "./apps/guide.js";
 import * as Chronicle from "./apps/chronicle-bar.js";
 import { registerChronicle, chronicleOnly } from "./chronicle.js";
@@ -63,6 +64,7 @@ Hooks.once("init", () => {
   registerNightSetting();
   registerPainter();
   registerTide();
+  registerRitual();
   registerPaintedSetting(() => applySeasons());
   registerSoundscape();
   registerChronicle();
@@ -228,6 +230,7 @@ Hooks.on("renderPlayerList", () => { if (explore()) refreshLauncher(); });
 
 Hooks.on("updateUser", (user, changes) => {
   if (!explore()) return;
+  const f = changes.flags?.[MODULE_ID]; if (f && Object.keys(f).every(k => k === "ritual" || k === "hold")) return;     // the ritual keeps its own watch
   if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}`)) { overlay.onData("routes"); if (user.isSelf) ExplorerPanel.refresh(); }
 });
 Hooks.on("userConnected", () => { if (explore()) overlay.onData("routes"); });

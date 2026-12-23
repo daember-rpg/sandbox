@@ -7,7 +7,7 @@
  * Nothing is ever deleted by merging: an entry that goes away becomes null.
  */
 import { MODULE_ID } from "./constants.js";
-import { liveOf, lens, realDay, worldOf, newId, preloadDomains, domainInfoSync, toWorldUV } from "./atlas.js";
+import { liveOf, lens, realDay, worldOf, newId, onPainted, preloadDomains, domainInfoSync, toWorldUV } from "./atlas.js";
 import { normSeason, seasonOn } from "./seasons.js";
 import { isMapScene } from "./calibration.js";
 import { tellMoment, turnOf, askToShow } from "./moments.js";
@@ -60,7 +60,7 @@ const worth = (a) => !!(a.corruption || a.lords.length || a.wards.length || a.pl
 export async function recordDay(scene) {
   if (!writer() || !scene || worldOf(scene) || !isMapScene(scene)) return;
   const a = foundry.utils.deepClone(liveOf(scene)); if (!worth(a) && !daysOf(scene).length) return;
-  delete a.areas;
+  delete a.areas; if (scene.getFlag(MODULE_ID, "painted")) { a.places = a.places.filter(p => p.type !== "name"); a.strokes = []; }     // the land's own lettering is always today's
   const c = read(scene), day = realDay(), fresh = {};
   a.corruption = pack(a.corruption, fresh, "d"); a.lords = a.lords.map(l => packLord(l, fresh, "d"));
   const last = daysOf(scene).filter(d => d <= day).at(-1);
@@ -77,11 +77,18 @@ export async function addEvent(scene, e) {
 }
 export const updateEvent = (scene, id, ch) => scene.update({ [path("events", id)]: ch === null ? null : { ...read(scene).events[id], ...ch } });
 
+/** The whole book, taken along to another map: the update that writes it there in place of what that one had. */
+export function bookFor(from, to) {
+  const a = read(from), b = read(to), up = { [path("delay")]: a.delay };
+  for (const k of ["days", "masks", "events", "stages"]) for (const id of new Set([...Object.keys(a[k]), ...Object.keys(b[k])])) if (a[k][id] || b[k][id]) up[path(k, id)] = a[k][id] ? foundry.utils.deepClone(a[k][id]) : null;
+  return up;
+}
+
 /* ---------------------------------------------------------------- the map on any day */
 function hydrate(scene, atlas) {
   const m = read(scene).masks, a = foundry.utils.deepClone(atlas);
   a.corruption = unpack(a.corruption, m); a.lords = (a.lords ?? []).map(l => unpackLord(l, m)); a.areas = liveOf(scene).areas;
-  return a;
+  return scene.getFlag(MODULE_ID, "painted") ? onPainted(a, liveOf(scene)) : a;
 }
 /** Past days as they were written down; today as it is; days to come with the stages painted for them. */
 export async function stateAt(scene, day) {
@@ -216,6 +223,7 @@ export async function checkStages() {
   arriving = true;
   try {
     for (const scene of game.scenes) {
+      if (scene.getFlag(MODULE_ID, "mapRole") === "none") continue;
       const due = stagesOf(scene).filter(s => !s.done && s.day <= realDay() && !waved.has(`${s.id}:${realDay()}`));
       if (!due.length) continue;
       if (lens) await (await import("./apps/chronicle-bar.js")).shut();

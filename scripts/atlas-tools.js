@@ -5,11 +5,13 @@
  * Players: clicking a revealed place opens what it is linked to.
  */
 import { MODULE_ID } from "./constants.js";
-import { areaCalibration, getCalibration, profileOf } from "./calibration.js";
-import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains, staging, practising, lens, visibleOn, wardRadius, homeOf, toArea, toWorldUV } from "./atlas.js";
+import { areaCalibration, getCalibration, profileOf, sceneRect } from "./calibration.js";
+import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains, staging, practising, lens, liveOf, onPainted, visibleOn, wardRadius, homeOf, toArea, toWorldUV } from "./atlas.js";
 import { mapTexture, landMask, applySeasons } from "./seasons.js";
 import { SCRIPTS, scriptOf, colorOf, runesSVG, plain, downloadAlphabet } from "./runes.js";
 import { unitNow, setUnit, per, nice, show as showKm, mapWidthKm, toSlide, fromSlide } from "./measure.js";
+import { bookFor, eventsOf, stagesOf } from "./chronicle.js";
+import { openRitual } from "./ritual.js";
 import { tellMoment, askToShow, turnOf } from "./moments.js";
 import { placeAt, hitPlace, previewPlace, NAME_SPOTS, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, previewWard, wardEdgeAt, WARD_KINDS } from "./atlas-places.js";
 
@@ -838,18 +840,30 @@ export async function deleteAct(id) {
 /* ---------------------------------------------------------------- copy & export */
 /** A painted map has its own names, rivers and roads: they stay, and what the campaign added comes on top. */
 async function copyToPainted(target, theirs) {
-  const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: "Bring the campaign over" },
-    content: `<p>Your places, corruption, lords and circles are copied to <b>${esc(target.name)}</b>. It keeps its own names, rivers and roads. What was copied there before is replaced.</p>` }).catch(() => false);
-  if (!ok) return;
-  const mine = snapshot(), names = (theirs.places ?? []).filter(p => p.type === "name"), known = new Set(names.map(p => p.name?.trim().toLowerCase()));
-  // a town that is already written on the painted map keeps its seal, without its name twice
-  const places = mine.places.map(p => !isText(p.type) && known.has(p.name?.trim().toLowerCase()) ? { ...p, nameSpot: "none" } : p).filter(p => !(isText(p.type) && known.has(p.name?.trim().toLowerCase())));
-  await target.update({ [`flags.${MODULE_ID}.${FLAG}`]: { ...mine, places: [...names, ...places], strokes: theirs.strokes ?? [], hidden: theirs.hidden ?? {}, areas: theirs.areas ?? [] } });
-  ui.notifications.info(`Your campaign is on ${target.name}.`);
+  const base = target.getFlag(MODULE_ID, "painted").base, from = canvas.scene;
+  if (lens) return ui.notifications.warn("Close the Chronicle first.");
+  if (base !== "tarlan") return ui.notifications.warn("That map shows only a region. Choose the painted continent.");
+  const old = liveOf(from), regions = (old.areas ?? []).filter(x => game.scenes.get(x.sceneId)), book = eventsOf(from).length + stagesOf(from).length;
+  const pick = await foundry.applications.api.DialogV2.wait({ window: { title: `The campaign on ${target.name}` }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
+    content: `<p><b>Move</b> takes everything along for good: places, corruption, lords and circles, the whole Chronicle${book ? ` (${book} ${book === 1 ? "entry" : "entries"} and every day written down)` : ""}, ${regions.length ? `the ${regions.length === 1 ? "region map" : `${regions.length} region maps`} linked here` : "links to region maps"}, map notes and the players' tokens.</p>
+      <p><b>${esc(from.name)}</b> is then put to rest: it stays in your scenes with everything on it, as a plain picture. <i>Map setup</i> there wakes it again.</p>
+      <p><b>Copy</b> only brings what is drawn, to look at. This map goes on as it is.</p><p>The painted map keeps its own names, rivers and roads.</p>`,
+    buttons: [{ action: "move", label: "Move the campaign", icon: "fa-solid fa-truck-moving", default: true }, { action: "copy", label: "Only copy", icon: "fa-solid fa-copy" }, { action: "no", label: "Not now", icon: "fa-solid fa-xmark" }], rejectClose: false }).catch(() => null);
+  if (pick !== "move" && pick !== "copy") return;
+  const next = { ...onPainted(foundry.utils.deepClone(old), theirs), hidden: old.hidden ?? {}, areas: pick === "move" ? foundry.utils.deepClone(regions).concat((theirs.areas ?? []).filter(x => !regions.some(r => r.sceneId === x.sceneId) && game.scenes.get(x.sceneId))) : theirs.areas ?? [] };
+  await target.update({ [`flags.${MODULE_ID}.${FLAG}`]: next, ...(pick === "move" ? bookFor(from, target) : {}) });
+  if (pick === "copy") return ui.notifications.info(`Copied to ${target.name}.`);
+  // tokens and notes stand on the same spot of the land
+  const a = sceneRect(from), b = sceneRect(target), put = (d, w = 0, h = 0, W = w, H = h) => ({ ...d, x: Math.round(b.x + (d.x + w / 2 - a.x) / a.width * b.width - W / 2), y: Math.round(b.y + (d.y + h / 2 - a.y) / a.height * b.height - H / 2) }), bare = (d) => { const o = d.toObject(); for (const k of ["_id", "level", "levels", "_stats", "sort"]) delete o[k]; return o; };
+  const here = new Set(target.tokens?.map?.(t => t.actorId) ?? []), tokens = (from.tokens?.filter?.(t => (t.getFlag(MODULE_ID, "party") || t.actor?.hasPlayerOwner) && !here.has(t.actorId)) ?? []).map(t => { const o = bare(t), ga = from.grid.size, gb = target.grid.size; return put(o, o.width * ga, o.height * ga, o.width * gb, o.height * gb); });
+  const has = new Set(target.notes?.map?.(n => `${n.entryId}/${n.pageId}`) ?? []), notes = (from.notes?.filter?.(n => !has.has(`${n.entryId}/${n.pageId}`)) ?? []).map(n => put(bare(n)));
+  for (const [type, data] of [["Token", tokens], ["Note", notes]]) if (data.length) await target.createEmbeddedDocuments(type, data).catch(err => { console.warn(`${MODULE_ID} | move`, err); ui.notifications.warn(`The ${type === "Token" ? "tokens" : "map notes"} could not be moved: drag them over by hand.`); });
+  await from.update({ [`flags.${MODULE_ID}.mapRole`]: "none" });
+  closeAreaHud(); setCartoTool(null); await target.view(); ui.notifications.info(`The campaign now lives on ${target.name}.`, { permanent: true });
 }
 export async function copyToScene() {
   const id = await pickScene("Copy everything drawn here to…", null);
-  if (!id) return;
+  if (!id || id === canvas.scene.id) return;
   const target = game.scenes.get(id), theirs = target.getFlag(MODULE_ID, FLAG) ?? {};
   if (target.getFlag(MODULE_ID, "painted") && !canvas.scene.getFlag(MODULE_ID, "painted")) return copyToPainted(target, theirs);
   const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: "Copy the map drawing" },
@@ -1289,7 +1303,7 @@ function besideWard(id) {
   const x = p.x + R + 300 < window.innerWidth ? p.x + R : p.x - R - 300 > 0 ? p.x - R - 290 : null;
   return x === null ? null : { x, y: p.y - 200 };
 }
-async function raiseWard(id) {
+export async function raiseWard(id) {
   const h = homeOf("wards", id); if (!h) return;
   closeAreaHud();
   await tellMoment({ kind: "ward", u: h.item.u, v: h.item.v, km: h.item.km, script: scriptOf(h.item), inscription: h.item.inscription ?? null, color: h.item.color ?? null, name: h.item.name, sub: "The darkness cannot cross this line" }, h.scene);
@@ -1330,6 +1344,7 @@ function openWardHud(id, at, keep = false) {
         : `<i class="fa-solid fa-gem"></i><div><b>Link the artifact</b><small>Drag an item or journal here (optional)</small></div>`}
     </div>
     ${w.broken || staging() ? "" : `<button type="button" class="ts-show" data-a="raise"><i class="fa-solid fa-wand-sparkles"></i> Raise it before everyone</button>`}
+    ${staging() || practising() ? "" : `<button type="button" class="ts-show ts-ritual-go" data-a="ritual" title="Everyone holds a rune on their own screen, together"><i class="fa-solid fa-hands"></i> Ritual with the players</button>`}
     <footer>
       <button type="button" data-a="eye" title="${w.revealed ? "Players see it" : "Hidden from players"}"><i class="fa-solid ${w.revealed ? "fa-eye" : "fa-eye-slash"}"></i></button>
       <button type="button" class="${w.broken ? "" : "kill"}" data-a="fall">${w.broken ? `<i class="fa-solid fa-rotate-left"></i> Restore the ward` : `<i class="fa-solid fa-heart-crack"></i> The ward falls`}</button>
@@ -1356,6 +1371,7 @@ function openWardHud(id, at, keep = false) {
   on('[data-a="eye"]', "click", () => updateWard(id, { revealed: !w.revealed }));
   on('[data-a="fall"]', "click", () => toggleWard(id));
   on('[data-a="raise"]', "click", () => raiseWard(id));
+  on('[data-a="ritual"]', "click", () => { const h = homeOf("wards", id); if (h) openRitual({ ...h.item, script: scriptOf(h.item), color: colorOf(h.item) }, () => raiseWard(id)).then(on => { if (on) closeAreaHud(); }); });
   on('[data-a="delete"]', "click", async () => { await save(a => { a.wards = a.wards.filter(q => q.id !== id); }, homeOf("wards", id)?.scene); closeAreaHud(); });
   const drop = hud.querySelector("[data-drop]");
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
