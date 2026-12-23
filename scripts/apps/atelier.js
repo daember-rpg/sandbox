@@ -1,11 +1,12 @@
 import { MODULE_ID } from "../constants.js";
+import { ZOOMS } from "../atlas-places.js";
 import { paintedOf, loadPack } from "../painted.js";
-import { painter, onPainter, setPainter, undoPaint, canUndoPaint, changePicked, shiftPicked, pickedName, changeName, tryName, SOILS } from "../painter.js";
+import { painter, onPainter, setPainter, undoPaint, canUndoPaint, changePicked, shiftPicked, pickedNames, pickNames, changeName, tryName, SOILS } from "../painter.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 const TOOLS = [
-  { id: "move", label: "Move", icon: "fa-solid fa-hand", hint: "Click a piece or a name to choose it, drag it anywhere. A piece slips behind whatever stands lower on the map. Alt leaves a copy behind; Delete removes it." },
-  { id: "place", label: "Place", icon: "fa-solid fa-stamp", hint: "Choose a piece below, then click the map." },
+  { id: "move", label: "Move", icon: "fa-solid fa-hand", hint: "Click a piece or a name to choose it, drag it anywhere. Hold Shift while dragging to slip it behind the town; click again to reach what lies beneath. Shift-click names to take several. Alt copies, Delete removes." },
+  { id: "place", label: "Place", icon: "fa-solid fa-stamp", hint: "Choose a piece below, then click the map. Hold Shift to slip it behind the town there." },
   { id: "range", label: "Range", icon: "fa-solid fa-mountain", hint: "Draw a line: a chain of mountains rises along it." },
   { id: "cliff", label: "Cliff", icon: "fa-solid fa-stairs", hint: "Draw the edge: the ground drops along it. The wall faces you where it can; hold Alt when you start to drop the other side instead." },
   { id: "forest", label: "Forest", icon: "fa-solid fa-tree", hint: "Paint, and trees grow. Hold Alt to clear trees and nothing else." },
@@ -29,7 +30,10 @@ export class Atelier extends HandlebarsApplicationMixin(ApplicationV2) {
       piece: function (_e, b) { painter.piece = b.dataset.piece; if (painter.tool !== "place") setPainter("place"); else this.render(); },
       trees: function (_e, b) { painter.trees = b.dataset.trees; this.render(); },
       soil: function (_e, b) { painter.soil = b.dataset.soil; this.render(); },
-      remove: () => pickedName() ? changeName(null) : changePicked(() => null),
+      layer: function (_e, b) { painter.layer = b.dataset.layer; this.render(); },
+      allNames: () => pickNames("all"), noNames: () => pickNames(null),
+      evenNames: () => { const all = pickedNames(), n = Math.round(all.reduce((s, p) => s + (p.nameSize ?? 100), 0) / all.length); changeName({ nameSize: n }); },
+      remove: () => pickedNames().length ? changeName(null) : changePicked(() => null),
       behind: () => shiftPicked(false),
       front: () => shiftPicked(true),
       undo: () => undoPaint(),
@@ -43,6 +47,7 @@ export class Atelier extends HandlebarsApplicationMixin(ApplicationV2) {
   static async hide() { if (this.#one?.rendered) await this.#one.close(); }
 
   async _prepareContext() {
+    const some = pickedNames(), one = some.length === 1 ? some[0] : null;
     const P = await loadPack(), t = TOOLS.find(q => q.id === painter.tool), p = painter.picked, m = p ? P.pieces[P.names[p[0]]] : null;
     const thumb = (n) => `background-image:url('${P.thumbs}');background-position:-${P.pieces[n].t[0] * 48}px -${P.pieces[n].t[1] * 48}px`;
     return {
@@ -53,7 +58,9 @@ export class Atelier extends HandlebarsApplicationMixin(ApplicationV2) {
       trees: [["mixed", "Mixed"], ["pine", "Pines"], ["broad", "Broadleaf"]].map(([id, l]) => ({ id, label: l, active: id === painter.trees })),
       isSoil: painter.tool === "soil", soils: Object.entries(SOILS).map(([id, [l, r, g, b]]) => ({ id, label: l, color: id === "original" ? "transparent" : `rgb(${r},${g},${b})`, active: id === painter.soil })),
       picked: m ? { name: label(P.names[p[0]]), thumb: thumb(P.names[p[0]]), size: Math.round(p[3] / 10 / m.w * 100) } : null,
-      name: (n => n ? { text: n.name, size: Math.round(n.nameSize ?? 100), angle: Math.round(n.angle ?? 0) } : null)(pickedName()),
+      layers: [["auto", "By position"], ["behind", "Behind towns"], ["front", "In front"]].map(([id, l]) => ({ id, label: l, active: id === painter.layer })),
+      name: one ? { text: one.name, size: Math.round(one.nameSize ?? 100), angle: Math.round(one.angle ?? 0) } : null, names: some.length > 1 ? some.length : 0, anyName: some.length > 0, offerNames: painter.tool === "move" && !some.length && !p,
+      zooms: Object.entries(ZOOMS).map(([id, l]) => ({ id, label: l, on: some.length > 0 && some.every(q => String(q.zoom ?? 0) === id) })), mixed: !some.every(q => (q.zoom ?? 0) === (some[0].zoom ?? 0)),
       size: painter.size, brush: painter.brush, canUndo: canUndoPaint()
     };
   }
@@ -61,6 +68,9 @@ export class Atelier extends HandlebarsApplicationMixin(ApplicationV2) {
     const el = this.element, slide = (n, live, done) => { const i = el.querySelector(`[name="${n}"]`); i?.addEventListener("input", () => { i.nextElementSibling.textContent = n === "brush" ? i.value : n === "nameAngle" ? `${i.value}°` : `${i.value}%`; live?.(Number(i.value)); }); if (done) i?.addEventListener("change", () => done(Number(i.value))); };
     slide("size", v => { painter.size = v; }); slide("brush", v => { painter.brush = v; });
     slide("nameSize", v => tryName({ nameSize: v }), v => changeName({ nameSize: v })); slide("nameAngle", v => tryName({ angle: v }), v => changeName({ angle: v }));
+    const by = (v) => (q) => ({ nameSize: Math.max(30, Math.min(300, Math.round((q.nameSize ?? 100) * v / 100))) });
+    slide("namesScale", v => tryName(by(v)), v => changeName(by(v)));
+    el.querySelector('[name="nameZoom"]')?.addEventListener("change", e => { if (e.target.value !== "") changeName({ zoom: Number(e.target.value) }); });
     el.querySelector('[name="nameText"]')?.addEventListener("change", e => { const t = e.target.value.trim(); if (t) changeName({ name: t }); });
     slide("pickedSize", null, async v => { const P = await loadPack(); changePicked(p => { p[3] = Math.round(P.pieces[P.names[p[0]]].w * v / 100 * 10); return p; }); });
   }

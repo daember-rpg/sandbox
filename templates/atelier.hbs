@@ -16,7 +16,17 @@
   <label class="ts-carto-slider">Size <input type="range" name="nameSize" min="30" max="300" step="2" value="{{name.size}}"><span>{{name.size}}%</span></label>
   <label class="ts-carto-slider">Angle <input type="range" name="nameAngle" min="-90" max="90" step="1" value="{{name.angle}}"><span>{{name.angle}}°</span></label>
   {{/if}}
+  {{#if names}}
+  <div class="ts-atelier-picked"><b>{{names}} names</b>
+    <button type="button" class="ts-lord-btn" data-action="noNames" data-tooltip="Let go of them" aria-label="Let go of them"><i class="fa-solid fa-xmark"></i></button>
+    <button type="button" class="ts-lord-btn" data-action="remove" data-tooltip="Remove these names" aria-label="Remove these names"><i class="fa-solid fa-trash"></i></button></div>
+  <label class="ts-carto-slider">Resize <input type="range" name="namesScale" min="40" max="200" step="2" value="100"><span>100%</span></label>
+  {{/if}}
+  {{#if anyName}}<label class="ts-atelier-zoom">Shown <select name="nameZoom">{{#if mixed}}<option value="" selected>Mixed</option>{{/if}}{{#each zooms}}<option value="{{id}}" {{#if on}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+  {{#if names}}<div class="ts-carto-foot"><button type="button" class="ts-carto-small" data-action="evenNames"><i class="fa-solid fa-equals"></i> All the same size</button></div>{{/if}}
+  {{#if offerNames}}<div class="ts-carto-foot"><button type="button" class="ts-carto-small" data-action="allNames"><i class="fa-solid fa-object-group"></i> Select every name</button></div>{{/if}}
   {{#if isPlace}}
+  <div class="ts-carto-seg">{{#each layers}}<button type="button" class="{{#if active}}active{{/if}}" data-action="layer" data-layer="{{id}}">{{label}}</button>{{/each}}</div>
   <div class="ts-carto-seg ts-atelier-fams">{{#each families}}<button type="button" class="{{#if active}}active{{/if}}" data-action="family" data-family="{{id}}">{{label}}</button>{{/each}}</div>
   <div class="ts-atelier-grid">{{#each pieces}}<button type="button" class="{{#if active}}active{{/if}}" data-action="piece" data-piece="{{id}}" data-tooltip="{{label}}" aria-label="{{label}}"><span class="ts-atelier-thumb" style="{{thumb}}"></span></button>{{/each}}</div>
   {{/if}}

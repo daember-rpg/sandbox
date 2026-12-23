@@ -518,7 +518,29 @@ export function mapTexture() {
 }
 /** The map as it was painted, before seasons and corruption. */
 export function firstTexture() { const t = current?.original ?? null; return t && !t.baseTexture?.destroyed ? t : null; }
-export function teardownSeasons() { melting?.stop(false); current = null; readPainted = null; clearTimeout(readTimer); dropPainted(); } // the canvas is going away with everything on it
+/**
+ * The canvas is going away. Often it comes straight back with the same map (new weather, a changed scene
+ * setting), so the picture is kept, and put on again before anybody sees the bare one.
+ */
+export function teardownSeasons() { melting?.stop(true); clearTimeout(readTimer); }
+function forget() { if (current?.rt && !current.rt.baseTexture?.destroyed) current.rt.destroy(true); current = null; readPainted = null; dropPainted(); }
+/** Is it still part of what is on screen? A redrawn canvas has a new background object. */
+const hung = (m) => { if (!m || m.destroyed) return false; let o = m; while (o.parent) o = o.parent; return m !== o && (o === canvas.stage || !!canvas.stage?.parent && o === canvas.app.stage); };
+/** Whatever Foundry hung on the wall: ours goes back over it, before the frame is drawn. */
+function holdPicture() {
+  const c = current; if (!c?.rt || melting || !canvas?.scene || c.scene !== canvas.scene.id) return;
+  if (c.rt.baseTexture?.destroyed) { current = null; return; }
+  let m = c.mesh;
+  if (!hung(m)) { m = findBackground(c.src); if (!m?.texture || m.destroyed) return; c.mesh = m; if (m.texture !== c.rt) c.real = m.texture; }
+  if (m.texture !== c.rt) { c.real = m.texture; wear(m, c.rt); }
+}
+let holding = null;
+export function resumeSeasons() {
+  if (current && current.scene !== canvas.scene?.id || !current && paintedNow() && paintedNow().id !== canvas.scene?.id) forget();
+  if (canvas.app?.ticker && holding !== canvas.app.ticker) { holding = canvas.app.ticker; holding.add(holdPicture, null, -24); }     // just before the renderer's own turn (-25)
+  holdPicture();
+}
+Hooks.on("drawPrimaryCanvasGroup", () => { try { holdPicture(); } catch { /* not hung yet: the ticker sees to it */ } });
 
 /** The next repaint melts out of the old picture instead of replacing it. */
 let fade = 0, melting = null;
@@ -564,7 +586,8 @@ async function paint() {
   const wcorrupt = wmap && layerOn(wmap.atlas, "corruption") && layerOn(atlas, "corruption") && hasCorruption(wmap.atlas) ? (wmap.atlas.corruption ?? "lords") : null;
   inheritFrom = wmap?.scene.id ?? null;
   if (!src || (!state && !strokes.length && !corrupt && !wcorrupt && !painted)) return restore();
-  const mesh = current?.src === src && current.mesh && !current.mesh.destroyed ? current.mesh : findBackground(src);
+  holdPicture();
+  const mesh = current?.src === src && hung(current.mesh) ? current.mesh : findBackground(src);
   if (!mesh?.texture) return restore();
   const real = current?.mesh === mesh ? current.real : mesh.texture, original = painted ?? real;
   const profile = profileFor(scene), climate = profile?.climate ?? {};
@@ -621,17 +644,18 @@ async function paint() {
   const sig = Object.entries(uniforms).map(([k, v]) => `${k}:${v?.baseTexture ? v.baseTexture.uid : ArrayBuffer.isView(v) ? [...v].join() : v}`).join("|"), dirty = painted ? takeDirty() : "all";
   const keep = painted && !(fade > 0) && !melting && current?.mesh === mesh && current.rt && !current.rt.baseTexture?.destroyed && current.rt.width === W && current.rt.height === H;
   const part = keep && sig === current.sig && dirty !== "all" ? dirty : "all";
-  if (keep && part === null) { geom.destroy(); decor?.destroy(true); return; }
+  if (keep && part === null) { if (mesh.texture !== current.rt) wear(mesh, current.rt); geom.destroy(); decor?.destroy(true); return; }
   const quad = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, uniforms)), whole = new PIXI.Container(); whole.addChild(quad);
   if (part !== "all") { const [uw, uh] = paintedNow().units; onlyWithin(whole, Math.floor(part[0] / uw * W), Math.floor(part[1] / uh * H), Math.ceil((part[2] - part[0]) / uw * W) + 1, Math.ceil((part[3] - part[1]) / uh * H) + 1); }
   const rt = keep ? current.rt : PIXI.RenderTexture.create({ width: W, height: H });
   canvas.app.renderer.render(whole, { renderTexture: rt, clear: part === "all" });
   whole.destroy({ children: true }); geom.destroy(); decor?.destroy(true);
 
+  if (scene !== canvas?.scene || mesh.destroyed) { if (!keep) rt.destroy(true); return; }
   melting?.stop(true);                              // a picture still melting settles first
   const old = current?.rt;
   const melt = fade > 0 && !!old && mesh.texture === old; if (melt) dissolve(mesh, old, rt, fade); else if (mesh.texture !== rt) wear(mesh, rt);
   fade = 0;
-  current = { mesh, original, real, rt, src, sig };
+  current = { mesh, original, real, rt, src, sig, scene: scene.id };
   if (old && old !== rt && !melt) old.destroy(true);
 }

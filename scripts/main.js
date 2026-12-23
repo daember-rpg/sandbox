@@ -21,7 +21,7 @@ import { formatDays } from "./pathfinding.js";
 import { registerLauncherSettings, refreshLauncher, onRenderTokenHUD, setPanelOpener } from "./apps/launcher.js";
 import { hexAt, key } from "./hexmath.js";
 import { classifyScene } from "./terrain-classifier.js";
-import { registerSeasonSettings, applySeasons, teardownSeasons, seasonState, noteTodaysWeather, inheritFrom } from "./seasons.js";
+import { registerSeasonSettings, applySeasons, teardownSeasons, resumeSeasons, seasonState, noteTodaysWeather, inheritFrom } from "./seasons.js";
 import { initPlaces, teardownPlaces, refreshZoom, drawPlaces, registerLordHover } from "./atlas-places.js";
 import { registerCartoInput, onAtlasChanged, teardownCarto, setCartoTool, registerLordDrops, registerRegionSync } from "./atlas-tools.js";
 import { Cartographer } from "./apps/cartographer.js";
@@ -130,6 +130,7 @@ Hooks.once("ready", async () => {
 });
 
 Hooks.on("canvasReady", async () => {
+  resumeSeasons();
   applySeasons();
   setCartoTool(null);
   initPlaces();

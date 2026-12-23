@@ -26,6 +26,9 @@ export async function loadPack() {
     const [meta, img, grass, sand, cliff] = await Promise.all([fetch(DIR + "pack.json").then(r => r.json()), image(DIR + "pack.webp"), image(DIR + "grass.jpg"), image(DIR + "sand.jpg"), image(DIR + "cliff.webp")]);
     const t = texture(img), out = { names: meta.names, pieces: {}, size: meta.size, thumbs: DIR + "thumbs.webp", grass: texture(grass, true), sand: texture(sand, true), cliff: texture(cliff, true), noise: noiseTexture() };
     for (const [n, p] of Object.entries(meta.pieces)) out.pieces[n] = { ...p, tex: new PIXI.Texture(t.baseTexture, new PIXI.Rectangle(...p.r)), shade: new PIXI.Texture(t.baseTexture, new PIXI.Rectangle(...p.s)) };
+    // where a piece is solid, for the pointer: a quarter of the size is plenty
+    const c = document.createElement("canvas"); c.width = Math.ceil(img.naturalWidth / 4); c.height = Math.ceil(img.naturalHeight / 4); const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, c.width, c.height); const d = x.getImageData(0, 0, c.width, c.height).data;
+    out.solid = (n, u, v) => { const r = out.pieces[n].r; return d[(Math.floor((r[1] + v * r[3]) / 4) * c.width + Math.floor((r[0] + u * r[2]) / 4)) * 4 + 3] > 90; };
     return ready = out;
   })().catch(err => { pack = null; throw err; });
 }
@@ -365,7 +368,7 @@ export async function createPaintedScene(baseId = null) {
     name: `${b.label} (painted)${n ? ` ${n + 1}` : ""}`, background: { src }, width: W, height: H, padding: 0, tokenVision: false, fog: { exploration: false }, grid: { type: 0, size: 100, distance: +(km / px * 100).toFixed(2), units: "km" },
     flags: { [MODULE_ID]: { painted: { base: baseId, rev: 1, cells: {}, land: null }, mapRole: "world", enabled: true,
       calibration: { a: km, b: 0, tx: b.origin[0] * km, ty: b.origin[1] * km, refWidth: b.units[0], presetId: null, ignore: [] },
-      atlas: { places: b.places, strokes: b.strokes, corruption: null, power: 1, reach: 0, spread: null, areas: [], lords: [], wards: [], hidden: {} } } }
+      atlas: { places: b.places.map(p => ({ ...p, nameSize: Math.round((p.nameSize ?? 100) * .8) })), strokes: b.strokes, corruption: null, power: 1, reach: 0, spread: null, areas: [], lords: [], wards: [], hidden: {} } } }
   });
   // Scene Levels keep the picture on the level: make sure it arrived there
   try {
