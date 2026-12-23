@@ -31,6 +31,10 @@ version, run `./release.sh` (creates `dist/tarlan-sandbox-<version>.zip`), commi
 - **Route planner.** Click a hex to see the fastest route, distance and PF2e travel time
   (Speed ÷ 10 mph × 8 h; difficult terrain ×2, greater difficult ×3, roads ignore terrain).
 
+## Guide
+
+Offered once, the first time someone opens a living map, and always there afterwards: **Shift+H**, *Show me how* in the Cartographer, or **?** in the Chronicle. Eight short lessons for the GM; a card says what to do, a ring shows where, and it moves on when you have done it (or press *Do it for me*). Lessons that draw work on a copy of the map: nothing is saved and players see nothing. Players get three short tips of their own.
+
 ## Cartographer — draw on the map
 
 Open it from the feather button in the Token or Notes controls (GM), or press **Shift+M**. Works on any scene, with exploration on or off.
@@ -61,6 +65,7 @@ Open it from the feather button in the Token or Notes controls (GM), or press **
 - **Area maps** — on the world map, drag a rectangle over the region a closer scene shows and pick that scene. World and areas are one land: corruption painted on either shows on both, and on every other area of that region.
 - **Chronicle** — Shift+T, or the timeline button in the Token controls (everyone). A timeline along the bottom of the map: drag it, or press play, and the map goes back through the campaign, with its seasons, the corruption advancing and healing, and the marks of what happened (every Moment writes itself down; the GM can write more). *Play for everyone* shows it to the whole table. Each day the map changes is remembered from the first time this version runs; earlier days can't be recovered.
 - **Stages of the plague** — in the Chronicle the GM also sees ahead. *Stage* pins a coming day to the line, *Paint this stage* paints the corruption as it will be then, while today's map stays untouched. When the calendar reaches the day the stage arrives: before everyone, quietly, or after asking you. Circles still protect, land the players healed since stays healed, and an area whose lord has fallen does not grow back. Drag a stage to another day; make one the end of the land for a countdown (shared with players if you like); let each fallen lord delay them all.
+- **Circles on a date** — *Ward* in the Chronicle pins a circle of protection to a coming day: place a new one, or open an existing one to move it, resize it or let it fall. On that day the circle rises or breaks before everyone. A stage of the plague can change circles too.
 - **Lords and combat** — when an NPC who rules an area dies in battle (0 HP or marked defeated), the GM is asked whether his land begins to heal: before everyone, quietly, or once the table is back on the map.
 - **Map states** — save the whole drawing as "Act 1", "Act 2"… and switch between them.
 - **Copy / Export** — copy the drawing to another scene; download the map as it looks now as a PNG.

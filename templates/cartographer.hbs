@@ -65,6 +65,7 @@
   {{/if}}
 
   {{#unless staging}}
+  <button type="button" class="ts-carto-small" data-action="guide"><i class="fa-solid fa-circle-question"></i> Show me how</button>
   <div class="ts-carto-section">
     <h3>Corruption on this map</h3>
     {{#if world}}<p class="ts-carto-note"><i class="fa-solid fa-link"></i> This is an area of <b>{{world.name}}</b>{{#if world.corrupt}} and shows its corruption{{/if}}. What you paint or heal here changes both maps.</p>{{/if}}

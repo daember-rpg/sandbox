@@ -3,7 +3,7 @@
  * the plague the GM painted ahead of time. Kept on the world map, in one flag of its own:
  *   days.<n>    the drawing as that day left it (the masks are kept once, by fingerprint, in `masks`)
  *   events.<id> { day, kind, name, sub, u, v, img, pub }
- *   stages.<id> { day, name, how: "show" | "quiet" | "ask", final, known, lords, gone, corruption, done }
+ *   stages.<id> { sort: "ward" when made for a circle, wards, wardsGone, day, name, how: "show" | "quiet" | "ask", final, known, lords, gone, corruption, done }
  * Nothing is ever deleted by merging: an entry that goes away becomes null.
  */
 import { MODULE_ID } from "./constants.js";
@@ -121,6 +121,12 @@ async function applyStage(a, s, masks) {
     else if (!l.actor && q.name !== l.name && raw.renamed) l.name = q.name;
     if (!l.domain) a.lords = a.lords.filter(x => x !== l);
   }
+  // circles: new ones are raised; of the old ones only what the stage changed is changed, and what is gone stays gone
+  a.wards = a.wards.filter(w => !(s.wardsGone ?? []).includes(w.id));
+  for (const q of s.wards ?? []) {
+    const i = a.wards.findIndex(x => x.id === q.id);
+    if (i >= 0) a.wards[i] = { ...a.wards[i], ...(q.made ?? q.ch) }; else if (q.made) a.wards.push({ ...q.made });
+  }
   return a;
 }
 /** The map as it will be once this stage has come (over today's map and the stages before it). */
@@ -136,9 +142,9 @@ async function stageBase(scene, id) {
   for (const q of stagesOf(scene)) { if (q.id === id) break; if (!q.done) a = await applyStage(a, q, read(scene).masks); }
   return a;
 }
-export async function newStage(scene, day) {
-  const id = newId(), n = stagesOf(scene).length + 1;
-  await scene.update({ [path("stages", id)]: { day: Math.max(realDay() + 1, Math.round(day)), name: `Stage ${n}`, how: "show", final: false, known: false, lords: [], gone: [], done: null } });
+export async function newStage(scene, day, sort = "plague") {
+  const id = newId(), n = stagesOf(scene).filter(s => (s.sort ?? "plague") === sort).length + 1;
+  await scene.update({ [path("stages", id)]: { day: Math.max(realDay() + 1, Math.round(day)), sort, name: sort === "ward" ? `Circle ${n}` : `Stage ${n}`, wards: [], wardsGone: [], how: "show", final: false, known: false, lords: [], gone: [], done: null } });
   return id;
 }
 export const updateStage = (scene, id, ch) => scene.update({ [path("stages", id)]: ch === null ? null : { ...read(scene).stages[id], ...ch } });
@@ -150,11 +156,20 @@ export async function stagePainter(scene, id) {
     const c = read(scene), s = c.stages[id]; if (!s) return;
     const fresh = {}, lords = [];
     for (const l of out.lords) { const b = base.lords.find(q => q.id === l.id); if (!b || !same(b, l)) lords.push(packLord({ ...l, base: b?.domain ?? null, renamed: !!b && b.name !== l.name }, fresh)); }
-    const next = { ...s, lords, gone: base.lords.filter(b => !out.lords.some(l => l.id === b.id)).map(b => b.id), corruption: pack(out.corruption, fresh), corruptionBase: pack(base.corruption, fresh) };
+    const wards = [];
+    for (const w of out.wards) {
+      const b = base.wards.find(q => q.id === w.id);
+      if (!b) wards.push({ id: w.id, made: w });
+      else if (!same(b, w)) wards.push({ id: w.id, ch: Object.fromEntries(Object.keys(w).filter(k => !same(b[k], w[k])).map(k => [k, w[k]])) });
+    }
+    const next = { ...s, wards, wardsGone: base.wards.filter(b => !out.wards.some(w => w.id === b.id)).map(b => b.id), lords, gone: base.lords.filter(b => !out.lords.some(l => l.id === b.id)).map(b => b.id), corruption: pack(out.corruption, fresh), corruptionBase: pack(base.corruption, fresh) };
     await scene.update({ ...maskUpdate(c, fresh, { stages: { [id]: next } }), [path("stages", id)]: next });
   } };
 }
-export const stageEmpty = (s) => !(s.lords?.length || s.gone?.length || (s.corruption ?? null) !== (s.corruptionBase ?? null));
+/** Does it only touch circles? Then it is a circle's day, not the plague's. */
+export const wardStage = (s) => plagueless(s) && (s.sort === "ward" || !!(s.wards?.length || s.wardsGone?.length));
+const plagueless = (s) => !(s.lords?.length || s.gone?.length || (s.corruption ?? null) !== (s.corruptionBase ?? null));
+export const stageEmpty = (s) => !(s.wards?.length || s.wardsGone?.length || s.lords?.length || s.gone?.length || (s.corruption ?? null) !== (s.corruptionBase ?? null));
 
 /** The stage comes: the whole stain moves at once, and from then on it is the map. */
 export async function arrive(scene, id, show) {
@@ -170,7 +185,15 @@ export async function arrive(scene, id, show) {
     where = { u: (box[0] + box[2]) / 2, v: (box[1] + box[3]) / 2, far: +(Math.hypot(w, h) / 2).toFixed(4), r: Math.max(0.12, Math.min(0.4, Math.hypot(w, h) / 2)) };
   }
   const tale = { kind: "tide", ...where, stage: id, grow: true, name: s.name, over: s.final ? "The end of the land" : null, sub: s.final ? "nothing is left untouched" : "the corruption advances" };
-  if (show && infos.length) { await tellMoment(tale, scene); await turnOf("tide"); }
+  // a day of circles: the first one raised, or broken, is the scene
+  const before = liveOf(scene).wards, change = wardStage(s) ? next.wards.map(w => ({ w, b: before.find(q => q.id === w.id) })).find(({ w, b }) => !w.broken !== !(b?.broken ?? true)) : null;
+  if (wardStage(s)) {
+    const w = change?.w, broke = !!w?.broken;
+    const scenes = w ? { kind: broke ? "wardfall" : "ward", u: w.u, v: w.v, km: w.km, script: w.script ?? null, inscription: w.inscription ?? null, color: w.color ?? null, name: w.name === "Circle of protection" ? s.name : w.name, sub: broke ? "The circle is broken" : "The darkness cannot cross this line" } : null;
+    if (scenes && show) { await tellMoment(scenes, scene); await turnOf(scenes.kind); }
+    else if (scenes) Hooks.callAll("tarlanSandbox.moment", { ...scenes, hidden: !w.revealed }, scene);
+  }
+  else if (show && infos.length) { await tellMoment(tale, scene); await turnOf("tide"); }
   else if (show) await tellMoment({ ...tale, grow: false, stage: null }, scene);
   else Hooks.callAll("tarlanSandbox.moment", { ...tale, hidden: true }, scene);
   const out = await stageResult(scene, id);              // the map may have changed while we watched
@@ -190,7 +213,7 @@ export async function checkStages() {
       for (const [i, s] of due.entries()) {
         let show = s.how !== "quiet" && i === due.length - 1;
         if (s.how === "ask") {
-          const ask = await askToShow(`${s.name}: its day has come`, `<p>The corruption advances to the stage you painted.</p>`, show);
+          const ask = await askToShow(`${s.name}: its day has come`, wardStage(s) ? "<p>The circles change as you set them for this day.</p>" : "<p>The corruption advances to the stage you painted.</p>", show);
           if (!ask) { waved.add(`${s.id}:${realDay()}`); break; }        // not yet: asked again tomorrow, or bring it in from the Chronicle
           show = ask.show;
         }
@@ -249,7 +272,7 @@ export function registerChronicle() {
   // a victory buys time: the stages still to come are pushed back
   Hooks.on("tarlanSandbox.lordFell", async (l, scene) => {
     const n = delayOf(scene); if (!n) return;
-    const up = {}; for (const s of stagesOf(scene)) if (!s.done && s.day > realDay()) up[path("stages", s.id, "day")] = s.day + n;
+    const up = {}; for (const s of stagesOf(scene)) if (!s.done && s.day > realDay() && !wardStage(s)) up[path("stages", s.id, "day")] = s.day + n;
     if (Object.keys(up).length) { await scene.update(up); ui.notifications.info(`The coming stages are ${n} days further away.`); }
   });
 }

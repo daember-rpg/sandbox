@@ -472,7 +472,7 @@ body.ts-moment-on #interface, body.ts-moment-on .application, body.ts-moment-on 
 /* Map setup */
 .ts-setup .ts-setup-body { display: flex; flex-direction: column; gap: 9px; padding: 4px 2px; font-family: "Spectral", serif; font-size: 13.5px; }
 .ts-setup h3 { margin: 4px 0 0; border: 0; font-family: "Cinzel", serif; font-weight: 700; font-size: 14px; color: var(--em-parchment, #e8d9b5); }
-.ts-setup button { background: rgba(0,0,0,.25); border: 1px solid rgba(232,217,181,.18); border-radius: 6px; color: inherit; cursor: pointer; min-height: 30px; font-size: 12.5px; }
+.ts-setup button:where(:not(.header-control)) { background: rgba(0,0,0,.25); border: 1px solid rgba(232,217,181,.18); border-radius: 6px; color: inherit; cursor: pointer; min-height: 30px; font-size: 12.5px; }
 .ts-setup button:disabled { opacity: .4; cursor: default; }
 .ts-setup button.active, .ts-setup button.on { background: #9c5a3c; border-color: #c98a66; color: #fff4e2; }
 .ts-setup button:focus-visible { outline: 2px solid #e2b955; outline-offset: 1px; }
@@ -531,9 +531,9 @@ body.ts-moment-on #interface, body.ts-moment-on .application, body.ts-moment-on 
    Foundry gives buttons, labels and fields a shape of its own; these make ours hold in every window. */
 .tarlan-sandbox.ts-carto, .tarlan-sandbox.ts-gazetteer, .tarlan-sandbox.ts-setup, .tarlan-sandbox.ts-place-dialog, .tarlan-sandbox.ts-area-hud { font-family: "Spectral", Georgia, serif; }
 :is(.ts-carto, .ts-gazetteer, .ts-setup, .ts-place-dialog, .ts-area-hud).tarlan-sandbox :is(label, p, small, output, select, .ts-carto-layer > span) { font-family: inherit; }
-:is(.ts-carto, .ts-gazetteer, .ts-setup, .ts-place-dialog, .ts-area-hud).tarlan-sandbox :where(input, button) { font-family: "Spectral", Georgia, serif; }
+:is(.ts-carto, .ts-gazetteer, .ts-setup, .ts-place-dialog, .ts-area-hud).tarlan-sandbox :where(input, button:not(.header-control)) { font-family: "Spectral", Georgia, serif; }
 .tarlan-sandbox.ts-area-hud header input, .tarlan-sandbox.ts-carto .ts-lord-main input { font-family: "Cinzel", serif; }
-.tarlan-sandbox.ts-setup button:not(.go), .tarlan-sandbox.ts-area-hud .ts-area-sees button, .tarlan-sandbox.ts-area-hud .ts-ward-kinds button, .tarlan-sandbox.ts-area-hud .ts-rune-tools button, .tarlan-sandbox.ts-area-hud footer button:not(.kill), .tarlan-sandbox.ts-gazetteer button { font-family: "Spectral", Georgia, serif; }
+.tarlan-sandbox.ts-setup button:not(.go):where(:not(.header-control)), .tarlan-sandbox.ts-area-hud .ts-area-sees button, .tarlan-sandbox.ts-area-hud .ts-ward-kinds button, .tarlan-sandbox.ts-area-hud .ts-rune-tools button, .tarlan-sandbox.ts-area-hud footer button:not(.kill), .tarlan-sandbox.ts-gazetteer button:where(:not(.header-control)) { font-family: "Spectral", Georgia, serif; }
 .tarlan-sandbox.ts-setup .ts-setup-steps button { font-family: "Cinzel", serif; }
 .tarlan-sandbox.ts-carto .ts-carto-body > *, .tarlan-sandbox.ts-setup .ts-setup-body > *, .tarlan-sandbox.ts-area-hud > * { flex-shrink: 0; }     /* scroll, never squeeze */
 :is(.ts-carto, .ts-gazetteer, .ts-setup, .ts-area-hud).tarlan-sandbox button { white-space: nowrap; min-width: 0; gap: 6px; line-height: 1.2; }
@@ -638,3 +638,34 @@ body.ts-moment-on #tarlan-sandbox-chronicle { opacity: 0; pointer-events: none; 
 @media (max-width: 760px) {
   .ts-chr-head { flex-wrap: wrap; } .ts-chr-acts { flex-wrap: wrap; } .ts-chr-grid, .ts-chr-panel[data-kind="event"] .ts-chr-grid { grid-template-columns: 1fr; }
 }
+
+/* ------------------------------------------------------------------ Guide */
+#tarlan-sandbox-guide { position: fixed; z-index: 10001; width: 320px; box-sizing: border-box; padding: 16px 18px 14px; color: var(--em-parchment); font: 15px/1.45 "Spectral", serif; background: #2b2622; border: 1px solid rgba(232, 217, 181, .3); border-radius: 10px; box-shadow: 0 12px 44px rgba(0, 0, 0, .6); pointer-events: auto; }
+#tarlan-sandbox-guide.ts-guide-menu { width: 380px; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+#tarlan-sandbox-guide header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 6px; color: var(--em-parchment-dim); font-size: 13px; }
+#tarlan-sandbox-guide h2 { margin: 0 0 6px; padding: 0; border: 0; font: 700 18px/1.25 "Cinzel", serif; color: var(--em-parchment); }
+#tarlan-sandbox-guide header h2 { margin: 0; }
+#tarlan-sandbox-guide p { margin: 0; }
+#tarlan-sandbox-guide .ts-guide-foot { margin-top: 10px; font-size: 13px; color: var(--em-parchment-dim); }
+#tarlan-sandbox-guide button { width: auto; height: 32px; min-height: 0; margin: 0; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; font: 600 14px "Spectral", serif; color: var(--em-parchment); background: rgba(232, 217, 181, .08); border: 1px solid var(--em-line); border-radius: 6px; box-shadow: none; cursor: pointer; }
+#tarlan-sandbox-guide button:hover { background: rgba(232, 217, 181, .17); }
+#tarlan-sandbox-guide button:focus-visible { outline: 2px solid var(--em-parchment); outline-offset: 2px; }
+#tarlan-sandbox-guide button.ts-guide-go { background: var(--em-ember); border-color: transparent; }
+#tarlan-sandbox-guide button.ts-guide-x { width: 28px; height: 28px; padding: 0; flex: none; background: none; border: 0; }
+#tarlan-sandbox-guide button i { margin: 0; }
+.ts-guide-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.ts-guide-count { margin-right: auto; font-size: 13px; color: var(--em-parchment-dim); white-space: nowrap; }
+#tarlan-sandbox-guide .ts-guide-list { display: flex; flex-direction: column; margin: 8px -8px 0; max-height: 60vh; overflow-y: auto; }
+#tarlan-sandbox-guide .ts-guide-list button { height: auto; padding: 8px; justify-content: flex-start; text-align: left; gap: 12px; background: none; border: 0; }
+#tarlan-sandbox-guide .ts-guide-list button:hover { background: rgba(232, 217, 181, .1); }
+#tarlan-sandbox-guide .ts-guide-list button > i { width: 20px; text-align: center; color: #d9895f; }
+#tarlan-sandbox-guide .ts-guide-list button > i.fa-check { margin-left: auto; color: #93b277; }
+#tarlan-sandbox-guide .ts-guide-list span { display: flex; flex-direction: column; line-height: 1.3; }
+#tarlan-sandbox-guide .ts-guide-list small { font-size: 13px; font-weight: 400; color: var(--em-parchment-dim); }
+#tarlan-sandbox-guide.good { border-color: #93b277; }
+#tarlan-sandbox-guide-ring { position: fixed; z-index: 10000; display: none; pointer-events: none; border: 2px solid #f3c27a; border-radius: 9px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .28), 0 0 18px rgba(243, 194, 122, .6); }
+
+#tarlan-sandbox-chronicle .ts-chr-stage.ward { background: #7a6430; }
+#tarlan-sandbox-chronicle .ts-chr-stage.ward:hover { background: #97803f; }
+#tarlan-sandbox-chronicle .ts-chr-stage.ward.empty { background: transparent; box-shadow: inset 0 0 0 1.5px #b89a55; }
+#tarlan-sandbox-chronicle.painting { width: min(600px, calc(100vw - 40px)); }

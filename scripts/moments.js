@@ -7,7 +7,7 @@
  * do its work, and the name appear. Then their view goes back to where it was.
  */
 import { MODULE_ID } from "./constants.js";
-import { lens, atlasOf, lordLayers, fromUV, mapRect, worldOf, toArea, kmToPx, newId, grownMask, wardsOf } from "./atlas.js";
+import { lens, practising, atlasOf, lordLayers, fromUV, mapRect, worldOf, toArea, kmToPx, newId, grownMask, wardsOf } from "./atlas.js";
 import { SCRIPTS, scriptOf, colorOf, inscriptionOf, layRunes, drawGlyph } from "./runes.js";
 import { landMask } from "./seasons.js";
 import { transformFor } from "./calibration.js";
@@ -39,7 +39,7 @@ export function registerMomentSettings() {
 
 /** GM: ask before something big, with the choice to play it for everyone. → { show } or null */
 export async function askToShow(title, html, show = true) {
-  if (lens) return { show: false };                  // painting a stage of the future: nobody watches that
+  if (lens && !practising()) return { show: false };                  // painting a stage of the future: nobody watches that
   return foundry.applications.api.DialogV2.wait({
     window: { title }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
     content: `${html}<label class="ts-check"><input type="checkbox" name="show" ${show ? "checked" : ""}> Everyone watches it happen on the map</label>`,
@@ -52,13 +52,18 @@ export async function askToShow(title, html, show = true) {
 
 /** GM: play a moment for everyone looking at this map. u, v (and r) are in that scene's map coordinates. */
 export async function tellMoment(m, scene = canvas.scene) {
+  if (practising()) return onMoment(scene, { over: null, sub: null, ...m, id: newId() });      // a lesson: on this screen only
   if (!game.user.isGM || !scene || lens) return;
   await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, img: null, grow: false, lord: null, far: null, stage: null, day: null, ...m, id: newId() } });
   Hooks.callAll("tarlanSandbox.moment", m, scene);
 }
 /** When, after a moment is told, the map itself should change: under the flash, never before it (ms). */
 export const TURN = { fall: 2750, rise: 4600, emerge: 4600, ward: 3300, wardfall: 2600, place: 1800, tide: 4600 };
-export const turnOf = (kind) => new Promise(r => setTimeout(r, lens ? 0 : TURN[kind] ?? 0));
+export const turnOf = (kind) => {
+  const trying = practising();
+  // a lesson left half-way: what was about to happen never does, least of all on the real map
+  return new Promise(r => setTimeout(() => { if (!trying || practising()) r(); }, lens && !trying ? 0 : TURN[kind] ?? 0));
+};
 /** Does this scene change carry a moment? And is it nothing but a moment (so the map needn't be repainted)? */
 export function momentIn(changes) {
   const f = changes?.flags?.[MODULE_ID];
@@ -67,8 +72,7 @@ export function momentIn(changes) {
   return { only: !rest.length && Object.keys(changes.flags).length === 1 && Object.keys(f).length === 1 };
 }
 /** A scene got a moment: show it here if this is that map, or an area map of that spot. */
-export function onMoment(scene) {
-  const m = scene.getFlag(MODULE_ID, FLAG);
+export function onMoment(scene, m = scene.getFlag(MODULE_ID, FLAG)) {
   if (!m || !canvas?.ready) return;
   if (m.kind === "chronicle") return void import("./apps/chronicle-bar.js").then(C => C.perform());
   const kind = KINDS[m.kind]; if (!kind) return;

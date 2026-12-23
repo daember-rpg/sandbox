@@ -23,6 +23,8 @@ const EMPTY = () => ({ places: [], strokes: [], corruption: null, power: 1, reac
 export let lens = null;
 export const setLens = (l) => { lens = l; };
 export const staging = () => lens?.mode === "stage";
+/** A lesson of the Guide: the map on screen is a copy to try things on, thrown away at the end. */
+export const practising = () => lens?.mode === "practice";
 /** The map as it truly is now, whatever the lens shows. */
 export function liveOf(scene) { const l = lens; lens = null; try { return atlasOf(scene); } finally { lens = l; } }
 export function atlasOf(scene = canvas?.scene) {
@@ -39,7 +41,7 @@ export function saveAtlas(mutator, scene = canvas?.scene) {
   queue = queue.then(async () => {
     if (!scene || !game.user.isGM) return;
     if (lens?.sceneId === scene.id) {
-      if (lens.mode !== "stage") return ui.notifications.warn("You are looking at another day. Close the Chronicle to change the map.");
+      if (!lens.save) return ui.notifications.warn("You are looking at another day. Close the Chronicle to change the map.");
       const draft = foundry.utils.deepClone(atlasOf(scene));
       return lens.save((await mutator(draft)) ?? draft);           // painting the future: the present stays as it is
     }

@@ -31,6 +31,7 @@ import { registerSmokeSetting, registerDarknessEye } from "./atlas-smoke.js";
 import { registerNightSetting } from "./night.js";
 import { registerMomentSettings, momentIn, onMoment, teardownMoment, tellMoment } from "./moments.js";
 import { atlasOf, today } from "./atlas.js";
+import * as Guide from "./apps/guide.js";
 import * as Chronicle from "./apps/chronicle-bar.js";
 import { registerChronicle, chronicleOnly } from "./chronicle.js";
 import { registerBattle } from "./battle.js";
@@ -57,6 +58,7 @@ Hooks.once("init", () => {
   registerNightSetting();
   registerChronicle();
   registerBattle();
+  Guide.registerGuide();
   game.keybindings.register(MODULE_ID, "openChronicle", {
     name: "Open the Chronicle (Tarlan Sandbox)", editable: [{ key: "KeyT", modifiers: ["Shift"] }],
     onDown: () => { if (!isMapScene()) return false; Chronicle.toggle(); return true; }
@@ -79,8 +81,8 @@ Hooks.once("init", () => {
 
 Hooks.once("ready", async () => {
   await loadPresets();
-  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, chronicle: () => Chronicle.toggle(), setup: () => MapSetup.open(), moment: tellMoment };
-  if (canvas.ready) { await noteTodaysWeather(); applySeasons(); initPlaces(); }
+  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, chronicle: () => Chronicle.toggle(), setup: () => MapSetup.open(), guide: () => Guide.open(), moment: tellMoment };
+  if (canvas.ready) { await noteTodaysWeather(); applySeasons(); initPlaces(); Guide.welcome(); }
   if (!explore()) return;
   await loadEncounters();
   await store.ensureDefaults();
@@ -121,6 +123,7 @@ Hooks.on("canvasReady", async () => {
   setCartoTool(null);
   initPlaces();
   Cartographer.refresh();
+  Guide.welcome();
   if (!explore()) return;
   if (tool.name) setTool(null, { fromControls: true });
   await overlay.initOverlay();
@@ -130,7 +133,7 @@ Hooks.on("canvasReady", async () => {
   await ensureSharedView();
 });
 
-Hooks.on("canvasTearDown", () => { Chronicle.shut(true); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
+Hooks.on("canvasTearDown", () => { Guide.stop(true); Chronicle.shut(true); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
 Hooks.on("canvasPan", () => refreshZoom());
 Hooks.on("kronosDayChanged", async () => { await noteTodaysWeather(); applySeasons(); drawPlaces(); Cartographer.refresh(); checkDoom(); });
 

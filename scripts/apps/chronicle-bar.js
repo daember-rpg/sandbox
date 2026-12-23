@@ -3,13 +3,13 @@
  * campaign; the GM also sees ahead, where the coming stages of the plague are pinned to their days.
  */
 import { MODULE_ID } from "../constants.js";
-import { lens, setLens, realDay, liveOf, worldOf, mapRect } from "../atlas.js";
+import { lens, practising, setLens, realDay, liveOf, worldOf, mapRect } from "../atlas.js";
 import { applySeasons, meltNext } from "../seasons.js";
 import { isMapScene } from "../calibration.js";
 import { onAtlasChanged, setCartoTool, clearUndo, carto } from "../atlas-tools.js";
 import { tellMoment } from "../moments.js";
 import { Cartographer } from "./cartographer.js";
-import { homeScene, eventsOf, stagesOf, daysOf, stateAt, dateOf, seasonAt, addEvent, updateEvent, newStage, updateStage, stagePainter, stageEmpty, arrive, recordDay, delayOf, setDelay } from "../chronicle.js";
+import { homeScene, eventsOf, stagesOf, daysOf, stateAt, dateOf, seasonAt, addEvent, updateEvent, newStage, updateStage, stagePainter, stageEmpty, wardStage, arrive, recordDay, delayOf, setDelay } from "../chronicle.js";
 
 const ICON = { fall: "fa-khanda", rise: "fa-crown", emerge: "fa-skull", tide: "fa-skull-crossbones", ward: "fa-shield-halved", wardfall: "fa-burst", place: "fa-location-dot", note: "fa-feather" };
 const HUE = { spring: "#7d9a58", summer: "#c7a44c", autumn: "#a5552f", winter: "#a3b7c4" };
@@ -36,6 +36,7 @@ export const isOpen = () => !!el;
 export function toggle() { return el ? shut() : open(); }
 export async function open() {
   if (!canvas?.ready || !isMapScene()) return ui.notifications.info("The Chronicle belongs to the world map and its area maps.");
+  await (await import("./guide.js")).leavePractice();
   scene = homeScene(); day = realDay(); panel = null; show = false;
   setCartoTool(null); Cartographer.hide();
   if (game.user.isGM) await recordDay(scene).catch(() => null);
@@ -47,6 +48,7 @@ export async function open() {
 }
 /** Put the map of today back. `gone`: the canvas is being torn down, there is nothing to repaint. */
 export async function shut(gone = false) {
+  if (practising()) return void await (await import("./guide.js")).leavePractice(gone);
   if (!el && !lens) return;
   playing = null; painting = null; seq++;
   window.removeEventListener("keydown", onKey, { capture: true });
@@ -85,7 +87,7 @@ async function goTo(d, melt = 0) {
 function lineOf(d) {
   const past = d <= realDay(), all = eventsOf(scene).filter(e => gm() || e.pub), here = all.filter(e => e.day === Math.floor(d));
   if (here.length) return here.map(e => `<b>${esc(e.name)}</b>${e.sub ? ` ${esc(e.sub)}` : ""}`).join(" · ");
-  if (!past) { const s = stagesOf(scene).filter(q => !q.done && q.day <= d).at(-1); return s ? `The land after <b>${esc(s.name)}</b>, if nothing stops it` : "Nothing has changed yet"; }
+  if (!past) { const s = stagesOf(scene).filter(q => !q.done && q.day <= d).at(-1); return s ? `The land after <b>${esc(s.name)}</b>${wardStage(s) ? "" : ", if nothing stops it"}` : "Nothing has changed yet"; }
   if (d === realDay()) return all.length || daysOf(scene).length > 1 ? "The land as it is now" : "The Chronicle begins today. From now on, every day of the map is remembered.";
   const last = all.filter(e => e.day < d).at(-1); return last ? `${days(Math.floor(d) - last.day)} after <b>${esc(last.name)}</b>${last.sub ? ` ${esc(last.sub)}` : ""}` : "";
 }
@@ -108,10 +110,11 @@ function render() {
   const stops = []; for (let i = 0; i <= 32; i++) { const x = i / 32, z = seasonAt(dayAt(x, s)); stops.push(`${z ? HUE[z.season] : "#8c7a5c"} ${(x * 100).toFixed(1)}%`); }
   // events of the same stretch share one mark
   const marks = []; for (const e of evs) { const x = posOf(e.day, s), m = marks.at(-1); if (m && x - m.x < 0.022) m.list.push(e); else marks.push({ x, list: [e] }); }
+  el.classList.toggle("painting", !!painting);
   if (painting) {
     el.innerHTML = `<div class="ts-chr-head"><div class="ts-chr-title"><span class="ts-chr-date">${esc(painting.name)}</span><span class="ts-chr-when">${esc([...new Set([dateOf(painting.day), `In ${days(Math.max(0, painting.day - s.now))}`])].join(", "))}</span></div>
-      <div class="ts-chr-acts"><button type="button" class="ts-chr-main" data-c="done"><i class="fa-solid fa-check"></i> Done painting</button></div></div>
-      <p class="ts-chr-line">Paint the corruption as it will be on that day. Everything you change belongs to this stage only.</p>`;
+      <div class="ts-chr-acts"><button type="button" class="ts-chr-main" data-c="done"><i class="fa-solid fa-check"></i> Done</button></div></div>
+      <p class="ts-chr-line">${wardStage(painting) ? "Click the map to place a circle, or click a circle to move, change or break it. All of it happens on that day." : "Paint the corruption as it will be on that day. Everything you change belongs to this stage only."}</p>`;
     return;
   }
   el.innerHTML = `
@@ -123,14 +126,16 @@ function render() {
       <div class="ts-chr-acts">${G ? `
         <button type="button" data-c="perform" data-tooltip="Everyone on this map watches the campaign so far"><i class="fa-solid fa-users"></i> Play for everyone</button>
         <button type="button" data-c="note" data-tooltip="Write something down on this day"><i class="fa-solid fa-feather"></i> Write</button>
-        <button type="button" data-c="stage" data-tooltip="Paint what the corruption will be on a day to come"><i class="fa-solid fa-plus"></i> Stage</button>` : ""}
+        <button type="button" data-c="stage" data-tooltip="Paint what the corruption will be on a day to come"><i class="fa-solid fa-skull"></i> Stage</button>
+        <button type="button" data-c="ward" data-tooltip="A circle of protection that rises, moves or breaks on a day to come"><i class="fa-solid fa-shield-halved"></i> Ward</button>` : ""}
+        <button type="button" class="ts-chr-round" data-c="guide" aria-label="How this works" data-tooltip="How this works"><i class="fa-solid fa-question"></i></button>
         <button type="button" class="ts-chr-round" data-c="close" aria-label="Close" data-tooltip="Close"><i class="fa-solid fa-xmark"></i></button></div>
     </div>
     <div class="ts-chr-track">
       <div class="ts-chr-band" style="background:linear-gradient(90deg,${stops.join(",")})"></div>
       ${G ? `<div class="ts-chr-ahead" style="left:${s.cut * 100}%"></div>` : ""}
       ${marks.map(m => `<button type="button" class="ts-chr-mark ${m.list.every(e => !e.pub) ? "secret" : ""}" style="left:${m.x * 100}%" data-c="event" data-id="${m.list.at(-1).id}" aria-label="${esc(m.list.map(e => e.name).join(", "))}" data-tooltip="${esc(m.list.map(e => `${e.name} ${e.sub ?? ""} (${dateOf(e.day)})`.trim()).join(" · "))}"><i class="fa-solid ${ICON[m.list.at(-1).kind] ?? ICON.note}"></i>${m.list.length > 1 ? `<sup>${m.list.length}</sup>` : ""}</button>`).join("")}
-      ${st.map(q => `<button type="button" class="ts-chr-stage ${q.final ? "final" : ""} ${stageEmpty(q) ? "empty" : ""} ${panel?.id === q.id ? "on" : ""}" style="left:${posOf(q.day, s) * 100}%" data-stage="${q.id}" data-tooltip="${esc(q.name)}, ${esc(dateOf(q.day))}. Drag it to another day." aria-label="${esc(q.name)}"><i class="fa-solid ${q.final ? "fa-skull-crossbones" : "fa-skull"}"></i></button>`).join("")}
+      ${st.map(q => `<button type="button" class="ts-chr-stage ${q.final ? "final" : ""} ${wardStage(q) ? "ward" : ""} ${stageEmpty(q) ? "empty" : ""} ${panel?.id === q.id ? "on" : ""}" style="left:${posOf(q.day, s) * 100}%" data-stage="${q.id}" data-tooltip="${esc(q.name)}, ${esc(dateOf(q.day))}. Drag it to another day." aria-label="${esc(q.name)}"><i class="fa-solid ${wardStage(q) ? "fa-shield-halved" : q.final ? "fa-skull-crossbones" : "fa-skull"}"></i></button>`).join("")}
       ${G ? `<span class="ts-chr-now" style="left:${s.cut * 100}%">Today</span>` : ""}
       <div class="ts-chr-knob" tabindex="0" role="slider" aria-label="Day" aria-valuemin="${s.first}" aria-valuemax="${s.last}"></div>
     </div>
@@ -148,15 +153,16 @@ function panelHTML() {
       <div class="ts-chr-row"><button type="button" data-c="eventDel"><i class="fa-solid fa-trash"></i> Delete</button><button type="button" data-c="panelClose">Close</button></div></div>`;
   }
   const q = stagesOf(scene).find(x => x.id === panel.id); if (!q) { panel = null; return ""; }
+  const W = wardStage(q);
   return `<div class="ts-chr-panel" data-kind="stage"><div class="ts-chr-grid">
     <label class="wide">Name <input type="text" name="name" value="${esc(q.name)}"></label>
     <label>Days from today <input type="number" name="in" min="1" step="1" value="${q.day - realDay()}"></label>
     <label>When the day comes <select name="how"><option value="show" ${q.how === "show" ? "selected" : ""}>Everyone watches it</option><option value="quiet" ${q.how === "quiet" ? "selected" : ""}>It changes quietly</option><option value="ask" ${q.how === "ask" ? "selected" : ""}>Ask me first</option></select></label></div>
-    <label class="ts-check"><input type="checkbox" name="final" ${q.final ? "checked" : ""}> This is the end of the land (starts a countdown)</label>
+    ${W ? "" : `<label class="ts-check"><input type="checkbox" name="final" ${q.final ? "checked" : ""}> This is the end of the land (starts a countdown)</label>
     ${q.final ? `<label class="ts-check"><input type="checkbox" name="known" ${q.known ? "checked" : ""}> Players see the countdown</label>` : ""}
-    <label class="ts-chr-delay">Each fallen lord delays all coming stages by <input type="number" name="delay" min="0" step="1" value="${delayOf(scene)}"> days</label>
-    ${stageEmpty(q) ? `<p class="ts-chr-tip">Nothing painted yet: when its day comes, the map stays as it is.</p>` : ""}
-    <div class="ts-chr-row"><button type="button" class="ts-chr-main" data-c="paint"><i class="fa-solid fa-paintbrush"></i> Paint this stage</button>
+    <label class="ts-chr-delay">Each fallen lord delays all coming stages by <input type="number" name="delay" min="0" step="1" value="${delayOf(scene)}"> days</label>`}
+    ${stageEmpty(q) ? `<p class="ts-chr-tip">${W ? "No circle set yet: place one, or open an existing one to move it or let it fall." : "Nothing painted yet: when its day comes, the map stays as it is."}</p>` : ""}
+    <div class="ts-chr-row"><button type="button" class="ts-chr-main" data-c="paint"><i class="fa-solid ${W ? "fa-shield-halved" : "fa-paintbrush"}"></i> ${W ? "Set the circles" : "Paint this stage"}</button>
       <button type="button" data-c="now" data-tooltip="Bring it in today"><i class="fa-solid fa-forward"></i> Bring it now</button>
       <button type="button" data-c="stageDel"><i class="fa-solid fa-trash"></i> Delete</button><button type="button" data-c="panelClose">Close</button></div></div>`;
 }
@@ -189,6 +195,7 @@ function grab(e, track) {
 function onKey(e) {
   if (e.target?.matches?.("input[type=text], input[type=number], textarea, select, [contenteditable]")) return;
   const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  if (e.key === "Escape" && document.getElementById("tarlan-sandbox-guide")) return;      // the lesson closes first
   if (e.key === "Escape") { stop(); if (painting) return stopPainting(); if (show) { sees?.(); return; } return shut(); }
   if (painting || show || !el?.contains(document.activeElement)) return;
   const s = span(), step = { ArrowLeft: -1, ArrowRight: 1, PageDown: -30, PageUp: 30 }[e.key];
@@ -198,6 +205,7 @@ async function onClick(e) {
   const b = e.target.closest("[data-c]"); if (!b) return;
   const act = b.dataset.c;
   if (act === "close") return shut();
+  if (act === "guide") return (await import("./guide.js")).open();
   if (act === "play") { if (playing) { playing = null; return render(); } return play(); }
   if (act === "event") {
     const ev = eventsOf(scene).find(q => q.id === b.dataset.id); if (!ev) return;
@@ -209,7 +217,7 @@ async function onClick(e) {
   if (!gm() && act !== "done") return;
   if (act === "perform") { await shut(); return tellMoment({ kind: "chronicle" }, scene); }
   if (act === "note") { const id = await addEvent(scene, { day: Math.min(Math.floor(day), realDay()), name: "A new entry" }); panel = { kind: "event", id }; render(); const i = el?.querySelector('.ts-chr-panel [name="name"]'); i?.focus(); i?.select(); return; }
-  if (act === "stage") { const last = Math.max(realDay(), ...stagesOf(scene).filter(q => !q.done).map(q => q.day)); const id = await newStage(scene, day > realDay() ? day : last + 30); panel = { kind: "stage", id }; const q = stagesOf(scene).find(x => x.id === id); goTo(q.day); return render(); }
+  if (act === "stage" || act === "ward") { const last = Math.max(realDay(), ...stagesOf(scene).filter(q => !q.done).map(q => q.day)); const id = await newStage(scene, day > realDay() ? day : act === "ward" ? realDay() + 7 : last + 30, act === "ward" ? "ward" : "plague"); panel = { kind: "stage", id }; const q = stagesOf(scene).find(x => x.id === id); goTo(q.day); return render(); }
   if (act === "panelClose") { panel = null; return render(); }
   if (act === "eventDel") { const id = panel.id; panel = null; await updateEvent(scene, id, null); return render(); }
   if (act === "stageDel") {
@@ -241,7 +249,7 @@ async function paintStage(id) {
   const hold = (atlas) => setLens({ sceneId: scene.id, day: q.day, atlas, mode: "stage", season: seasonAt(q.day), save });
   async function save(out) { if (painting !== q) return; hold(out); await p.save(out); await repaint(); Cartographer.refresh(); }
   hold(p.atlas); render(); meltNext(400); await repaint();
-  Cartographer.show(); setCartoTool("lords");
+  Cartographer.show(); setCartoTool(wardStage(q) ? "ward" : "lords");
 }
 export async function stopPainting() {
   if (!painting) return;

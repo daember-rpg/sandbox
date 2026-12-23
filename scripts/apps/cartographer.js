@@ -1,5 +1,5 @@
 import { MODULE_ID } from "../constants.js";
-import { staging, atlasOf, visibleOn, homeOf, LAYERS, worldOf, corruptionPower, today, lordFade, lordDaysLeft } from "../atlas.js";
+import { staging, practising, atlasOf, visibleOn, homeOf, LAYERS, worldOf, corruptionPower, today, lordFade, lordDaysLeft } from "../atlas.js";
 import { PLACE_TYPES, view } from "../atlas-places.js";
 import { Gazetteer } from "./gazetteer.js";
 import { isMapScene, profileOf } from "../calibration.js";
@@ -39,6 +39,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       setup: function () { this.close(); MapSetup.open(); },
       mapSize: function () { this.close(); MapSetup.open("size"); },
       chronicle: () => import("./chronicle-bar.js").then(C => C.toggle()),
+      guide: () => import("./guide.js").then(G => G.open()),
       stageDone: () => import("./chronicle-bar.js").then(C => C.stopPainting()),
       playerView: () => togglePlayerView(),
       undo: () => undoLast(),
@@ -96,7 +97,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
     const tool = TOOLS.find(t => t.id === carto.tool);
     return {
       staging: staging(),
-      tools: TOOLS.filter(t => !staging() || t.id === "lords" || t.id === "heal").map(t => ({ ...t, active: t.id === carto.tool })),
+      tools: TOOLS.filter(t => !staging() || t.id === "lords" || t.id === "heal" || t.id === "ward").filter(t => !practising() || t.id !== "area").map(t => ({ ...t, active: t.id === carto.tool })),
       tool, hint: staging() && tool?.id === "lords" ? "Start inside an area to grow it, outside to make a new one; Alt rubs out. Click inside an area to name it or give it a lord." : tool?.hint ?? "Pick a tool. Everything you draw is saved with this scene and seen by everyone.",
       width: showKm(mapWidthKm()), sizeable: !!profileOf(canvas.scene) && !worldOf(),
       isPlace: carto.tool === "place", isStroke: carto.tool === "river" || carto.tool === "road",
@@ -124,6 +125,8 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onRender() {
     const el = this.element;
+    // a lesson works on a copy: what would write to the real scene waits until it is over
+    if (practising()) for (const b of el.querySelectorAll('[data-action="saveAct"],[data-action="loadAct"],[data-action="deleteAct"],[data-action="setup"],[data-action="mapSize"],[data-action="copy"],[data-action="chronicle"],[data-action="lordsFromRegions"]')) b.disabled = true;
     el.querySelector('[name="brush"]')?.addEventListener("input", (e) => { carto.brush = Number(e.target.value); e.target.nextElementSibling.textContent = e.target.value; previewBrush(); });
     el.querySelector('[name="strength"]')?.addEventListener("input", (e) => { carto.strength = Number(e.target.value) / 100; e.target.nextElementSibling.textContent = e.target.value + "%"; });
     const pw = el.querySelector('[name="power"]');

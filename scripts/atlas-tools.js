@@ -6,7 +6,7 @@
  */
 import { MODULE_ID } from "./constants.js";
 import { areaCalibration, getCalibration, profileOf } from "./calibration.js";
-import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains, staging, visibleOn, wardRadius, homeOf, toArea, toWorldUV } from "./atlas.js";
+import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains, staging, practising, lens, visibleOn, wardRadius, homeOf, toArea, toWorldUV } from "./atlas.js";
 import { mapTexture, landMask, applySeasons } from "./seasons.js";
 import { SCRIPTS, scriptOf, colorOf, runesSVG, plain, downloadAlphabet } from "./runes.js";
 import { unitNow, setUnit, per, nice, show as showKm, mapWidthKm, toSlide, fromSlide } from "./measure.js";
@@ -209,7 +209,7 @@ export async function showPlace(id) {
 /** Make a journal entry for a place (in a "Places — <scene>" folder) and link it. */
 async function withJournal(place) {
   const want = place._journal; delete place._journal;
-  if (!want || place.link) return;
+  if (!want || place.link || lens) return;
   const fname = `Places — ${canvas.scene.name}`;
   let folder = game.folders.find(f => f.type === "JournalEntry" && f.name === fname);
   folder ??= await Folder.create({ name: fname, type: "JournalEntry", color: "#7a3f26" });
@@ -224,6 +224,7 @@ async function withJournal(place) {
 }
 /** A journal the Cartographer made follows its place: players can read it once the place is revealed. */
 export async function syncJournal(place) {
+  if (lens) return;
   if (!place?.link) return;
   const doc = await fromUuid(place.link).catch(() => null);
   if (!doc || doc.documentName !== "JournalEntry" || doc.getFlag(MODULE_ID, "place") !== place.id) return;
@@ -960,7 +961,7 @@ export async function defeatLord(id, given = null) {
   if (!ask) return;
   if (ask.show) { await tellMoment({ kind: "fall", day: l.slain ?? null, ...await stageOf(h), name: l.name, img: l.img, sub: `has fallen — ${landOf(l) || "the land"} begins to heal` }, h.scene); await turnOf("fall"); }
   await updateHome("lords", id, { alive: false, slain: null, defeatedDay: given?.day ?? l.slain ?? today(), ...(ask.show ? { revealed: true, secret: false } : {}) }, h);
-  if (staging()) return;
+  if (lens) return;
   if (!ask.show) { const q = await stageOf(h); Hooks.callAll("tarlanSandbox.moment", { kind: "fall", day: l.slain ?? null, name: l.name, img: l.img, sub: `has fallen${landOf(l) ? ` in ${landOf(l)}` : ""}`, u: q.u, v: q.v, hidden: !l.revealed || l.secret }, h.scene); }
   Hooks.callAll("tarlanSandbox.lordFell", l, h.scene);
   ChatMessage.create({ speaker: { alias: "The Corruption" }, whisper: (ask.show || (l.revealed && !l.secret)) ? [] : ChatMessage.getWhisperRecipients("GM"),
@@ -1228,7 +1229,7 @@ function openAreaHud(id, at, keep = false) {
       <button type="button" data-a="delete" title="Delete this area"><i class="fa-solid fa-trash"></i></button>
     </footer>`;
   document.body.appendChild(hud);
-  hud.style.top = `${Math.max(10, Math.min(parseFloat(hud.style.top), window.innerHeight - hud.offsetHeight - 10))}px`;
+  hud.style.top = `${Math.max(10, Math.min(parseFloat(hud.style.top), window.innerHeight - hud.offsetHeight - (staging() ? 220 : 10)))}px`;
   const on = (sel, ev, fn) => hud.querySelector(sel)?.addEventListener(ev, fn);
   on('[name="name"]', "change", (e) => updateLord(id, { name: e.target.value.trim() || l.name }));
   on('[data-a="close"]', "click", () => { closeAreaHud(); refreshAreaOverlays(); });
@@ -1263,7 +1264,7 @@ async function createWard(pt, client) {
   const { u, v } = toUV(pt);
   if (u < 0 || v < 0 || u > 1 || v > 1) return;
   const id = newId(), w = worldOf(), at = homeUV(w, u, v);   // on an area map the circle stands on the world map
-  await save(a => { a.wards.push({ id, name: "Circle of protection", kind: "ritual", script: lastScript, inscription: "", color: null, km: startKm(w?.scene), ...at, item: null, broken: false, revealed: false }); }, w?.scene ?? canvas.scene);
+  await save(a => { a.wards.push({ id, name: "Circle of protection", kind: "ritual", script: lastScript, inscription: "", color: null, km: startKm(w?.scene), ...at, item: null, broken: false, revealed: staging() }); }, w?.scene ?? canvas.scene);
   openWardHud(id, client);
 }
 /** Can this map's size be edited (Tarlan's own maps were measured by hand)? */
@@ -1323,7 +1324,7 @@ function openWardHud(id, at, keep = false) {
       <button type="button" data-a="delete" title="Remove"><i class="fa-solid fa-trash"></i></button>
     </footer>`;
   document.body.appendChild(hud);
-  hud.style.top = `${Math.max(10, Math.min(parseFloat(hud.style.top), window.innerHeight - hud.offsetHeight - 10))}px`;
+  hud.style.top = `${Math.max(10, Math.min(parseFloat(hud.style.top), window.innerHeight - hud.offsetHeight - (staging() ? 220 : 10)))}px`;
   const on = (sel, ev, fn) => hud.querySelector(sel)?.addEventListener(ev, fn);
   on('[name="name"]', "change", (e) => updateWard(id, { name: e.target.value.trim() || w.name }));
   const slid = (e) => nice(fromSlide(Number(e.target.value), lo, hi) / per(), 2) * per();

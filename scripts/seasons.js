@@ -97,7 +97,7 @@ export const seasonOn = (day) => {
   const year = kronos()?.getDate?.()?.daysInYear || 365, at = SEASONS.indexOf(now.season) + now.p + (day - realDay()) * 4 / year, q = ((at % 4) + 4) % 4;
   return { season: SEASONS[Math.floor(q)], p: q % 1, day: Math.floor(day) };
 };
-export function seasonState() { return lens ? seasonOn(lens.day) : seasonNow(); }
+export function seasonState() { return lens && lens.mode !== "practice" ? seasonOn(lens.day) : seasonNow(); }
 function seasonNow() {
   const mode = setting("mode");
   if (mode === "off") return null;
