@@ -35,6 +35,7 @@ import { Atelier } from "./apps/atelier.js";
 import { registerPainter, stopPainter } from "./painter.js";
 import { createPaintedScene, registerPaintedSetting } from "./painted.js";
 import { registerSoundscape } from "./soundscape.js";
+import { registerTide, refreshTide, teardownTide } from "./tide.js";
 import * as Guide from "./apps/guide.js";
 import * as Chronicle from "./apps/chronicle-bar.js";
 import { registerChronicle, chronicleOnly } from "./chronicle.js";
@@ -61,6 +62,7 @@ Hooks.once("init", () => {
   registerDarknessEye();
   registerNightSetting();
   registerPainter();
+  registerTide();
   registerPaintedSetting(() => applySeasons());
   registerSoundscape();
   registerChronicle();
@@ -140,7 +142,7 @@ Hooks.on("canvasReady", async () => {
   await ensureSharedView();
 });
 
-Hooks.on("canvasTearDown", () => { stopPainter(); Atelier.hide(); Guide.stop(true); Chronicle.shut(true); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
+Hooks.on("canvasTearDown", () => { teardownTide(); stopPainter(); Atelier.hide(); Guide.stop(true); Chronicle.shut(true); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
 Hooks.on("canvasPan", () => refreshZoom());
 Hooks.on("kronosDayChanged", async () => { await noteTodaysWeather(); applySeasons(); drawPlaces(); Cartographer.refresh(); checkDoom(); });
 

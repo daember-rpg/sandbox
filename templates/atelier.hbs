@@ -20,6 +20,7 @@
   <div class="ts-carto-seg ts-atelier-fams">{{#each families}}<button type="button" class="{{#if active}}active{{/if}}" data-action="family" data-family="{{id}}">{{label}}</button>{{/each}}</div>
   <div class="ts-atelier-grid">{{#each pieces}}<button type="button" class="{{#if active}}active{{/if}}" data-action="piece" data-piece="{{id}}" data-tooltip="{{label}}" aria-label="{{label}}"><span class="ts-atelier-thumb" style="{{thumb}}"></span></button>{{/each}}</div>
   {{/if}}
+  {{#if isSoil}}<div class="ts-atelier-soils">{{#each soils}}<button type="button" class="{{#if active}}active{{/if}}" data-action="soil" data-soil="{{id}}"><span style="background:{{color}}"></span>{{label}}</button>{{/each}}</div>{{/if}}
   {{#if isForest}}<div class="ts-carto-seg">{{#each trees}}<button type="button" class="{{#if active}}active{{/if}}" data-action="trees" data-trees="{{id}}">{{label}}</button>{{/each}}</div>{{/if}}
   {{#if isSize}}<label class="ts-carto-slider">Size <input type="range" name="size" min="40" max="200" step="5" value="{{size}}"><span>{{size}}%</span></label>{{/if}}
   {{#if isBrush}}<label class="ts-carto-slider">Brush size <input type="range" name="brush" min="6" max="90" step="2" value="{{brush}}"><span>{{brush}}</span></label>{{/if}}

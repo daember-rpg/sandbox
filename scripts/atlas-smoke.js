@@ -81,6 +81,8 @@ varying vec2 vUv;
 void main() { vUv = aUv; gl_Position = vec4((projectionMatrix * translationMatrix * vec3(aVertexPosition, 1.0)).xy, 0.0, 1.0); }`;
 
 let mesh = null, tick = null, seq = 0;
+/** Where the corruption lies right now, for whatever else moves over the map. */
+export let stain = null;
 let BLANK = null;
 const blank = () => (BLANK && !BLANK.baseTexture?.destroyed) ? BLANK : (BLANK = PIXI.Texture.fromBuffer(new Uint8Array(4), 1, 1));
 
@@ -109,14 +111,15 @@ export async function refreshSmoke() {
   if (!canvas?.ready || !canvas.scene) return teardownSmoke();
   let on = true; try { on = game.settings.get(MODULE_ID, "corruptionSmoke"); } catch {}
   const a = atlasOf(), w = worldOf();
-  const local = on && layerOn(a, "corruption") && hasCorruption(a);
-  const world = on && w && layerOn(w.atlas, "corruption") && layerOn(a, "corruption") && hasCorruption(w.atlas);
-  if (!local && !world) return teardownSmoke();
+  const local = layerOn(a, "corruption") && hasCorruption(a);
+  const world = w && layerOn(w.atlas, "corruption") && layerOn(a, "corruption") && hasCorruption(w.atlas);
+  if (!local && !world) { stain = null; return teardownSmoke(); }
   const land = await landMask().catch(() => null);
   const tex = local ? await corruptionTexture(a.corruption, corruptionReach(a), land, wardsOf(a), lordLayers(a)) : null;
   const texW = world ? await corruptionTexture(w.atlas.corruption, corruptionReach(w.atlas), await landMask(w.scene).catch(() => null), wardsOf(w.atlas, w.scene), lordLayers(w.atlas)) : null;
   if (my !== seq || !canvas?.ready) return;
-  teardownSmoke();
+  teardownSmoke(); stain = { tex, texW, pow: tex ? corruptionPower(a) : 0, powW: texW ? corruptionPower(w.atlas) : 0, rect: world ? [w.area.u0, w.area.v0, w.area.u1, w.area.v1] : [0, 0, 1, 1] };
+  if (!on) return;
   const r = mapRect();
   const geom = new PIXI.Geometry()
     .addAttribute("aVertexPosition", [r.x, r.y, r.x + r.width, r.y, r.x + r.width, r.y + r.height, r.x, r.y + r.height], 2)
@@ -131,7 +134,7 @@ export async function refreshSmoke() {
   };
   mesh = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, uniforms));
   mesh.eventMode = "none"; mesh.name = `${MODULE_ID}-smoke`;
-  canvas.interface.addChildAt(mesh, 0);
+  canvas.interface.addChildAt(mesh, canvas.interface.children[0]?.name === `${MODULE_ID}-tide` ? 1 : 0);
   setupWatchers(visibleOn("wards").filter(q => !q.broken).map(q => ({ ...fromUV(q.u, q.v), r: wardRadius(q), color: colorOf(q) })));
   tick = (dt) => {
     if (!mesh || mesh.destroyed) return;

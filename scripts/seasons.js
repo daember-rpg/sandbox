@@ -340,7 +340,7 @@ const FRAG = `
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D uMap, uA, uB, uDecor, uCorrupt, uCorruptW;
-uniform float uCorruptPower, uCorruptPowerW;
+uniform float uCorruptPower, uCorruptPowerW, uShow;
 uniform vec4 uAreaRect;
 uniform vec3 uLayerA;   // opacity of rivers, roads, corruption
 uniform vec2 uOrigin, uSpan;
@@ -456,6 +456,9 @@ void main() {
     float k = smoothstep(0.32, 0.40, field);
     vec3 ink = mix(vec3(Lo), o, 0.08) * 0.42 + 0.02;
     ink = mix(ink, vec3(0.035, 0.035, 0.04) + Lo * 0.05, smoothstep(0.55, 1.05, field));   // darker toward the heart
+    // a painted map has something to see in there: ruins and burnt trunks stand out of the ash
+    vec3 ash = vec3(0.036, 0.036, 0.038) + vec3(0.97, 0.95, 0.93) * pow(Lo, 1.25) * mix(0.54, 0.37, smoothstep(0.55, 1.05, field)) * mix(0.55, 1.0, max(land, riv));
+    ink = mix(ink, ash, uShow);
     float pool = smoothstep(0.32, 0.37, field) * (1.0 - smoothstep(0.37, 0.50, field));   // ink pooling at the rim
     ink *= 1.0 - pool * 0.55;
     ink *= 0.9 + fbm(wp / 3.0, 65.0) * 0.2;                                                // uneven, soaked-in grain
@@ -609,7 +612,7 @@ async function paint() {
     uSpring: w.spring, uSummer: w.summer, uAutumn: w.autumn, uDepth: w.depth, uMelt: w.melt,
     uDay: (state?.day ?? 0) % 10000, uSnow: setting("snow") / 100, uReach: setting("reach") / 100,
     uStormW: state ? stormWeights(state) : new Float32Array(6), uZones: zoneArr, uZoneCount: zs.length, uCold: { south: 1, both: 2, none: 3 }[climate.cold] ?? 0, uChill: ((climate.chill ?? 50) - 50) / 60,
-    uDecor: decor ?? blank(), uCorrupt: (corrupt && await corruptionTexture(atlas.corruption, corruptionReach(atlas), { land: m.land, w: m.w, h: m.h }, wardsOf(atlas, scene), lordLayers(atlas))) || blank(), uCorruptPower: corrupt ? corruptionPower(atlas) : 0,
+    uShow: painted ? 1 : 0, uDecor: decor ?? blank(), uCorrupt: (corrupt && await corruptionTexture(atlas.corruption, corruptionReach(atlas), { land: m.land, w: m.w, h: m.h }, wardsOf(atlas, scene), lordLayers(atlas))) || blank(), uCorruptPower: corrupt ? corruptionPower(atlas) : 0,
     uCorruptW: (wcorrupt && await corruptionTexture(wmap.atlas.corruption, corruptionReach(wmap.atlas), await landMask(wmap.scene).catch(() => null), wardsOf(wmap.atlas, wmap.scene), lordLayers(wmap.atlas))) || blank(), uCorruptPowerW: wcorrupt ? corruptionPower(wmap.atlas) : 0,
     uLayerA: new Float32Array([atlas?.opacity?.rivers ?? 1, atlas?.opacity?.roads ?? 1, atlas?.opacity?.corruption ?? 1]),
     uAreaRect: wcorrupt ? new Float32Array([wmap.area.u0, wmap.area.v0, wmap.area.u1, wmap.area.v1]) : new Float32Array([0, 0, 1, 1])

@@ -7,9 +7,9 @@ import { mapRect, atlasOf, saveAtlas, newId, simplify } from "./atlas.js";
 import { hitName, previewPlace, drawPlaces } from "./atlas-places.js";
 import { applySeasons } from "./seasons.js";
 import { setCartoTool } from "./atlas-tools.js";
-import { FLAG, SCALE, paintedOf, paintedNow, loadPack, loadBase, piecesOf, cellOf, pack1, spriteOf, maskURL, cliffsOf, depthOf, byDepth } from "./painted.js";
+import { FLAG, SCALE, paintedOf, paintedNow, loadPack, loadBase, piecesOf, cellOf, pack1, spriteOf, maskURL, cliffsOf, depthOf, byDepth, soilCanvas } from "./painted.js";
 
-export const painter = { tool: null, piece: "peak1", family: "mountain", trees: "mixed", size: 100, brush: 28, picked: null, name: null };
+export const painter = { tool: null, piece: "peak1", family: "mountain", trees: "mixed", soil: "meadow", size: 100, brush: 28, picked: null, name: null };
 const listeners = new Set(); export const onPainter = (fn) => listeners.add(fn); const emit = () => { for (const f of listeners) f(); };
 let draft = null, stamp = 0, maskStamp = 0, P = null, units = [800, 640], busy = null, ghost = null, ring = null, frame = null, undo = [];
 export const draftNow = (scene = canvas?.scene) => draft && draft.sceneId === scene?.id ? draft : null;
@@ -45,10 +45,29 @@ export async function undoPaint() {
   const u = undo.pop(), scene = canvas.scene, f = paintedOf(scene);
   if (u?.places && u.scene === scene.id) { await saveAtlas(a => { a.places = u.places; }, scene); return emit(); }
   if (u?.strokes && u.scene === scene.id && f) { await saveAtlas(a => { a.strokes = [...a.strokes.filter(s => s.kind !== "cliff"), ...u.strokes]; }, scene); await scene.update({ [`flags.${MODULE_ID}.${FLAG}.gone`]: u.gone }); return emit(); }
+  if (u && "soil" in u && u.scene === scene.id && f) { await scene.update({ [`flags.${MODULE_ID}.${FLAG}.soil`]: u.soil, [`flags.${MODULE_ID}.${FLAG}.rev`]: (f.rev ?? 0) + 1 }); return emit(); }
   if (!u || u.scene !== scene.id || !f) return ui.notifications.info("Nothing to undo.");
   const up = { [`flags.${MODULE_ID}.${FLAG}.land`]: u.land, [`flags.${MODULE_ID}.${FLAG}.rev`]: (f.rev ?? 0) + 1 };
   for (const k of new Set([...Object.keys(f.cells ?? {}), ...Object.keys(u.cells)])) up[`flags.${MODULE_ID}.${FLAG}.cells.${k}`] = u.cells[k] ?? null;
   pick(null); await scene.update(up); emit();
+}
+
+/* ---------------------------------------------------------------- the ground */
+export const SOILS = { meadow: ["Meadow", 140, 160, 78], dry: ["Dry grass", 170, 160, 96], desert: ["Desert", 228, 196, 134], snow: ["Snow", 205, 214, 224], swamp: ["Swamp", 92, 106, 70], rock: ["Bare rock", 142, 132, 118], burnt: ["Scorched", 86, 74, 64], original: ["As it was", 0, 0, 0] };
+/** One touch of the brush: a cluster of soft, slightly different patches, so an edge is never a circle. */
+function dab(s, q) {
+  const k = s.c.width / units[0], R = painter.brush * k, x = s.c.getContext("2d"), [, r, g, b] = SOILS[painter.soil], old = s.alt || painter.soil === "original";
+  for (let i = 0; i < 7; i++) {
+    const a = Math.random() * 6.283, d = i ? R * (.25 + Math.random() * .42) : 0, cx = q.x * k + Math.cos(a) * d, cy = q.y * k + Math.sin(a) * d, rr = R * (i ? .30 + Math.random() * .28 : .72), n = (Math.random() - .5) * 13, f = x.createRadialGradient(cx, cy, 0, cx, cy, rr);
+    if (old) { x.save(); x.globalAlpha = .5; x.beginPath(); x.arc(cx, cy, rr, 0, 7); x.clip(); x.drawImage(s.base, 0, 0); x.restore(); continue; }
+    const col = `${r + n},${g + n},${b + n * .7}`; f.addColorStop(0, `rgba(${col},.55)`); f.addColorStop(.6, `rgba(${col},.32)`); f.addColorStop(1, `rgba(${col},0)`); x.fillStyle = f; x.beginPath(); x.arc(cx, cy, rr, 0, 7); x.fill();
+  }
+  const m = painter.brush + 6, bx = [q.x - m, q.y - m, q.x + m, q.y + m]; s.box = s.box ? [Math.min(s.box[0], bx[0]), Math.min(s.box[1], bx[1]), Math.max(s.box[2], bx[2]), Math.max(s.box[3], bx[3])] : bx; s.last = bx;
+}
+async function commitSoil(s) {
+  const scene = canvas.scene, f = paintedOf(scene); let url = s.c.toDataURL("image/webp", .92); if (!url.startsWith("data:image/webp")) url = s.c.toDataURL("image/jpeg", .92);
+  undo.push({ scene: scene.id, soil: f.soil ?? null }); if (undo.length > 40) undo.shift();
+  await scene.update({ [`flags.${MODULE_ID}.${FLAG}.soil`]: url, [`flags.${MODULE_ID}.${FLAG}.rev`]: (f.rev ?? 0) + 1 }); setDraft(null); await repaint(); emit();
 }
 
 /* ---------------------------------------------------------------- cliffs */
@@ -183,12 +202,16 @@ export function registerPainter() {
     else if (me.tool === "forest") { me.n = me.alt ? rubTrees(list, q) : grow(list, q); setDraft({ pieces: list }); repaint(); }
     else if (me.tool === "erase") { me.n = rub(list, q); if (me.n) { setDraft({ pieces: list }); repaint(); } }
     else if (me.tool === "land" || me.tool === "sea") { const m = paintedNow()?.mask; if (!m) { busy = null; return; } me.mask = Float32Array.from(m); coast(me.mask, q, (me.tool === "land") !== me.alt); setDraft({ pieces: list, mask: me.mask }, true); repaint(); }
+    else if (me.tool === "soil") {
+      const f = paintedOf(), b = await loadBase(f.base), img = b.groundTex.baseTexture.resource.source, now = f.soil ? await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = f.soil; }) : img; if (busy !== me) return;
+      me.soil = { c: soilCanvas(now, units), base: soilCanvas(img, units), alt: me.alt, box: null }; me.path = [q]; dab(me.soil, q); setDraft({ pieces: list, soil: { canvas: me.soil.c, box: me.soil.box, stamp: ++stamp } }); repaint();
+    }
     if (me.up) finish(me);
   }, { capture: true });
   const rubTrees = (list, q) => { const R = painter.brush, keep = list.filter(p => !["tree", "wood"].includes(family(p)) || Math.hypot(p[1] / 10 - q.x, p[2] / 10 - 5 - q.y) > R), n = list.length - keep.length; list.length = 0; list.push(...keep); return n; };
   window.addEventListener("pointermove", (e) => {
     if (!painter.tool || !canvas?.ready || !P) return; const q = at(e), over = e.target === el(), b = busy;
-    if (["forest", "erase", "land", "sea"].includes(painter.tool)) drawRing(over || b ? q : null, painter.tool === "erase" ? 0xe0634c : painter.tool === "sea" ? 0x7fc0d6 : 0xf3c27a); else if (ring && !ring.destroyed) ring.clear();
+    if (["forest", "erase", "land", "sea", "soil"].includes(painter.tool)) drawRing(over || b ? q : null, painter.tool === "erase" ? 0xe0634c : painter.tool === "sea" ? 0x7fc0d6 : 0xf3c27a); else if (ring && !ring.destroyed) ring.clear();
     if (painter.tool === "place" && !b) { if (over) showGhost(newPiece(painter.piece, q.x, q.y, width(painter.piece)), .75); else clearGhost(); }
     if (painter.tool === "move" && !b && over) el().style.cursor = hitName(canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY })) || hit(paintedNow()?.list ?? [], q) ? "grab" : "";
     if (b?.tool === "name") {
@@ -203,6 +226,7 @@ export function registerPainter() {
     }
     const last = b.path.at(-1), step = b.tool === "range" || b.tool === "cliff" ? 3 : painter.brush * .3; if (Math.hypot(q.x - last.x, q.y - last.y) < step) return; b.path.push(q);
     if (b.tool === "forest") { b.n += b.alt ? rubTrees(b.list, q) : grow(b.list, q); setDraft({ pieces: b.list }); repaint(); }
+    if (b.tool === "soil" && b.soil) { const d = Math.hypot(q.x - last.x, q.y - last.y), n = Math.ceil(d / (painter.brush * .35)); for (let i = 1; i <= n; i++) dab(b.soil, { x: last.x + (q.x - last.x) * i / n, y: last.y + (q.y - last.y) * i / n }); setDraft({ pieces: b.list, soil: { canvas: b.soil.c, box: b.soil.box, stamp: ++stamp } }); repaint(); }
     if (b.tool === "erase") { const n = rub(b.list, q); b.n += n; if (n) { setDraft({ pieces: b.list }); repaint(); } }
     if (b.tool === "land" || b.tool === "sea") { const d = Math.hypot(q.x - last.x, q.y - last.y), n = Math.ceil(d / (painter.brush * .3)); for (let i = 1; i <= n; i++) coast(b.mask, { x: last.x + (q.x - last.x) * i / n, y: last.y + (q.y - last.y) * i / n }, (b.tool === "land") !== b.alt); setDraft({ pieces: b.list, mask: b.mask }, true); repaint(); }
     if (b.tool === "range" || b.tool === "cliff") { const r = mapRect(), k = unitPx(); if (!ring || ring.destroyed) drawRing(null); ring.clear(); ring.lineStyle({ width: 5 / canvas.stage.scale.x, color: 0xf3c27a, alpha: .9 }); b.path.forEach((p, i) => ring[i ? "lineTo" : "moveTo"](r.x + p.x * k, r.y + p.y * k)); }
@@ -217,6 +241,7 @@ export function registerPainter() {
     if (b.tool === "cliff") return addCliff(b.path, b.alt);
     if (b.tool === "erase") await rubCliffs(b.path);
     if (b.tool === "range") { const add = range(b.path); if (!add.length) return ui.notifications.info("Draw a longer line for the mountains to follow."); await commit([...b.list, ...add]); return; }
+    if (b.tool === "soil") return b.soil ? commitSoil(b.soil) : setDraft(null);
     if (b.tool === "land" || b.tool === "sea") return commit(b.list, b.mask);
     if (b.n) return commit(b.list); setDraft(null);
   }

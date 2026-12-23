@@ -4,6 +4,7 @@
  */
 import { MODULE_ID } from "./constants.js";
 import { atlasOf, layerOn, fromUV, mapRect, lens, seesSecrets, visibleOn, wardRadius } from "./atlas.js";
+import { paintedNow, packNow } from "./painted.js";
 import { colorOf } from "./runes.js";
 import { seasonState, seasonsLive } from "./seasons.js";
 
@@ -70,9 +71,18 @@ export function refreshNight(a = atlasOf(), blight = lastBlight) {
     const s = new PIXI.Sprite(tex); s.anchor.set(0.5); s.position.set(x, y); s.width = s.height = size; s.tint = color; s.blendMode = PIXI.BLEND_MODES.ADD;
     box.addChild(s); return { s, alpha };
   };
-  const now = new Map();
+  const now = new Map(), L0 = paintedNow(), P = packNow(), drawn = L0?.id === canvas.scene.id && P && L0.list ? L0.list.filter(p => P.pieces[P.names[p[0]]]?.lit) : [], per = drawn.length ? r.width / L0.units[0] : 1;
+  // towns drawn on the map itself: every window where the picture has one
+  for (const p of drawn) {
+    const m = P.pieces[P.names[p[0]]], w = p[3] / 10 * per, h = w * m.r[3] / m.r[2], x = r.x + p[1] / 10 * per, y = r.y + p[2] / 10 * per, id = `drawn:${p[1]},${p[2]}`, lost = blight((x - r.x) / r.width, (y - w * .22 - r.y) / r.height) > 0.42, was = seen.get(id);
+    now.set(id, !lost); if (lost && !was) continue;
+    const rnd = seeded(id), bits = [light(x, y - h * .34, w * 2.3, 0xff8f33, 0.30), light(x, y - h * .30, w * 1.15, 0xffb765, 0.26)];
+    for (const [a, b] of m.lit) { if (rnd() < .22) continue; const s = w * (0.030 + rnd() * 0.022) + per * .8, k = .55 + rnd() * .45; bits.push(light(x + a * w, y - b * h, s * 2.6, 0xff9d3c, 0.45 * k)); bits.push(light(x + a * w, y - b * h, s, 0xffd48a, k)); }
+    lights.push({ bits, seed: rnd() * 100, out: lost ? 0 : null });
+  }
+  const housed = (p) => drawn.some(q => Math.hypot(p.u * L0.units[0] - q[1] / 10, p.v * L0.units[1] - q[2] / 10 + q[3] / 40) < q[3] / 16);
   if (layerOn(a, "places")) for (const p of a.places) {
-    const L = LIGHTS[p.type]; if (!L || (!all && !p.revealed)) continue;
+    const L = LIGHTS[p.type]; if (!L || (!all && !p.revealed) || housed(p)) continue;
     const lost = blight(p.u, p.v) > 0.42, was = seen.get(p.id);
     now.set(p.id, !lost);
     if (lost && !was) continue;                       // it was dark already
@@ -94,7 +104,7 @@ export function refreshNight(a = atlasOf(), blight = lastBlight) {
   }
   seen = now;
   // under the markers, above the map and the moving darkness
-  const smoke = canvas.interface.children.findIndex(c => c.name === `${MODULE_ID}-smoke`);
+  const smoke = Math.max(-1, ...canvas.interface.children.map((c, i) => c.name === `${MODULE_ID}-smoke` || c.name === `${MODULE_ID}-tide` ? i : -1));
   canvas.interface.addChildAt(tint, smoke + 1);
   canvas.interface.addChildAt(box, smoke + 2);
   level = keep;
