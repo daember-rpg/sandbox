@@ -2,7 +2,7 @@
  * The Chronicle: what the map looked like on each day of the campaign, what happened, and the stages of
  * the plague the GM painted ahead of time. Kept on the world map, in one flag of its own:
  *   days.<n>    the drawing as that day left it (the masks are kept once, by fingerprint, in `masks`)
- *   events.<id> { day, kind, name, sub, u, v, img, pub }
+ *   events.<id> { day, kind, name, sub, u, v, img, pub, how: "show" | "quiet" | "ask" | "secret", wait: written on a day to come }
  *   stages.<id> { sort: "ward" when made for a circle, wards, wardsGone, day, name, how: "show" | "quiet" | "ask", final, known, lords, gone, corruption, done }
  * Nothing is ever deleted by merging: an entry that goes away becomes null.
  */
@@ -10,7 +10,7 @@ import { MODULE_ID } from "./constants.js";
 import { liveOf, lens, realDay, worldOf, newId, onPainted, preloadDomains, domainInfoSync, toWorldUV } from "./atlas.js";
 import { normSeason, seasonOn } from "./seasons.js";
 import { isMapScene } from "./calibration.js";
-import { tellMoment, turnOf, askToShow } from "./moments.js";
+import { tellMoment, turnOf, askToShow, momentOver } from "./moments.js";
 
 const FLAG = "chronicle", path = (...k) => `flags.${MODULE_ID}.${FLAG}.${k.join(".")}`;
 export const homeScene = (scene = canvas?.scene) => worldOf(scene)?.scene ?? scene;
@@ -72,8 +72,39 @@ export async function recordDay(scene) {
 export async function addEvent(scene, e) {
   if (!game.user.isGM) return;
   const id = newId();
-  await scene.update({ [path("events", id)]: { day: realDay(), kind: "note", name: "", sub: "", u: null, v: null, img: null, pub: true, ...e } });
+  await scene.update({ [path("events", id)]: { day: realDay(), kind: "note", name: "", sub: "", u: null, v: null, img: null, pub: true, how: "show", wait: (e?.day ?? realDay()) > realDay(), ...e } });
   return id;
+}
+/** Another day: one still to come waits for it, one that is over does not. */
+export const moveEvent = (scene, id, day) => updateEvent(scene, id, { day, wait: day > realDay() });
+export const EVENT_ICON = { fall: "fa-khanda", rise: "fa-crown", emerge: "fa-skull", tide: "fa-skull-crossbones", ward: "fa-shield-halved", wardfall: "fa-burst", place: "fa-location-dot", note: "fa-feather" };
+/** The story so far, newest first, as this user may read it: for other modules (Persona's Story). */
+export function story() {
+  const now = realDay();
+  return [...game.scenes].filter(s => s.getFlag(MODULE_ID, FLAG) && s.getFlag(MODULE_ID, "mapRole") !== "none" && !worldOf(s))
+    .flatMap(s => eventsOf(s).filter(e => e.name && (game.user.isGM || e.pub && e.day <= now)).map(e => ({ id: e.id, sceneId: s.id, map: s.name, day: e.day, ago: now - e.day, date: dateOf(e.day), name: e.name, sub: e.sub ?? "", kind: e.kind, icon: `fa-solid ${EVENT_ICON[e.kind] ?? EVENT_ICON.note}`, img: e.img ?? null, placed: Number.isFinite(e.u) && Number.isFinite(e.v), secret: !e.pub, ahead: e.day > now })))
+    .sort((a, b) => b.day - a.day);
+}
+/** An entry in front of everyone. */
+export const tellEntry = (scene, e, sub = e.sub) => tellMoment({ kind: "note", u: e.u, v: e.v, name: e.name, sub: sub || null, over: dateOf(e.day), img: e.img ?? null }, scene);
+/** Entries whose day has come. A long journey can bring several: the last three are shown, the others are simply there. */
+async function entriesDue(scene) {
+  const now = realDay();
+  for (const e of eventsOf(scene)) if (e.kind === "note" && e.wait === undefined && e.day > now) await updateEvent(scene, e.id, { wait: true });      // written before entries could wait
+  const due = eventsOf(scene).filter(e => e.wait && e.day <= now && !waved.has(`${e.id}:${now}`)); if (!due.length) return;
+  await (await import("./apps/chronicle-bar.js")).toToday();
+  const quiet = due.filter(e => (e.how ?? "show") === "show").slice(0, -3);
+  for (const e of due) {
+    const how = e.how ?? "show"; let show = how === "show" && !quiet.includes(e), sub = e.sub;
+    if (how === "ask") {
+      const ask = await askToShow(`${e.name}: its day has come`, "<p>You wrote this down for today. Players will find it in the Chronicle.</p>", true, e.sub ?? "");
+      if (!ask) { waved.add(`${e.id}:${now}`); continue; }                // not yet: asked again tomorrow
+      show = ask.show; sub = ask.sub ?? sub;
+    }
+    await updateEvent(scene, e.id, { wait: false, pub: how !== "secret", ...(sub !== e.sub ? { sub } : {}) });
+    if (how === "secret") ui.notifications.info(`Today: ${e.name}`, { permanent: true });
+    if (show) { await momentOver(); await tellEntry(scene, e, sub); await momentOver(); }
+  }
 }
 /** Only what changed is written, so a name and a place given at the same moment do not undo each other. */
 export const updateEvent = (scene, id, ch) => scene.update(ch === null ? { [path("events", id)]: null } : Object.fromEntries(Object.entries(ch).map(([k, v]) => [path("events", id, k), v])));
@@ -221,14 +252,14 @@ export async function arrive(scene, id, show) {
 let arriving = false;
 /** The GM's screen: bring in every stage whose day has come. Several at once (a long journey): only the last is shown. */
 export async function checkStages() {
-  if (!writer() || arriving) return;
+  if (!writer()) return; if (arriving) { meanwhile = true; return; }
   arriving = true;
   try {
     for (const scene of game.scenes) {
       if (scene.getFlag(MODULE_ID, "mapRole") === "none") continue;
       const due = stagesOf(scene).filter(s => !s.done && s.day <= realDay() && !waved.has(`${s.id}:${realDay()}`));
-      if (!due.length) continue;
-      if (lens) await (await import("./apps/chronicle-bar.js")).shut();
+      if (!due.length) { await entriesDue(scene); continue; }
+      await (await import("./apps/chronicle-bar.js")).toToday();       // it stays open: only its hand goes back to today
       for (const [i, s] of due.entries()) {
         let show = s.how !== "quiet" && i === due.length - 1;
         if (s.how === "ask") {
@@ -238,10 +269,13 @@ export async function checkStages() {
         }
         await arrive(scene, s.id, show);
       }
+      await entriesDue(scene);
     }
   } catch (err) { console.error(`${MODULE_ID} | stages`, err); }
   finally { arriving = false; }
+  if (meanwhile) { meanwhile = false; checkStages(); }                  // another day went by
 }
+let meanwhile = false;
 const waved = new Set();
 
 /* ---------------------------------------------------------------- dates */
@@ -281,10 +315,13 @@ export function registerChronicle() {
   const later = (scene) => { due.add(scene.id); clearTimeout(timer); timer = setTimeout(async () => { const ids = [...due]; due.clear(); for (const id of ids) await recordDay(game.scenes.get(id)).catch(err => console.warn(`${MODULE_ID} | chronicle`, err)); }, 3000); };
   Hooks.on("updateScene", (scene, ch) => { if (writer() && ch.flags?.[MODULE_ID]?.atlas) later(scene); });
   Hooks.once("ready", () => { if (!writer()) return; for (const s of game.scenes) if (s.getFlag(MODULE_ID, "atlas") && !daysOf(s).length) later(s); setTimeout(checkStages, 4000); });
+  // the new day often brings new weather, and with it a redrawn canvas: what is told has to wait for that
+  let wake = null; const soon = () => { clearTimeout(wake); wake = setTimeout(async () => { for (let i = 0; i < 60 && canvas && canvas.ready === false; i++) await new Promise(r => setTimeout(r, 250)); checkStages(); }, 1800); };
   let last = null;
-  Hooks.on("updateWorldTime", () => { const d = realDay(); if (d === last) return; const first = last === null; last = d; import("./apps/chronicle-bar.js").then(C => C.refresh()); if (!first || d) checkStages(); });
+  Hooks.on("updateWorldTime", () => { const d = realDay(); if (d === last) return; const first = last === null, from = last; last = d; import("./apps/chronicle-bar.js").then(async C => { await C.newDay(from, d); if (!first || d) soon(); }); Hooks.callAll("tarlanSandbox.storyChanged"); });
+  Hooks.on("updateScene", (_s, ch) => { const c = ch.flags?.[MODULE_ID]?.[FLAG]; if (c && ("events" in c)) Hooks.callAll("tarlanSandbox.storyChanged"); });
   Hooks.on("tarlanSandbox.moment", (m, scene) => {
-    if (m.kind === "chronicle" || !m.name || !writer()) return;
+    if (m.kind === "chronicle" || m.kind === "note" || !m.name || !writer()) return;
     const w = worldOf(scene), at = w && Number.isFinite(m.u) ? toWorldUV(w.area, m.u, m.v) : m;
     addEvent(w?.scene ?? scene, { day: Number.isFinite(m.day) ? m.day : realDay(), kind: m.kind, name: m.name, sub: m.sub ?? "", u: at.u ?? null, v: at.v ?? null, img: m.img ?? null, pub: !m.hidden });
   });

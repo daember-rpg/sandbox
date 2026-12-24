@@ -18,6 +18,7 @@ const KINDS = {
   fall:     { id: 0, secs: 7.0, fit: 2.7, min: 0.06, tone: "gold" },
   ward:     { id: 1, secs: 6.4, fit: 2.9, min: 0.02, tone: "gold" },
   place:    { id: 2, secs: 5.2, fit: 5.5, min: 0.03, tone: "gold" },
+  note:     { id: 2, secs: 6.2, fit: 5.5, min: 0.03, tone: "gold" },   // an entry of the Chronicle, told on its day
   wardfall: { id: 3, secs: 5.6, fit: 2.9, min: 0.02, tone: "blood" },
   rise:     { id: 4, secs: 6.6, fit: 2.7, min: 0.06, tone: "blood" },   // a lord takes (or takes back) his land
   emerge:   { id: 5, secs: 6.6, fit: 2.7, min: 0.06, tone: "blood" },   // corruption breaks out, with or without a lord
@@ -55,7 +56,7 @@ export async function askToShow(title, html, show = true, sub = null) {
 export async function tellMoment(m, scene = canvas.scene) {
   if (practising()) return onMoment(scene, { over: null, sub: null, ...m, id: newId() });      // a lesson: on this screen only
   if (!game.user.isGM || !scene || lens) return;
-  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, img: null, grow: false, lord: null, far: null, stage: null, day: null, ...m, id: newId() } });
+  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, img: null, grow: false, lord: null, far: null, stage: null, day: null, ...m, id: newId(), at: game.time?.serverTime ?? Date.now() } });
   Hooks.callAll("tarlanSandbox.moment", m, scene);
 }
 /** When, after a moment is told, the map itself should change: under the flash, never before it (ms). */
@@ -72,18 +73,28 @@ export function momentIn(changes) {
   const rest = Object.keys(changes).filter(k => !["_id", "flags", "_stats"].includes(k));
   return { only: !rest.length && Object.keys(changes.flags).length === 1 && Object.keys(f).length === 1 };
 }
+let seen = null;
+/** The canvas came back: whatever was cut short, or told while it was away, is shown now. */
+export function catchUp() {
+  const scene = worldOf()?.scene ?? canvas?.scene, m = scene?.getFlag(MODULE_ID, FLAG);
+  if (m?.at && m.id !== seen && m.kind !== "chronicle" && (game.time?.serverTime ?? Date.now()) - m.at < 15000) onMoment(scene, m);
+}
 /** A scene got a moment: show it here if this is that map, or an area map of that spot. */
 export function onMoment(scene, m = scene.getFlag(MODULE_ID, FLAG)) {
   if (!m || !canvas?.ready) return;
+  seen = m.id;
   if (m.kind === "chronicle") return void import("./apps/chronicle-bar.js").then(C => C.perform());
   const kind = KINDS[m.kind]; if (!kind) return;
   let { u, v } = m, frac = m.r;
+  // an entry with no place, or one beyond the edge of this area map: the words alone, the view stays where it is
+  const still = () => { if (scene.id === canvas.scene.id || worldOf()?.scene.id === scene.id) play({ ...m, spread: null, still: true, u: 0.5, v: 0.5, R: 0.1 * mapRect().width, exact: null }); };
+  if (m.kind === "note" && !(Number.isFinite(u) && Number.isFinite(v))) return still();
   const spread = m.grow ? { scene, id: m.lord, stage: m.stage, u: m.u, v: m.v, far: m.far, area: scene.id === canvas.scene.id ? null : worldOf()?.area ?? null } : null;
   if (m.km && scene.id !== canvas.scene.id) { const T = transformFor(scene); frac = m.km / (T ? T.kmPerPx * T.rect.width : 1500); }
   if (scene.id !== canvas.scene.id) {
     const w = worldOf(); if (w?.scene.id !== scene.id) return;
     ({ u, v } = toArea(w.area, u, v));
-    if (u < 0 || v < 0 || u > 1 || v > 1) return;
+    if (u < 0 || v < 0 || u > 1 || v > 1) return m.kind === "note" ? still() : undefined;
     if (frac) frac = Math.min(0.5, frac / (w.area.u1 - w.area.u0));
   } else if (m.km) frac = kmToPx(m.km) / mapRect().width;
   play({ ...m, spread, u, v, R: Math.max(kind.min, frac ?? 0) * mapRect().width, exact: !!m.km && frac ? frac * mapRect().width : null });
@@ -244,6 +255,8 @@ async function growMesh({ scene, id, stage: stageId, u, v, far, area }) {
 
 let playing = null;
 export const momentPlaying = () => !!playing;
+/** Until what is being shown is over (or half a minute, whatever happens). */
+export async function momentOver() { await new Promise(r => setTimeout(r, 400)); for (let i = 0; i < 150 && playing; i++) await new Promise(r => setTimeout(r, 200)); }
 
 function play(m) {
   try { stage(m); }
@@ -271,11 +284,11 @@ function stage(m) {
     const fit = Math.min(window.innerWidth, window.innerHeight) / (R * kind.fit);
     const cfg = CONFIG?.Canvas ?? {};
     const scale = Math.max(cfg.minZoom ?? 0.1, Math.min(cfg.maxZoom ?? 3, 2.2, fit));
-    canvas.animatePan({ x: at.x, y: at.y, scale, duration: fly });
+    if (!m.still) canvas.animatePan({ x: at.x, y: at.y, scale, duration: fly });
     curtain(m, kind, lead);
   }
   after(lead, () => {
-    if (done || !canvas?.ready) return;
+    if (done || !canvas?.ready || m.still) return;
     const own = m.kind === "ward" || m.kind === "wardfall", col = own ? colorOf(m) : 0xffcc6b;
     const hue = new Float32Array([(col >> 16 & 255) / 255, (col >> 8 & 255) / 255, (col & 255) / 255]);
     const s = R * 2, geom = new PIXI.Geometry()
@@ -316,11 +329,13 @@ function stage(m) {
     document.body.classList.remove("ts-moment-on");
     setTimeout(() => { if (playing === null || playing === me) document.getElementById("tarlan-sandbox-moment")?.remove(); }, 900);
     if (playing === me) playing = null;
-    if (!quiet && !replaced && canvas?.ready) canvas.animatePan({ ...back, duration: 1400 });
+    if (!quiet && !replaced && !m.still && canvas?.ready) canvas.animatePan({ ...back, duration: 1400 });
   }
 }
 /** The map scene is going away: stop at once, without moving the camera. */
-export function teardownMoment() { playing?.skip(true); document.getElementById("tarlan-sandbox-moment")?.remove(); }
+export function teardownMoment() {
+  if (playing) seen = null;
+  playing?.skip(true); document.getElementById("tarlan-sandbox-moment")?.remove(); }
 
 /** Dark bands, the name in large letters. */
 function curtain(m, kind, lead) {

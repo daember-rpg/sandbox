@@ -29,7 +29,7 @@ import { Gazetteer } from "./apps/gazetteer.js";
 import { MapSetup, registerMapSetup } from "./apps/map-setup.js";
 import { registerSmokeSetting, registerDarknessEye } from "./atlas-smoke.js";
 import { registerNightSetting, ownNight } from "./night.js";
-import { registerMomentSettings, momentIn, onMoment, teardownMoment, tellMoment } from "./moments.js";
+import { registerMomentSettings, momentIn, onMoment, teardownMoment, catchUp, tellMoment } from "./moments.js";
 import { atlasOf, today } from "./atlas.js";
 import { Atelier } from "./apps/atelier.js";
 import { registerPainter, stopPainter } from "./painter.js";
@@ -39,7 +39,7 @@ import { registerTide, refreshTide, teardownTide } from "./tide.js";
 import { registerRitual } from "./ritual.js";
 import * as Guide from "./apps/guide.js";
 import * as Chronicle from "./apps/chronicle-bar.js";
-import { registerChronicle, chronicleOnly } from "./chronicle.js";
+import { registerChronicle, chronicleOnly, story } from "./chronicle.js";
 import { registerBattle } from "./battle.js";
 
 /** Exploration & travel (fog, party, routes, journeys, ports, encounters) can be switched off as a whole. */
@@ -92,7 +92,7 @@ Hooks.once("init", () => {
 
 Hooks.once("ready", async () => {
   await loadPresets();
-  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, chronicle: () => Chronicle.toggle(), setup: () => MapSetup.open(), guide: () => Guide.open(), painted: createPaintedScene, moment: tellMoment };
+  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, chronicle: () => Chronicle.toggle(), story, showEntry: (sceneId, id) => Chronicle.openAt(sceneId, id), setup: () => MapSetup.open(), guide: () => Guide.open(), painted: createPaintedScene, moment: tellMoment };
   if (canvas.ready) { await noteTodaysWeather(); applySeasons(); initPlaces(); Guide.welcome(); }
   if (!explore()) return;
   await loadEncounters();
@@ -137,6 +137,7 @@ Hooks.on("canvasReady", async () => {
   initPlaces();
   Cartographer.refresh();
   Guide.welcome();
+  Chronicle.resume(); setTimeout(catchUp, 900);
   if (!explore()) return;
   if (tool.name) setTool(null, { fromControls: true });
   await overlay.initOverlay();
@@ -146,7 +147,7 @@ Hooks.on("canvasReady", async () => {
   await ensureSharedView();
 });
 
-Hooks.on("canvasTearDown", () => { teardownTide(); stopPainter(); Atelier.hide(); Guide.stop(true); Chronicle.shut(true); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
+Hooks.on("canvasTearDown", () => { teardownTide(); stopPainter(); Atelier.hide(); Guide.stop(true); Chronicle.suspend(); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
 Hooks.on("canvasPan", () => refreshZoom());
 Hooks.on("kronosDayChanged", async () => { await noteTodaysWeather(); applySeasons(); drawPlaces(); Cartographer.refresh(); checkDoom(); });
 

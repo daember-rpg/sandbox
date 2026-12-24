@@ -10,9 +10,9 @@ import { onAtlasChanged, setCartoTool, clearUndo, carto } from "../atlas-tools.j
 import { drawPins, clearPins, armPin, armed } from "./chronicle-pins.js";
 import { tellMoment } from "../moments.js";
 import { Cartographer } from "./cartographer.js";
-import { homeScene, eventsOf, stagesOf, daysOf, stateAt, dateOf, seasonAt, addEvent, updateEvent, newStage, updateStage, stagePainter, stageEmpty, tideLine, wardStage, arrive, recordDay, delayOf, setDelay } from "../chronicle.js";
+import { homeScene, eventsOf, stagesOf, daysOf, stateAt, dateOf, seasonAt, addEvent, updateEvent, moveEvent, tellEntry, EVENT_ICON, newStage, updateStage, stagePainter, stageEmpty, tideLine, wardStage, arrive, recordDay, delayOf, setDelay } from "../chronicle.js";
 
-const ICON = { fall: "fa-khanda", rise: "fa-crown", emerge: "fa-skull", tide: "fa-skull-crossbones", ward: "fa-shield-halved", wardfall: "fa-burst", place: "fa-location-dot", note: "fa-feather" };
+const ICON = EVENT_ICON;
 const HUE = { spring: "#7d9a58", summer: "#c7a44c", autumn: "#a5552f", winter: "#a3b7c4" };
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
@@ -61,6 +61,47 @@ export async function shut(gone = false) {
   if (carto.tool) setCartoTool(null);
   if (was) { meltNext(500); await repaint(); }
   Cartographer.refresh();
+}
+/** The canvas is redrawn under it (another weather, a changed setting): the bar stays, and picks up where it was. */
+let away = null;
+export function suspend() {
+  if (!el || show || practising()) return shut(true);
+  if (painting) { panel = { kind: "stage", id: painting.id }; painting = null; Cartographer.hide(); }
+  playing = null; target = null; seq++; armPin(null); clearPins(); clearUndo(); setLens(null); away = scene.id;
+}
+export async function resume() {
+  if (!el || !away) return; const id = away; away = null;
+  if (!isMapScene() || homeScene()?.id !== id) return shut(true);       // another place altogether
+  scene = homeScene(); render(); if (Math.floor(day) !== realDay()) await goTo(day);
+}
+/** The calendar turned a page: a hand that lay on today moves along with it. */
+export async function newDay(from, to) {
+  if (!el || show) return;
+  if (Math.floor(day) === from || Math.floor(day) === to) { day = to; if (lens && !painting && !away) await goTo(to); }
+  refresh();
+}
+/** Back to the map of today without closing, so that something can be shown on it. */
+export async function toToday() {
+  if (!el || show || practising()) return;
+  if (painting) await stopPainting();
+  playing = null; if (away) return;
+  await goTo(realDay()); while (moving) await wait(40); render();
+}
+/** Open it at an entry (from Persona's Story, or any other module). */
+export async function openAt(sceneId, id) {
+  const s = game.scenes.get(sceneId); if (!s) return false;
+  if (!isMapScene() || homeScene()?.id !== sceneId) {
+    if (!game.user.isGM) { ui.notifications.info(`Open ${s.name} to see where it happened.`); return false; }
+    await s.view(); await wait(600);
+  }
+  if (!el) await open(); const e = entries().find(q => q.id === id); if (!el || !e) return false;
+  visit(e); return true;
+}
+/** One entry: its day on the line, its place on the map. */
+function visit(ev) {
+  armPin(null); playing = null; if (gm()) panel = { kind: "event", id: ev.id };
+  goTo(ev.day, 500); render();
+  if (Number.isFinite(ev.u) && scene.id === canvas.scene.id) { const r = mapRect(); canvas.animatePan({ x: r.x + ev.u * r.width, y: r.y + ev.v * r.height, duration: 900 }); }
 }
 export const refresh = () => { if (el && !dragging && !el.contains(document.activeElement?.matches?.("input[type=text], input[type=number]") ? document.activeElement : null)) render(); };
 async function repaint() { await applySeasons(); onAtlasChanged(); }
@@ -176,10 +217,11 @@ function panelHTML() {
       <label class="wide">What happened <input type="text" name="name" value="${esc(e.name)}"></label>
       <label class="wide">In a few words <input type="text" name="sub" value="${esc(e.sub)}" placeholder="optional"></label></div>
       <label class="ts-chr-delay">On the day <input type="number" name="ago" min="0" step="1" value="${Math.abs(realDay() - e.day)}"> <select name="side" aria-label="Before or after today"><option value="-1">days ago</option><option value="1" ${e.day > realDay() ? "selected" : ""}>days from now</option></select> <span class="ts-chr-dim">(or drag its mark along the line)</span></label>
-      <label class="ts-check"><input type="checkbox" name="pub" ${e.pub ? "checked" : ""}> Players see it${e.day > realDay() ? ", once the day comes" : ""}</label>
+      ${e.day > realDay() ? `<label class="ts-chr-delay">When the day comes <select name="how">${[["show", "Everyone watches it"], ["quiet", "Players find it in the Chronicle"], ["ask", "Ask me first"], ["secret", "Remind only me"]].map(([k, l]) => `<option value="${k}" ${(e.how ?? "show") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>`
+        : `<label class="ts-check"><input type="checkbox" name="pub" ${e.pub ? "checked" : ""}> Players see it</label>`}
       ${armed() === e.id ? `<p class="ts-chr-tip ts-chr-arm"><i class="fa-solid fa-location-crosshairs"></i> Click the map where it happened.</p>` : ""}
       <div class="ts-chr-row"><button type="button" class="ts-chr-main" data-c="${armed() === e.id ? "pinStop" : "pin"}"><i class="fa-solid fa-location-dot"></i> ${armed() === e.id ? "Not on the map" : Number.isFinite(e.u) ? "Move it on the map" : "Put it on the map"}</button>
-        ${Number.isFinite(e.u) && armed() !== e.id ? `<button type="button" data-c="pinOff" data-tooltip="Take it off the map"><i class="fa-solid fa-location-pin-lock"></i> Off the map</button>` : ""}<button type="button" data-c="eventDel"><i class="fa-solid fa-trash"></i> Delete</button><button type="button" data-c="panelClose">Close</button></div></div>`;
+        ${Number.isFinite(e.u) && armed() !== e.id ? `<button type="button" data-c="pinOff" data-tooltip="Take it off the map"><i class="fa-solid fa-location-pin-lock"></i> Off the map</button>` : ""}${e.day <= realDay() ? `<button type="button" data-c="tell" data-tooltip="Everyone's view goes there and reads it"><i class="fa-solid fa-users"></i> Show it to everyone</button>` : ""}<button type="button" data-c="eventDel"><i class="fa-solid fa-trash"></i> Delete</button><button type="button" data-c="panelClose">Close</button></div></div>`;
   }
   const q = stagesOf(scene).find(x => x.id === panel.id); if (!q) { panel = null; return ""; }
   const W = wardStage(q);
@@ -230,7 +272,7 @@ function slideMark(e, mark, track) {
   const up = async () => {
     window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true); dragging = null;
     if (d === null) return; slid = true; setTimeout(() => { slid = false; }, 80);
-    panel = { kind: "event", id }; await updateEvent(scene, id, { day: d }); goTo(d, 400); render();
+    panel = { kind: "event", id }; await moveEvent(scene, id, d); goTo(d, 400); render();
   };
   window.addEventListener("pointermove", move, true); window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
 }
@@ -252,16 +294,18 @@ async function onClick(e) {
   if (act === "event") {
     if (slid) return;
     // several entries on one mark: every click opens the next of them
-    const ids = (b.dataset.ids ?? b.dataset.id).split(","), at = ids.indexOf(panel?.id), ev = eventsOf(scene).find(q => q.id === (at >= 0 ? ids[(at + 1) % ids.length] : b.dataset.id)); if (!ev) return; armPin(null);
-    playing = null; if (gm()) panel = { kind: "event", id: ev.id };
-    goTo(ev.day, 500); render();
-    if (Number.isFinite(ev.u) && scene.id === canvas.scene.id) { const r = mapRect(); canvas.animatePan({ x: r.x + ev.u * r.width, y: r.y + ev.v * r.height, duration: 900 }); }
+    const ids = (b.dataset.ids ?? b.dataset.id).split(","), at = ids.indexOf(panel?.id), ev = eventsOf(scene).find(q => q.id === (at >= 0 ? ids[(at + 1) % ids.length] : b.dataset.id)); if (ev) visit(ev);
     return;
   }
   if (!gm() && act !== "done") return;
   if (act === "perform") { await shut(); return tellMoment({ kind: "chronicle" }, scene); }
   if (act === "note") { const id = await addEvent(scene, { day: Math.floor(day), name: "A new entry" }); panel = { kind: "event", id }; pinOn(id); render(); const i = el?.querySelector('.ts-chr-panel [name="name"]'); i?.focus(); i?.select(); return; }
   if (act === "stage" || act === "ward") { const last = Math.max(realDay(), ...stagesOf(scene).filter(q => !q.done).map(q => q.day)); const id = await newStage(scene, day > realDay() ? day : act === "ward" ? realDay() + 7 : last + 30, act === "ward" ? "ward" : "plague"); panel = { kind: "stage", id }; const q = stagesOf(scene).find(x => x.id === id); goTo(q.day); return render(); }
+  if (act === "tell") {
+    const e = eventsOf(scene).find(q => q.id === panel?.id); if (!e) return;
+    if (!e.pub) await updateEvent(scene, e.id, { pub: true });
+    await toToday(); return tellEntry(scene, e);
+  }
   if (act === "pin") { pinOn(panel.id); return render(); }
   if (act === "pinStop") { armPin(null); return render(); }
   if (act === "pinOff") { await updateEvent(scene, panel.id, { u: null, v: null }); return render(); }
@@ -286,7 +330,7 @@ function pinOn(id) {
 async function onChange(e) {
   const f = e.target, box = f.closest(".ts-chr-panel"); if (!box || !panel) return;
   const v = f.type === "checkbox" ? f.checked : f.value;
-  if (box.dataset.kind === "event" && (f.name === "ago" || f.name === "side")) { const d = realDay() + Number(box.querySelector('[name="side"]').value) * Math.max(0, Math.round(Number(box.querySelector('[name="ago"]').value)) || 0); await updateEvent(scene, panel.id, { day: d }); goTo(d, 400); }
+  if (box.dataset.kind === "event" && (f.name === "ago" || f.name === "side")) { const d = realDay() + Number(box.querySelector('[name="side"]').value) * Math.max(0, Math.round(Number(box.querySelector('[name="ago"]').value)) || 0); await moveEvent(scene, panel.id, d); goTo(d, 400); }
   else if (box.dataset.kind === "event") await updateEvent(scene, panel.id, { [f.name]: v });
   else if (f.name === "delay") await setDelay(scene, Number(v));
   else if (f.name === "in") { const d = realDay() + Math.max(1, Math.round(Number(v)) || 1); await updateStage(scene, panel.id, { day: d }); goTo(d, 400); }
