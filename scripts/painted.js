@@ -223,8 +223,6 @@ function cliffMesh(P, s, uw, uh) {
   g.lineStyle({ width: .55 * S, color: 0x2b241d, alpha: .7, cap: PIXI.LINE_CAP.ROUND });
   for (let d = 6; d < len; d += 9 + rnd() * 17) { const i = at.findIndex(q => q >= d); if (i < 1) continue; let [x, y] = top[i], ang = Math.atan2(-nrm[i][1] * side, -nrm[i][0] * side) + (rnd() - .5) * 1.7; g.moveTo(x * S, y * S); for (let k = 0; k < 3; k++) { ang += (rnd() - .5) * 1.1; x += Math.cos(ang) * (1.2 + rnd() * 1.6); y += Math.sin(ang) * (1 + rnd() * 1.3); g.lineTo(x * S, y * S); } }
   c.addChild(g, build(top, low, false));
-  // what fell from it lies at its foot
-  const rock = P.pieces.boulders; for (let d = 8 + rnd() * 8; d < len - 6; d += 9 + rnd() * 20) { const i = at.findIndex(q => q >= d); if (i < 0 || tall[i] < H * .45) continue; const r = new PIXI.Sprite(rock.tex), w = (5 + rnd() * 7) * Math.min(1.3, H / 18); r.anchor.set(.5, 1); r.scale.set(w * S / rock.r[2] * (rnd() < .5 ? -1 : 1), w * S / rock.r[2]); r.position.set((low[i][0] + (rnd() - .5) * 4) * S, (low[i][1] + 1 + rnd() * 2.4) * S); r.tint = 0xd2d6da; c.addChild(r); }
   // sunlit grass along the brink
   const e = new PIXI.Graphics(); e.lineStyle({ width: .8 * S, color: 0xe6dcae, alpha: .38, cap: PIXI.LINE_CAP.ROUND, join: PIXI.LINE_JOIN.ROUND }); let on = false; for (let i = 0; i < N; i++) { const p = top[i], q = [p[0] * S, (p[1] - .35) * S]; if (tall[i] > H * .3) { on ? e.lineTo(...q) : e.moveTo(...q); on = true; } else on = false; } c.addChild(e);
   return c;

@@ -9,11 +9,11 @@ import { applySeasons } from "./seasons.js";
 import { setCartoTool } from "./atlas-tools.js";
 import { FLAG, SCALE, paintedOf, paintedNow, loadPack, loadBase, piecesOf, cellOf, pack1, spriteOf, maskURL, cliffsOf, depthOf, byDepth, soilCanvas } from "./painted.js";
 
-export const painter = { tool: null, piece: "peak1", family: "mountain", trees: "mixed", soil: "meadow", size: 100, brush: 28, picked: null, names: [], layer: "auto",
+export const painter = { tool: null, piece: "peak1", family: "mountain", trees: "mixed", soil: "meadow", size: 100, brush: 28, picked: null, line: null, names: [], layer: "auto",
   /** The chosen name: the first of them, when there are several. */
   get name() { return this.names[0] ?? null; }, set name(id) { this.names = id ? [id] : []; } };
 const listeners = new Set(); export const onPainter = (fn) => listeners.add(fn); const emit = () => { if (painter.tool === "move" || painter.names.length) setSelected(painter.names); for (const f of listeners) f(); };
-let draft = null, stamp = 0, maskStamp = 0, P = null, units = [800, 640], busy = null, ghost = null, ring = null, frame = null, undo = [];
+let draft = null, stamp = 0, maskStamp = 0, P = null, units = [800, 640], busy = null, ghost = null, ring = null, frame = null, undo = [], B = null, shape = null;
 export const draftNow = (scene = canvas?.scene) => draft && draft.sceneId === scene?.id ? draft : null;
 export const canUndoPaint = () => undo.length > 0;
 
@@ -46,7 +46,7 @@ async function commit(list, mask = null, { remember = true } = {}) {
 export async function undoPaint() {
   const u = undo.pop(), scene = canvas.scene, f = paintedOf(scene);
   if (u?.places && u.scene === scene.id) { await saveAtlas(a => { a.places = u.places; }, scene); return emit(); }
-  if (u?.strokes && u.scene === scene.id && f) { await saveAtlas(a => { a.strokes = [...a.strokes.filter(s => s.kind !== "cliff"), ...u.strokes]; }, scene); await scene.update({ [`flags.${MODULE_ID}.${FLAG}.gone`]: u.gone }); return emit(); }
+  if (u?.strokes && u.scene === scene.id && f) { await saveAtlas(a => { a.strokes = u.strokes; }, scene); await scene.update({ [`flags.${MODULE_ID}.${FLAG}.gone`]: u.gone }); drawFrame(); return emit(); }
   if (u && "soil" in u && u.scene === scene.id && f) { await scene.update({ [`flags.${MODULE_ID}.${FLAG}.soil`]: u.soil, [`flags.${MODULE_ID}.${FLAG}.rev`]: (f.rev ?? 0) + 1 }); return emit(); }
   if (!u || u.scene !== scene.id || !f) return ui.notifications.info("Nothing to undo.");
   const up = { [`flags.${MODULE_ID}.${FLAG}.land`]: u.land, [`flags.${MODULE_ID}.${FLAG}.rev`]: (f.rev ?? 0) + 1 };
@@ -73,29 +73,72 @@ async function commitSoil(s) {
 }
 
 /* ---------------------------------------------------------------- cliffs */
-const rememberCliffs = () => { undo.push({ scene: canvas.scene.id, strokes: atlasOf().strokes.filter(s => s.kind === "cliff"), gone: [...(paintedOf().gone ?? [])] }); };
+const rememberLines = () => { undo.push({ scene: canvas.scene.id, strokes: structuredClone(atlasOf().strokes), gone: [...(paintedOf().gone ?? [])] }); if (undo.length > 40) undo.shift(); };
 async function addCliff(path, flip) {
   const uv = simplify(path.flatMap(p => [p.x / units[0], p.y / units[1]]), .7 / units[0]).map(n => +n.toFixed(5)); if (uv.length < 6) return ui.notifications.info("Draw a longer line for the cliff to follow.");
-  rememberCliffs(); await saveAtlas(a => { a.strokes.push({ id: newId(), kind: "cliff", h: Math.round(16 * painter.size / 100), flip, pts: uv }); }, canvas.scene); emit();
+  const id = newId(); rememberLines(); await saveAtlas(a => { a.strokes.push({ id, kind: "cliff", h: Math.round(16 * painter.size / 100), flip, pts: uv }); }, canvas.scene); pickLine(id);       // it stays chosen: its shape can be put right at once
 }
 /** Cliffs the eraser passed over. Those the map came with are only marked as gone, so undo can bring them back. */
 async function rubCliffs(path) {
   const scene = canvas.scene, b = await loadBase(paintedOf(scene).base), R = painter.brush, hits = cliffsOf(scene, b).filter(s => { for (let i = 0; i < s.pts.length; i += 2) { const x = s.pts[i] * units[0], y = s.pts[i + 1] * units[1]; if (path.some(q => Math.hypot(q.x - x, q.y - y - (s.h ?? 16) * .4) < R)) return true; } return false; });
-  if (!hits.length) return 0; rememberCliffs(); const ids = new Set(hits.map(s => s.id)), base = (b.cliffs ?? []).filter(c => ids.has(c.id)).map(c => c.id);
-  if (hits.length > base.length) await saveAtlas(a => { a.strokes = a.strokes.filter(s => !ids.has(s.id)); }, scene);
-  if (base.length) await scene.update({ [`flags.${MODULE_ID}.${FLAG}.gone`]: [...(paintedOf(scene).gone ?? []), ...base] });
-  return hits.length;
+  if (!hits.length) return 0; rememberLines(); await dropLines(hits.map(s => s.id)); return hits.length;
+}
+/** A line leaves the map. Cliffs the map came with are only marked as gone. */
+async function dropLines(ids, instead = null) {
+  const scene = canvas.scene, out = new Set(ids), gone = paintedOf(scene).gone ?? [], base = (B?.cliffs ?? []).filter(c => out.has(c.id) && !gone.includes(c.id)).map(c => c.id);
+  await saveAtlas(a => { const i = a.strokes.findIndex(s => out.has(s.id)); a.strokes = a.strokes.filter(s => !out.has(s.id)); if (instead) a.strokes.splice(i < 0 ? a.strokes.length : i, 0, instead); }, scene);
+  if (base.length) await scene.update({ [`flags.${MODULE_ID}.${FLAG}.gone`]: [...gone, ...base] });
+}
+
+/* ---------------------------------------------------------------- cliffs, rivers and roads that are already there */
+const linesNow = () => [...cliffsOf(canvas.scene, B ?? {}).map(s => ({ ...s, kind: "cliff" })), ...atlasOf().strokes.filter(s => s.kind === "river" || s.kind === "road")];
+export const pickedLine = () => painter.line && B ? linesNow().find(s => s.id === painter.line) ?? null : null;
+export function pickLine(id) { painter.picked = null; painter.names = []; painter.line = id; shape = null; drawFrame(); emit(); }
+const spots = (s) => { const out = []; for (let i = 0; i < s.pts.length; i += 2) out.push([s.pts[i] * units[0], s.pts[i + 1] * units[1]]); return out; };
+/** The same line with a point every few units, so that a pull bends it instead of breaking it. */
+const supple = (s) => { const raw = spots(s), out = [raw[0]]; for (let i = 1; i < raw.length; i++) { const [ax, ay] = raw[i - 1], [bx, by] = raw[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 4)); for (let k = 1; k <= n; k++) out.push([ax + (bx - ax) * k / n, ay + (by - ay) * k / n]); } return out; };
+/** Which line runs under a point. A cliff is taken by its wall as well, which hangs below its edge. */
+function lineAt(q, only = null) {
+  let best = null, near = 1e9; const px = 7 / canvas.stage.scale.x / unitPx();
+  for (const s of linesNow()) {
+    if (only && s.kind !== only) continue; const pts = spots(s), H = s.kind === "cliff" ? (s.h ?? 16) * .85 : 0, reach = Math.max(px, s.kind === "cliff" ? 3 : (s.w ?? 2) * 1.2);
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1], [bx, by] = pts[i], dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((q.x - ax) * dx + (q.y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      let d = Math.hypot(q.x - ax - dx * t, q.y - ay - dy * t); if (H && q.x > Math.min(ax, bx) - 1 && q.x < Math.max(ax, bx) + 1) { const k = Math.abs(dx) < .01 ? 0 : Math.max(0, Math.min(1, (q.x - ax) / dx)), under = q.y - ay - dy * k; if (under > 0 && under < H) d = Math.min(d, reach * .6); }
+      if (d < reach && d < near) { near = d; best = s; }
+    }
+  }
+  return best;
+}
+/** A handful of handles, evenly along the line; each pulls the stretch between its neighbours. */
+function handlesOf(pts) {
+  const run = [0]; for (let i = 1; i < pts.length; i++) run.push(run[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const len = run.at(-1), n = Math.max(2, Math.min(14, Math.round(len / 26))), out = new Set(); for (let k = 0; k <= n; k++) { const want = len * k / n; let b = 0; for (let i = 1; i < run.length; i++) if (Math.abs(run[i] - want) < Math.abs(run[b] - want)) b = i; out.add(b); }
+  return { run, at: [...out].sort((a, b) => a - b) };
+}
+function handleAt(q) { const s = pickedLine(); if (!s) return -1; const pts = supple(s), px = 11 / canvas.stage.scale.x / unitPx(); let best = -1, near = px; for (const i of handlesOf(pts).at) { const d = Math.hypot(pts[i][0] - q.x, pts[i][1] - q.y); if (d < near) { near = d; best = i; } } return best; }
+/** For the bench: where the handles of the chosen line are, 0–1. */
+export const lineHandles = () => { const s = pickedLine(); if (!s) return []; const p = supple(s); return handlesOf(p).at.map(i => [p[i][0] / units[0], p[i][1] / units[1]]); };
+function pull(pts, h, dx, dy) {
+  if (h < 0) return pts.map(([x, y]) => [x + dx, y + dy]);
+  const { run, at } = handlesOf(pts), k = at.indexOf(h), a = run[at[k - 1] ?? h], b = run[at[k + 1] ?? h], c = run[h];
+  return pts.map(([x, y], i) => { const span = run[i] < c ? c - a : b - c, d = Math.abs(run[i] - c), w = i === h ? 1 : d < span ? .5 + .5 * Math.cos(Math.PI * d / span) : 0; return [x + dx * w, y + dy * w]; });
+}
+/** `ch`: what changes on the chosen line; null removes it. */
+export async function changeLine(ch) {
+  const s = pickedLine(); if (!s) return; rememberLines(); if (!ch) painter.line = null;
+  await dropLines([s.id], ch ? { ...s, ...ch } : null); shape = null; drawFrame(); emit();
 }
 
 /* ---------------------------------------------------------------- tools */
 export async function setPainter(tool) {
   if (tool && (!game.user.isGM || !paintedOf())) return;
-  if (tool) { P = await loadPack(); units = (await loadBase(paintedOf().base)).units; setCartoTool(null); }
+  if (tool) { P = await loadPack(); B = await loadBase(paintedOf().base); units = B.units; setCartoTool(null); }
   painter.tool = tool; if (tool !== "move") { pick(null); setSelected([]); } clearGhost(); if (el()) el().style.cursor = "";
   if (!tool && ring) { ring.destroy(); ring = null; }
   emit();
 }
-export function stopPainter() { painter.tool = null; painter.picked = null; draft = null; busy = null; undo = []; frame = ring = ghost = null; }
+export function stopPainter() { painter.tool = null; painter.picked = null; painter.line = null; shape = null; draft = null; busy = null; undo = []; frame = ring = ghost = null; }
 /** The pieces under a point, the front one first. What is really painted there comes before what is only near it. */
 function hits(list, q) {
   const sure = [], near = [];
@@ -105,12 +148,19 @@ function hits(list, q) {
     if (ny < 0 || ny > .99 || nx > .495) continue;
     if (P.solid(n, dx + .5, 1 - ny)) sure.push(p); else if (ny < .97 && (m.f === "mountain" || m.f === "hill" ? nx < 0.47 * (1 - ny * 0.72) : nx < 0.44)) near.push(p);
   }
-  return [...sure, ...near];
+  const all = [...sure, ...near]; all.sure = sure.length; return all;
 }
 const hit = (list, q) => hits(list, q)[0] ?? null;
-export function pick(p) { painter.picked = p ? [...p] : null; painter.name = null; drawFrame(); emit(); }
+export function pick(p) { painter.picked = p ? [...p] : null; painter.name = null; painter.line = null; shape = null; drawFrame(); emit(); }
 function drawFrame() {
   if (frame && !frame.destroyed) frame.destroy(); frame = null;
+  const s = canvas?.ready ? pickedLine() : null;
+  if (s) {
+    const r = mapRect(), k = unitPx(), z = 1 / canvas.stage.scale.x, pts = shape ?? supple(s), P2 = (p) => [r.x + p[0] * k, r.y + p[1] * k]; frame = new PIXI.Graphics(); frame.eventMode = "none"; frame.zIndex = 1001;
+    for (const [w, c, a] of [[5, 0x1c1512, .55], [2.2, 0xf3c27a, 1]]) { frame.lineStyle({ width: w * z, color: c, alpha: a, join: "round", cap: "round" }); pts.forEach((p, i) => frame[i ? "lineTo" : "moveTo"](...P2(p))); }
+    for (const i of handlesOf(pts).at) frame.lineStyle({ width: 2 * z, color: 0x1c1512 }).beginFill(0xf6e2b4).drawCircle(...P2(pts[i]), 6 * z).endFill();
+    canvas.interface.addChild(frame); return;
+  }
   const p = painter.picked; if (!p || !P || !canvas?.ready) return;
   const m = P.pieces[P.names[p[0]]], r = mapRect(), k = unitPx(), w = p[3] / 10 * k, h = w * m.r[3] / m.r[2], x = r.x + p[1] / 10 * k, y = r.y + p[2] / 10 * k, z = 1 / canvas.stage.scale.x;
   frame = new PIXI.Graphics(); frame.eventMode = "none"; frame.zIndex = 1001;
@@ -189,7 +239,7 @@ const placesNow = () => atlasOf().places;
 const rememberNames = () => { undo.push({ scene: canvas.scene.id, places: structuredClone(placesNow()) }); if (undo.length > 40) undo.shift(); };
 export const pickedName = () => painter.name ? placesNow().find(p => p.id === painter.name) ?? null : null;
 export const pickedNames = () => { const all = placesNow(); return painter.names.map(id => all.find(p => p.id === id)).filter(Boolean); };
-export function pickNames(which) { painter.picked = null; drawFrame(); painter.names = which === "all" ? placesNow().filter(p => isText(p.type)).map(p => p.id) : []; emit(); }
+export function pickNames(which) { painter.picked = null; painter.line = null; drawFrame(); painter.names = which === "all" ? placesNow().filter(p => isText(p.type)).map(p => p.id) : []; emit(); }
 /** `ch`: what changes, or a function of each name; null removes them. */
 export async function changeName(ch) {
   const ids = new Set(painter.names); if (!ids.size) return; rememberNames(); if (!ch) painter.names = [];
@@ -209,10 +259,13 @@ export function registerPainter() {
   const swallow = (e) => { e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault(); }, on = (e) => painter.tool && canvas?.ready && e.target === el();
   window.addEventListener("pointerdown", async (e) => {
     if (!on(e) || e.button !== 0 || !paintedOf()) return; swallow(e); if (busy) return;
+    if (painter.line && ["move", "cliff"].includes(painter.tool)) {          // a handle of the chosen line comes before anything else
+      const q = at(e), h = handleAt(q); if (h >= 0) { const s = pickedLine(); busy = { tool: "line", s, from: supple(s), h, q, moved: false }; return; }
+    }
     if (painter.tool === "move") {
       const pt = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY }), name = hitName(pt);
       if (name) {
-        painter.picked = null; const had = painter.names.includes(name.id);
+        painter.picked = null; painter.line = null; const had = painter.names.includes(name.id);
         if (e.shiftKey) { painter.names = had ? painter.names.filter(id => id !== name.id) : [...painter.names, name.id]; drawFrame(); emit(); return; }
         if (!had) painter.name = name.id;
         busy = { tool: "name", name, all: pickedNames(), from: pt, moved: false, copy: e.altKey, only: had && painter.names.length > 1 }; drawFrame(); emit(); return;
@@ -220,6 +273,9 @@ export function registerPainter() {
     }
     const q = at(e), me = busy = { q, tool: painter.tool, alt: e.altKey, path: [q], moved: false, up: false };
     const list = await piecesOf(); if (busy !== me) return; list.sort(byDepth(P)); me.list = list;
+    if (me.tool === "move" && !hits(list, q).sure) {
+      const s = lineAt(q); if (s) { if (painter.line !== s.id) pickLine(s.id); busy = { tool: "line", s, from: spots(s), h: -1, q, moved: false, copy: e.altKey }; if (me.up) finish(busy); return; }
+    }
     if (me.tool === "move") { const st = hits(list, q), was = painter.picked?.join(), had = st.find(p => p.join() === was), p = had ?? st[0] ?? null; me.piece = p; if (had && st.length > 1) me.beneath = st[(st.indexOf(had) + 1) % st.length]; pick(p); if (!p) busy = null; }
     else if (me.tool === "place") { list.push(tuck(list, newPiece(painter.piece, q.x, q.y, width(painter.piece)), e.shiftKey ? "behind" : painter.layer)); busy = null; clearGhost(); await commit(list); return; }
     else if (me.tool === "forest") { me.n = me.alt ? rubTrees(list, q) : grow(list, q); setDraft({ pieces: list }); repaint(); }
@@ -236,7 +292,11 @@ export function registerPainter() {
     if (!painter.tool || !canvas?.ready || !P) return; const q = at(e), over = e.target === el(), b = busy;
     if (["forest", "erase", "land", "sea", "soil"].includes(painter.tool)) drawRing(over || b ? q : null, painter.tool === "erase" ? 0xe0634c : painter.tool === "sea" ? 0x7fc0d6 : 0xf3c27a); else if (ring && !ring.destroyed) ring.clear();
     if (painter.tool === "place" && !b) { if (over) showGhost(tuck(paintedNow()?.list ?? [], newPiece(painter.piece, q.x, q.y, width(painter.piece)), e.shiftKey ? "behind" : painter.layer), .85); else clearGhost(); }
-    if (painter.tool === "move" && !b && over) el().style.cursor = hitName(canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY })) || hit(paintedNow()?.list ?? [], q) ? "grab" : "";
+    if (painter.tool === "move" && !b && over) el().style.cursor = handleAt(q) >= 0 ? "move" : hitName(canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY })) || hit(paintedNow()?.list ?? [], q) || lineAt(q) ? "grab" : "";
+    if (painter.tool === "cliff" && !b && over) el().style.cursor = handleAt(q) >= 0 ? "move" : "crosshair";
+    if (b?.tool === "line") {
+      swallow(e); if (!b.moved && Math.hypot(q.x - b.q.x, q.y - b.q.y) * unitPx() * canvas.stage.scale.x < 3) return; b.moved = true; shape = pull(b.from, b.h, q.x - b.q.x, q.y - b.q.y); drawFrame(); return;
+    }
     if (b?.tool === "name") {
       swallow(e); const pt = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY }), r = mapRect(), du = (pt.x - b.from.x) / r.width, dv = (pt.y - b.from.y) / r.height;
       if (!b.moved && Math.hypot(pt.x - b.from.x, pt.y - b.from.y) * canvas.stage.scale.x < 3) return; b.moved = true; b.to = { u: +(b.name.u + du).toFixed(5), v: +(b.name.v + dv).toFixed(5) }; if (b.all.length > 1) { b.shift = [du, dv]; for (const p of b.all) nudge(p.id, fromUV(p.u + du, p.v + dv)); } else previewPlace(b.name.id, b.to); return;
@@ -256,6 +316,11 @@ export function registerPainter() {
   }, { capture: true });
   async function finish(b) {
     busy = null; ring?.destroyed || ring?.clear();
+    if (b.tool === "line") {
+      if (!b.moved || !shape) return; let pts = shape.flatMap(([x, y]) => [x / units[0], y / units[1]]); if (b.h >= 0) pts = simplify(pts, .35 / units[0]); pts = pts.map(n => +n.toFixed(5));
+      if (!b.copy) return changeLine({ pts });
+      const id = newId(); rememberLines(); await saveAtlas(a => { a.strokes.push({ ...b.s, id, pts }); }, canvas.scene); return pickLine(id);
+    }
     if (b.tool === "name") {
       if (!b.moved) { if (b.only) { painter.name = b.name.id; emit(); } return; }
       if (b.all.length > 1) return changeName(p => ({ u: +(p.u + b.shift[0]).toFixed(5), v: +(p.v + b.shift[1]).toFixed(5) }));
@@ -263,21 +328,22 @@ export function registerPainter() {
       rememberNames(); const id = newId(); painter.name = id; await saveAtlas(a => { a.places.push({ ...b.name, ...b.to, id, link: null }); }, canvas.scene); return emit();
     }
     if (b.tool === "move") { if (!b.moved) return void (b.beneath && pick(b.beneath)); const list = b.alt ? [...b.list, b.next] : b.list.map(p => p === b.piece ? b.next : p); await commit(list); clearGhost(); pick(b.next); return; }
-    if (b.tool === "cliff") return addCliff(b.path, b.alt);
+    if (b.tool === "cliff") { const old = b.path.length < 3 ? lineAt(b.q, "cliff") : null; return old ? pickLine(old.id) : b.path.length < 3 && painter.line ? pickLine(null) : addCliff(b.path, b.alt); }
     if (b.tool === "erase") await rubCliffs(b.path);
     if (b.tool === "range") { const add = range(b.path); if (!add.length) return ui.notifications.info("Draw a longer line for the mountains to follow."); await commit([...b.list, ...add]); return; }
     if (b.tool === "soil") return b.soil ? commitSoil(b.soil) : setDraft(null);
     if (b.tool === "land" || b.tool === "sea") return commit(b.list, b.mask);
     if (b.n) return commit(b.list); setDraft(null);
   }
-  window.addEventListener("pointerup", (e) => { const b = busy; if (!b || e.button !== 0) return; swallow(e); if (b.tool === "name") return finish(b); if (!b.list) { b.up = true; return; } finish(b); }, { capture: true });
+  window.addEventListener("pointerup", (e) => { const b = busy; if (!b || e.button !== 0) return; swallow(e); if (b.tool === "name" || b.tool === "line") return finish(b); if (!b.list) { b.up = true; return; } finish(b); }, { capture: true });
   window.addEventListener("keydown", (e) => {
     if (!painter.tool || e.target?.matches?.("input, textarea, select, [contenteditable]")) return;
     if ((e.key === "Delete" || e.key === "Backspace") && painter.name) { swallow(e); changeName(null); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && painter.line) { swallow(e); changeLine(null); }
     else if ((e.key === "Delete" || e.key === "Backspace") && painter.picked) { swallow(e); changePicked(() => null); }
     else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") { swallow(e); undoPaint(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && painter.tool === "move") { swallow(e); pickNames("all"); }
-    else if (e.key === "Escape") { swallow(e); if (painter.picked || painter.name) pick(null); else setPainter(null); }
+    else if (e.key === "Escape") { swallow(e); if (painter.picked || painter.name || painter.line) pick(null); else setPainter(null); }
   }, { capture: true });
-  Hooks.on("canvasPan", () => { if (painter.picked) drawFrame(); });
+  Hooks.on("canvasPan", () => { if (painter.picked || painter.line) drawFrame(); });
 }

@@ -11,6 +11,13 @@
   {{#if picked}}
   <div class="ts-carto-foot"><button type="button" class="ts-carto-small" data-action="behind"><i class="fa-solid fa-arrow-down-wide-short"></i> Send behind</button><button type="button" class="ts-carto-small" data-action="front"><i class="fa-solid fa-arrow-up-wide-short"></i> Bring in front</button></div>
   {{/if}}
+  {{#if line}}
+  <div class="ts-atelier-picked"><b>{{line.name}}</b>
+    <button type="button" class="ts-lord-btn" data-action="remove" data-tooltip="Remove it" aria-label="Remove it"><i class="fa-solid fa-trash"></i></button></div>
+  {{#if line.cliff}}<label class="ts-carto-slider">Height <input type="range" name="lineHeight" min="30" max="300" step="5" value="{{line.height}}"><span>{{line.height}}%</span></label>
+  <div class="ts-carto-foot"><button type="button" class="ts-carto-small" data-action="flip"><i class="fa-solid fa-right-left"></i> Drop the other side</button></div>
+  {{else}}<label class="ts-atelier-zoom">Width <select name="lineWidth">{{#each line.widths}}<option value="{{id}}" {{#if on}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+  {{/if}}
   {{#if name}}
   <div class="ts-atelier-picked"><input type="text" name="nameText" value="{{name.text}}" aria-label="Name on the map"><button type="button" class="ts-lord-btn" data-action="remove" data-tooltip="Remove this name" aria-label="Remove this name"><i class="fa-solid fa-trash"></i></button></div>
   <label class="ts-carto-slider">Size <input type="range" name="nameSize" min="30" max="300" step="2" value="{{name.size}}"><span>{{name.size}}%</span></label>
