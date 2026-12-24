@@ -730,3 +730,7 @@ body.ts-pin-arm canvas#board, body.ts-pin-arm canvas { cursor: crosshair !import
 #tarlan-sandbox-chronicle .ts-chr-sub { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
 #tarlan-sandbox-chronicle .ts-chr-sub input { flex: 1; }
 .ts-ward-hud .ts-ward-wait { margin: 2px 0; font: 13px/1.35 "Spectral", serif; color: #f3c27a; text-align: left; }
+#tarlan-sandbox-chronicle .ts-chr-mark { touch-action: none; }
+#tarlan-sandbox-chronicle .ts-chr-mark.on { background: #7a3f27; opacity: 1; box-shadow: 0 0 0 2px var(--em-parchment); z-index: 1; }
+#tarlan-sandbox-chronicle .ts-chr-dot { position: absolute; top: 31px; width: 4px; height: 6px; margin-left: -2px; background: var(--em-parchment); pointer-events: none; }
+#tarlan-sandbox-chronicle .ts-chr-delay select { width: auto; }

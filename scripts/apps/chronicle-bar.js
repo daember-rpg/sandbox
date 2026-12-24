@@ -18,14 +18,16 @@ const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<":
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 const days = (n) => `${n} ${n === 1 ? "day" : "days"}`;
 
+/** The entries this screen may show. What is written on a day to come stays with the GM until that day. */
+const entries = () => eventsOf(scene).filter(e => gm() || e.pub && e.day <= realDay());
 let el = null, scene = null, day = 0, playing = null, panel = null, painting = null, show = false, sees = null, seq = 0;
 const gm = () => game.user.isGM && !show;
 
 /* ---------------------------------------------------------------- the span of the line */
 /** Past and future each get their own stretch, so a short past is not crushed by a long year ahead. */
 function span() {
-  const now = realDay(), first = Math.min(now - 1, daysOf(scene)[0] ?? now, ...eventsOf(scene).filter(e => gm() || e.pub).map(e => e.day));
-  const ahead = gm() ? stagesOf(scene).filter(s => !s.done).map(s => s.day) : [];
+  const now = realDay(), evs = entries().map(e => e.day), first = Math.min(now - (gm() ? 30 : 1), daysOf(scene)[0] ?? now, ...evs);      // the GM always has a month of past to write in
+  const ahead = gm() ? [...stagesOf(scene).filter(s => !s.done).map(s => s.day), ...evs] : [];
   return { now, first, last: gm() ? Math.max(now + 60, Math.ceil(now + (Math.max(now, ...ahead) - now) * 1.12)) : now, cut: gm() ? 0.5 : 1 };
 }
 const posOf = (d, s = span()) => d <= s.now ? (d - s.first) / (s.now - s.first) * s.cut : s.cut + (d - s.now) / (s.last - s.now) * (1 - s.cut);
@@ -86,7 +88,7 @@ async function goTo(d, melt = 0) {
 
 /* ---------------------------------------------------------------- drawing the bar */
 function lineOf(d) {
-  const past = d <= realDay(), all = eventsOf(scene).filter(e => gm() || e.pub), here = all.filter(e => e.day === Math.floor(d));
+  const past = d <= realDay(), all = entries(), here = all.filter(e => e.day === Math.floor(d));
   if (here.length) return here.map(e => `<b>${esc(e.name)}</b>${e.sub ? ` ${esc(e.sub)}` : ""}`).join(" · ");
   if (!past) { const s = stagesOf(scene).filter(q => !q.done && q.day <= d).at(-1); return s ? `The land after <b>${esc(s.name)}</b>${wardStage(s) ? "" : ", if nothing stops it"}` : "Nothing has changed yet"; }
   if (d === realDay()) return all.length || daysOf(scene).length > 1 ? "The land as it is now" : "The Chronicle begins today. From now on, every day of the map is remembered.";
@@ -109,15 +111,16 @@ function paintHead() {
 function pins() {
   if (!el || painting) return clearPins();
   const d = Math.floor(day), sel = panel?.kind === "event" ? panel.id : null;
-  drawPins(scene, eventsOf(scene).filter(e => Number.isFinite(e.u) && Number.isFinite(e.v) && (gm() || e.pub) && (e.id === sel || e.day <= d && e.kind === "note")).map(e => ({ ...e, open: e.id === sel || e.day === d, sel: e.id === sel })), {
+  drawPins(scene, entries().filter(e => Number.isFinite(e.u) && Number.isFinite(e.v) && (e.id === sel || e.day <= d && e.kind === "note")).map(e => ({ ...e, open: e.id === sel || e.day === d, sel: e.id === sel })), {
     edit: gm(), click: (id) => { if (!gm()) return; panel = { kind: "event", id }; playing = null; render(); }, placed: () => render() });
 }
 function render() {
   if (!el) return;
-  const s = span(), G = gm(), evs = eventsOf(scene).filter(e => (G || e.pub) && e.day <= s.now), st = G ? stagesOf(scene).filter(q => !q.done) : [];
+  const s = span(), G = gm(), evs = entries(), st = G ? stagesOf(scene).filter(q => !q.done) : [];
   const stops = []; for (let i = 0; i <= 32; i++) { const x = i / 32, z = seasonAt(dayAt(x, s)); stops.push(`${z ? HUE[z.season] : "#8c7a5c"} ${(x * 100).toFixed(1)}%`); }
-  // events of the same stretch share one mark
-  const marks = []; for (const e of evs) { const x = posOf(e.day, s), m = marks.at(-1); if (m && x - m.x < 0.022) m.list.push(e); else marks.push({ x, list: [e] }); }
+  // every entry has a mark of its own, side by side when they share a day; only a line that is full puts them together
+  let marks = [], room = Math.max(8, Math.floor((el.querySelector(".ts-chr-track")?.clientWidth || el.clientWidth - 40 || 800) / SPOT) - st.length - 2);
+  for (let near = -1; ; near = near < 0 ? 0 : near + 0.006) { marks = []; for (const e of evs) { const x = posOf(e.day, s), m = marks.at(-1); if (m && x - m.x <= near) m.list.push(e); else marks.push({ x, list: [e] }); } if (marks.length <= room || near > 1) break; }
   el.classList.toggle("painting", !!painting);
   if (painting) {
     clearPins();
@@ -143,23 +146,37 @@ function render() {
     <div class="ts-chr-track">
       <div class="ts-chr-band" style="background:linear-gradient(90deg,${stops.join(",")})"></div>
       ${G ? `<div class="ts-chr-ahead" style="left:${s.cut * 100}%"></div>` : ""}
-      ${marks.map(m => `<button type="button" class="ts-chr-mark ${m.list.every(e => !e.pub) ? "secret" : ""}" style="left:${m.x * 100}%" data-c="event" data-id="${m.list.some(e => e.id === panel?.id) ? panel.id : m.list.at(-1).id}" data-ids="${m.list.map(e => e.id).join(",")}" aria-label="${esc(m.list.map(e => e.name).join(", "))}" data-tooltip="${esc(m.list.map(e => `${e.name} ${e.sub ?? ""} (${dateOf(e.day)})`.trim()).join(" · "))}"><i class="fa-solid ${ICON[m.list.at(-1).kind] ?? ICON.note}"></i>${m.list.length > 1 ? `<sup>${m.list.length}</sup>` : ""}</button>`).join("")}
-      ${st.map(q => `<button type="button" class="ts-chr-stage ${q.final ? "final" : ""} ${wardStage(q) ? "ward" : ""} ${stageEmpty(q) ? "empty" : ""} ${panel?.id === q.id ? "on" : ""}" style="left:${posOf(q.day, s) * 100}%" data-stage="${q.id}" data-tooltip="${esc(q.name)}, ${esc(dateOf(q.day))}. Drag it to another day." aria-label="${esc(q.name)}"><i class="fa-solid ${wardStage(q) ? "fa-shield-halved" : q.final ? "fa-skull-crossbones" : "fa-skull"}"></i></button>`).join("")}
+      ${[...new Set(evs.map(e => posOf(e.day, s)))].map(x => `<span class="ts-chr-dot" style="left:${x * 100}%"></span>`).join("")}
+      ${marks.map(m => `<button type="button" class="ts-chr-mark ${m.list.every(e => !e.pub) ? "secret" : ""} ${m.list.some(e => e.id === panel?.id) ? "on" : ""}" style="left:${m.x * 100}%" data-x="${m.x}" data-c="event" data-id="${m.list.some(e => e.id === panel?.id) ? panel.id : m.list.at(-1).id}" data-ids="${m.list.map(e => e.id).join(",")}" aria-label="${esc(m.list.map(e => e.name).join(", "))}" data-tooltip="${esc(m.list.map(e => `${e.name} ${e.sub ?? ""} (${dateOf(e.day)})`.trim()).join(" · "))}"><i class="fa-solid ${ICON[m.list.at(-1).kind] ?? ICON.note}"></i>${m.list.length > 1 ? `<sup>${m.list.length}</sup>` : ""}</button>`).join("")}
+      ${st.map(q => `<button type="button" class="ts-chr-stage ${q.final ? "final" : ""} ${wardStage(q) ? "ward" : ""} ${stageEmpty(q) ? "empty" : ""} ${panel?.id === q.id ? "on" : ""}" style="left:${posOf(q.day, s) * 100}%" data-x="${posOf(q.day, s)}" data-stage="${q.id}" data-tooltip="${esc(q.name)}, ${esc(dateOf(q.day))}. Drag it to another day." aria-label="${esc(q.name)}"><i class="fa-solid ${wardStage(q) ? "fa-shield-halved" : q.final ? "fa-skull-crossbones" : "fa-skull"}"></i></button>`).join("")}
       ${G ? `<span class="ts-chr-now" style="left:${s.cut * 100}%">Today</span>` : ""}
       <div class="ts-chr-knob" tabindex="0" role="slider" aria-label="Day" aria-valuemin="${s.first}" aria-valuemax="${s.last}"></div>
     </div>
     <p class="ts-chr-line"></p>`;
   paintHead();
-  const track = el.querySelector(".ts-chr-track"); track.addEventListener("pointerdown", (e) => grab(e, track));
+  const track = el.querySelector(".ts-chr-track"); track.addEventListener("pointerdown", (e) => grab(e, track)); spread();
 }
+/** Marks that would lie on top of each other make room, as close to their own day as they can. */
+const SPOT = 30;
+function spread() {
+  const track = el?.querySelector(".ts-chr-track"), W = track?.clientWidth; if (!W) return;
+  const all = [...track.querySelectorAll("[data-x]")].map(b => ({ b, x: Number(b.dataset.x) * W })).sort((a, b) => a.x - b.x), packs = [];
+  for (const m of all) {
+    let p = { list: [m], mid: m.x };
+    for (let q; (q = packs.at(-1)) && q.mid + q.list.length * SPOT / 2 > p.mid - p.list.length * SPOT / 2;) { packs.pop(); const list = [...q.list, ...p.list]; p = { list, mid: list.reduce((n, i) => n + i.x, 0) / list.length }; }
+    const half = p.list.length * SPOT / 2; p.mid = Math.max(half - SPOT / 2, Math.min(W - half + SPOT / 2, p.mid)); packs.push(p);
+  }
+  for (const p of packs) p.list.forEach((m, i) => { m.b.style.left = `${p.mid + (i - (p.list.length - 1) / 2) * SPOT}px`; });
+}
+window.addEventListener("resize", () => { if (el && !dragging) spread(); });
 function panelHTML() {
   if (panel.kind === "event") {
     const e = eventsOf(scene).find(q => q.id === panel.id); if (!e) { panel = null; return ""; }
     return `<div class="ts-chr-panel" data-kind="event"><div class="ts-chr-grid">
       <label class="wide">What happened <input type="text" name="name" value="${esc(e.name)}"></label>
       <label class="wide">In a few words <input type="text" name="sub" value="${esc(e.sub)}" placeholder="optional"></label></div>
-      <label class="ts-chr-delay">It happened <input type="number" name="ago" min="0" step="1" value="${Math.max(0, realDay() - e.day)}"> days ago <span class="ts-chr-dim">(or drag its mark along the line)</span></label>
-      <label class="ts-check"><input type="checkbox" name="pub" ${e.pub ? "checked" : ""}> Players see it</label>
+      <label class="ts-chr-delay">On the day <input type="number" name="ago" min="0" step="1" value="${Math.abs(realDay() - e.day)}"> <select name="side" aria-label="Before or after today"><option value="-1">days ago</option><option value="1" ${e.day > realDay() ? "selected" : ""}>days from now</option></select> <span class="ts-chr-dim">(or drag its mark along the line)</span></label>
+      <label class="ts-check"><input type="checkbox" name="pub" ${e.pub ? "checked" : ""}> Players see it${e.day > realDay() ? ", once the day comes" : ""}</label>
       ${armed() === e.id ? `<p class="ts-chr-tip ts-chr-arm"><i class="fa-solid fa-location-crosshairs"></i> Click the map where it happened.</p>` : ""}
       <div class="ts-chr-row"><button type="button" class="ts-chr-main" data-c="${armed() === e.id ? "pinStop" : "pin"}"><i class="fa-solid fa-location-dot"></i> ${armed() === e.id ? "Not on the map" : Number.isFinite(e.u) ? "Move it on the map" : "Put it on the map"}</button>
         ${Number.isFinite(e.u) && armed() !== e.id ? `<button type="button" data-c="pinOff" data-tooltip="Take it off the map"><i class="fa-solid fa-location-pin-lock"></i> Off the map</button>` : ""}<button type="button" data-c="eventDel"><i class="fa-solid fa-trash"></i> Delete</button><button type="button" data-c="panelClose">Close</button></div></div>`;
@@ -209,7 +226,7 @@ function grab(e, track) {
 let slid = false;
 function slideMark(e, mark, track) {
   const r = track.getBoundingClientRect(), s = span(), x0 = e.clientX, id = mark.dataset.id; let d = null; slid = false;
-  const move = (ev) => { if (d === null && Math.abs(ev.clientX - x0) <= 3) return; dragging = "mark"; d = clamp(dayAt(clamp((ev.clientX - r.left) / r.width, 0, s.cut), s), s.first, s.now); mark.style.left = `${posOf(d, s) * 100}%`; mark.style.zIndex = 5; el.querySelector(".ts-chr-line").textContent = dateOf(d); };
+  const move = (ev) => { if (d === null && Math.abs(ev.clientX - x0) <= 3) return; dragging = "mark"; d = clamp(dayAt(clamp((ev.clientX - r.left) / r.width, 0, 1), s), s.first, s.last); mark.style.left = `${posOf(d, s) * 100}%`; mark.style.zIndex = 5; el.querySelector(".ts-chr-line").textContent = dateOf(d); };
   const up = async () => {
     window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true); dragging = null;
     if (d === null) return; slid = true; setTimeout(() => { slid = false; }, 80);
@@ -243,7 +260,7 @@ async function onClick(e) {
   }
   if (!gm() && act !== "done") return;
   if (act === "perform") { await shut(); return tellMoment({ kind: "chronicle" }, scene); }
-  if (act === "note") { const id = await addEvent(scene, { day: Math.min(Math.floor(day), realDay()), name: "A new entry" }); panel = { kind: "event", id }; pinOn(id); render(); const i = el?.querySelector('.ts-chr-panel [name="name"]'); i?.focus(); i?.select(); return; }
+  if (act === "note") { const id = await addEvent(scene, { day: Math.floor(day), name: "A new entry" }); panel = { kind: "event", id }; pinOn(id); render(); const i = el?.querySelector('.ts-chr-panel [name="name"]'); i?.focus(); i?.select(); return; }
   if (act === "stage" || act === "ward") { const last = Math.max(realDay(), ...stagesOf(scene).filter(q => !q.done).map(q => q.day)); const id = await newStage(scene, day > realDay() ? day : act === "ward" ? realDay() + 7 : last + 30, act === "ward" ? "ward" : "plague"); panel = { kind: "stage", id }; const q = stagesOf(scene).find(x => x.id === id); goTo(q.day); return render(); }
   if (act === "pin") { pinOn(panel.id); return render(); }
   if (act === "pinStop") { armPin(null); return render(); }
@@ -269,7 +286,7 @@ function pinOn(id) {
 async function onChange(e) {
   const f = e.target, box = f.closest(".ts-chr-panel"); if (!box || !panel) return;
   const v = f.type === "checkbox" ? f.checked : f.value;
-  if (box.dataset.kind === "event" && f.name === "ago") { const d = realDay() - Math.max(0, Math.round(Number(v)) || 0); await updateEvent(scene, panel.id, { day: d }); goTo(d, 400); }
+  if (box.dataset.kind === "event" && (f.name === "ago" || f.name === "side")) { const d = realDay() + Number(box.querySelector('[name="side"]').value) * Math.max(0, Math.round(Number(box.querySelector('[name="ago"]').value)) || 0); await updateEvent(scene, panel.id, { day: d }); goTo(d, 400); }
   else if (box.dataset.kind === "event") await updateEvent(scene, panel.id, { [f.name]: v });
   else if (f.name === "delay") await setDelay(scene, Number(v));
   else if (f.name === "in") { const d = realDay() + Math.max(1, Math.round(Number(v)) || 1); await updateStage(scene, panel.id, { day: d }); goTo(d, 400); }
@@ -298,8 +315,8 @@ export async function stopPainting() {
 
 /* ---------------------------------------------------------------- playing it */
 async function play() {
-  const s = span(), evs = eventsOf(scene).filter(e => gm() || e.pub), me = playing = {};
-  const stop = Math.floor(day) >= s.now || Math.floor(day) <= s.first ? s.first : Math.floor(day);
+  const s = span(), evs = entries(), me = playing = {};
+  const begin = Math.max(s.first, Math.min(s.now - 1, daysOf(scene)[0] ?? s.now, ...evs.map(e => e.day))), stop = Math.floor(day) >= s.now || Math.floor(day) <= begin ? begin : Math.floor(day);
   const set = new Set([stop, s.now, ...evs.map(e => e.day), ...daysOf(scene)]); for (let i = 1; i < 18; i++) set.add(Math.round(s.first + (s.now - s.first) * i / 18));
   let line = [...set].filter(d => d >= stop && d <= s.now).sort((a, b) => a - b); const told = new Set(evs.map(e => e.day));
   // a long campaign: keep every event and thin out the quiet days between them
