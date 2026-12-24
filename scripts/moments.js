@@ -56,7 +56,7 @@ export async function askToShow(title, html, show = true, sub = null) {
 export async function tellMoment(m, scene = canvas.scene) {
   if (practising()) return onMoment(scene, { over: null, sub: null, ...m, id: newId() });      // a lesson: on this screen only
   if (!game.user.isGM || !scene || lens) return;
-  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, img: null, grow: false, lord: null, far: null, stage: null, day: null, ...m, id: newId(), at: game.time?.serverTime ?? Date.now() } });
+  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, img: null, grow: false, lord: null, far: null, stage: null, day: null, ...m, id: newId() } });
   Hooks.callAll("tarlanSandbox.moment", m, scene);
 }
 /** When, after a moment is told, the map itself should change: under the flash, never before it (ms). */
@@ -73,14 +73,19 @@ export function momentIn(changes) {
   const rest = Object.keys(changes).filter(k => !["_id", "flags", "_stats"].includes(k));
   return { only: !rest.length && Object.keys(changes.flags).length === 1 && Object.keys(f).length === 1 };
 }
-let seen = null;
-/** The canvas came back: whatever was cut short, or told while it was away, is shown now. */
+let seen = null, heard = null;
+/**
+ * The canvas came back: a moment that was cut short, or told while it was away, is shown now. Only one that
+ * this very session was told of, moments ago: what lies stored on the scene is history, and is never replayed
+ * to somebody who has just logged in.
+ */
 export function catchUp() {
   const scene = worldOf()?.scene ?? canvas?.scene, m = scene?.getFlag(MODULE_ID, FLAG);
-  if (m?.at && m.id !== seen && m.kind !== "chronicle" && (game.time?.serverTime ?? Date.now()) - m.at < 15000) onMoment(scene, m);
+  if (m?.id && heard?.id === m.id && m.id !== seen && performance.now() - heard.at < 15000 && m.kind !== "chronicle") onMoment(scene, m);
 }
 /** A scene got a moment: show it here if this is that map, or an area map of that spot. */
 export function onMoment(scene, m = scene.getFlag(MODULE_ID, FLAG)) {
+  if (m?.id && heard?.id !== m.id) heard = { id: m.id, at: performance.now() };
   if (!m || !canvas?.ready) return;
   seen = m.id;
   if (m.kind === "chronicle") return void import("./apps/chronicle-bar.js").then(C => C.perform());
