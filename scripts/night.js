@@ -15,7 +15,7 @@ const LIGHTS = {
   village: { n: 6, spread: 0.9, glow: 1.05 }, castle: { n: 9, spread: 0.9, glow: 1.5 }, port: { n: 13, spread: 1.15, glow: 1.6 },
   temple: { n: 5, spread: 0.7, glow: 1.2 }, tower: { n: 2, spread: 0.45, glow: 1.3 }, camp: { n: 3, spread: 0.4, glow: 0.9 }
 };
-const DAY = 86400, NIGHT = [0.42, 0.50, 0.76];       // what is left of the land's colours at midnight
+const DAY = 86400, VEIL = { color: 0x101d50, alpha: 0.62 };       // moonlight laid over the land at midnight
 const on = () => { try { return game.settings.get(MODULE_ID, "mapNight"); } catch { return true; } };
 
 export function registerNightSetting() {
@@ -70,6 +70,9 @@ function guard() {
   if (ownsNight() && env.darknessLevel > 0) env.initialize();
 }
 
+/** Light that is only ever added: the usual ADD would also cover, in Foundry's own picture of this group, and dull what lies below. */
+const GLOW = 30;
+function glowing() { const st = canvas.app.renderer.state, gl = canvas.app.renderer.gl; if (!st?.blendModes || !gl) return PIXI.BLEND_MODES.ADD; st.blendModes[GLOW] ??= [gl.ONE, gl.ONE, gl.ZERO, gl.ONE]; return GLOW; }
 let tint = null, box = null, tick = null, level = null, dot = null, seen = new Map(), sceneId = null;
 /** A soft round light, drawn once. */
 function glowTexture() {
@@ -97,12 +100,14 @@ export function refreshNight(a = atlasOf(), blight = lastBlight) {
   teardownNight();
   if (!canvas?.ready || !on()) { level = null; return; }
   if (sceneId !== canvas.scene.id) { sceneId = canvas.scene.id; seen = new Map(); }
-  const r = mapRect(), unit = r.width / 100, tex = glowTexture(), all = seesSecrets(), lights = [];
+  const r = mapRect(), unit = r.width / 100, tex = glowTexture(), glow = glowing(), all = seesSecrets(), lights = [];
+  // a plain veil, never a multiplying one: Foundry draws this whole group into a picture of its own first, where
+  // there is no map underneath to multiply with, and all that comes of it is black
   tint = new PIXI.Sprite(PIXI.Texture.WHITE);
-  tint.position.set(r.x, r.y); tint.width = r.width; tint.height = r.height; tint.blendMode = PIXI.BLEND_MODES.MULTIPLY; tint.eventMode = "none"; tint.name = `${MODULE_ID}-night`;
+  tint.position.set(r.x, r.y); tint.width = r.width; tint.height = r.height; tint.tint = VEIL.color; tint.eventMode = "none"; tint.name = `${MODULE_ID}-night`;
   box = new PIXI.Container(); box.eventMode = "none"; box.name = `${MODULE_ID}-lights`;
   const light = (x, y, size, color, alpha) => {
-    const s = new PIXI.Sprite(tex); s.anchor.set(0.5); s.position.set(x, y); s.width = s.height = size; s.tint = color; s.blendMode = PIXI.BLEND_MODES.ADD;
+    const s = new PIXI.Sprite(tex); s.anchor.set(0.5); s.position.set(x, y); s.width = s.height = size; s.tint = color; s.blendMode = glow;
     box.addChild(s); return { s, alpha };
   };
   const now = new Map(), L0 = paintedNow(), P = packNow(), drawn = L0?.id === canvas.scene.id && P && L0.list ? L0.list.filter(p => P.pieces[P.names[p[0]]]?.lit) : [], per = drawn.length ? r.width / L0.units[0] : 1;
@@ -133,7 +138,7 @@ export function refreshNight(a = atlasOf(), blight = lastBlight) {
     if (w.broken || !w.revealed) continue;
     const at = fromUV(w.u, w.v), R = wardRadius(w), g = new PIXI.Graphics();
     for (const [k, al] of [[0.9, 0.10], [0.5, 0.16], [0.2, 0.35]]) g.lineStyle({ width: unit * k, color: colorOf(w), alpha: al }).drawCircle(at.x, at.y, R);
-    g.blendMode = PIXI.BLEND_MODES.ADD; box.addChild(g);
+    g.blendMode = glow; box.addChild(g);
     lights.push({ bits: [{ s: g, alpha: 1 }], seed: w.u * 50, out: null, slow: true });
   }
   seen = now;
@@ -149,8 +154,7 @@ export function refreshNight(a = atlasOf(), blight = lastBlight) {
     if (wait <= 0) { wait = 8; const c = clockNight(), d = sceneDark(); goal = { dark: Math.max(c, d), tint: Math.max(0, c - d) }; level ??= { ...goal }; }
     const k = Math.min(1, dt / 40);                   // the hour can jump; the light never does
     level.dark += (goal.dark - level.dark) * k; level.tint += (goal.tint - level.tint) * k;
-    const [cr, cg, cb] = NIGHT.map(c => Math.round(255 * (1 + (c - 1) * level.tint)));
-    tint.visible = level.tint > 0.01; tint.tint = (cr << 16) | (cg << 8) | cb;
+    tint.alpha = VEIL.alpha * level.tint; tint.visible = tint.alpha > 0.004;
     const glow = smooth(0.25, 0.8, level.dark);
     box.visible = glow > 0.01;
     if (!box.visible) return;

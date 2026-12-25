@@ -49,12 +49,14 @@ import { registerSky, refreshSky, teardownSky } from "./sky.js";
 import { registerRealms, drawRealms, teardownRealms, stopBorder } from "./realms.js";
 import { registerShips, drawShips, teardownShips, stopPlan } from "./ships.js";
 import { registerWorldPart } from "./apps/session-world.js";
+import { registerReport, report } from "./report.js";
 import { registerPartyParts } from "./apps/session-party.js";
 import * as SessionBar from "./apps/session-bar.js";
 
 /** Exploration & travel (fog, party, routes, journeys, ports, encounters) can be switched off as a whole. */
 const explore = () => { try { return game.settings.get(MODULE_ID, "exploration"); } catch { return false; } };
 
+registerReport();
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "exploration", {
     name: "Exploration & travel", hint: "Fog of the old map, the party token, routes, journeys, ports and encounters. Off: only the living seasons run.",
@@ -107,7 +109,7 @@ Hooks.once("init", () => {
 
 Hooks.once("ready", async () => {
   await loadPresets();
-  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, chronicle: () => Chronicle.toggle(), session: () => SessionBar.toggle(), recap: () => openRecap(), gather: (scene = canvas.scene) => assemble(scene, null, { stay: true, force: true }), story, showEntry: (sceneId, id) => Chronicle.openAt(sceneId, id), setup: () => MapSetup.open(), guide: () => Guide.open(), painted: createPaintedScene, moment: tellMoment };
+  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, chronicle: () => Chronicle.toggle(), session: () => SessionBar.toggle(), report, recap: () => openRecap(), gather: (scene = canvas.scene) => assemble(scene, null, { stay: true, force: true }), story, showEntry: (sceneId, id) => Chronicle.openAt(sceneId, id), setup: () => MapSetup.open(), guide: () => Guide.open(), painted: createPaintedScene, moment: tellMoment };
   if (canvas.ready) { await noteTodaysWeather(); applySeasons(); initPlaces(); Guide.welcome(); }
   if (!explore()) return;
   await loadEncounters();

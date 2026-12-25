@@ -34,7 +34,7 @@ function panel(scene) {
   if (open === "ward") return list(a.wards.map(w => row(w.broken ? "fa-burst" : "fa-shield-halved", w.name, w.broken ? "broken" : w.revealed ? "standing" : "not raised yet", w.revealed && !w.broken ? act("break", w.id, "Break it") : act("ritual", w.id, "Ritual") + act("raise", w.id, "Raise it"))), "No circles on this map. Make one with the Cartographer.");
   if (open === "lord") return list(a.lords.map(l => { const dead = l.alive === false; return row(dead ? "fa-seedling" : "fa-skull", l.name, dead ? "fallen, the land heals" : l.secret || !l.revealed ? "your players have not seen it" : l.actor ? "rules his land" : "no lord", dead ? act("rise", l.id, "Rises again") : (l.secret || !l.revealed ? act("unleash", l.id, "Unleash") : "") + (l.actor ? act("fall", l.id, "He falls", "danger") : "")); }), "No corruption on this map.");
   if (open === "place") return list(a.places.filter(p => !p.revealed && p.name).map(p => row(PLACE_TYPES[p.type]?.fa ?? "fa-location-dot", p.name, PLACE_TYPES[p.type]?.label, act("reveal", p.id, "Reveal"))), "Your players already know every place.");
-  if (open === "story") { const s = sessionNow(); return `<h3>${s ? `Session ${s.n}` : "No session yet"}</h3>${s ? `<p class="ts-muted">Began on ${esc(dateOf(s.day))}.</p>` : ""}<div class="ts-ses-col">${act("begin", "", `Begin session ${(s?.n ?? 0) + 1}`)}${act("recap", "", "Tell what came before")}${act("gather", "", "Bring everyone to the map")}${act("chronicle", "", "Open the Chronicle")}</div>`; }
+  if (open === "story") { const s = sessionNow(); return `<h3>${s ? `Session ${s.n}` : "No session yet"}</h3>${s ? `<p class="ts-muted">Began on ${esc(dateOf(s.day))}.</p>` : ""}<div class="ts-ses-col">${act("begin", "", `Begin session ${(s?.n ?? 0) + 1}`)}${act("recap", "", "Tell what came before")}${act("gather", "", "Bring everyone to the map")}${act("chronicle", "", "Open the Chronicle")}${act("report", "", `<i class="fa-solid fa-bug"></i> Something looks wrong: make a report`)}</div>`; }
   return extra.find(x => x[0] === open)?.[3](scene) ?? "";
 }
 function draw() {
@@ -48,6 +48,7 @@ async function toMap(scene) { if (canvas.scene?.id === scene.id) return; await s
 async function run(what, id) {
   const scene = campaignMap(); if (what === "close") return shut();
   if (what === "pass") return game.time.advance(86400 * Number(id));
+  if (what === "report") return (await import("../report.js")).report();
   if (!scene) return ui.notifications.warn("There is no world map in this world yet.");
   if (what === "begin") { await beginSession(); return openRecap(scene); }
   if (what === "recap") return openRecap(scene);
