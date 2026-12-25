@@ -52,35 +52,59 @@ export function spread(T, seeds, taken, reach) {
 }
 /** The land a kingdom gets by itself around one spot. */
 export function grown(T, u, v, reach, taken) { let i = cellAt(T, u, v), out = new Uint8Array(T.w * T.h); if (i < 0) return out; if (T.land[i] < .3 || taken[i] & LAND) { let b = null, m = 5; const x = i % T.w, y = (i - x) / T.w; for (let Y = Math.max(0, y - 4); Y <= Math.min(T.h - 1, y + 4); Y++) for (let X = Math.max(0, x - 4); X <= Math.min(T.w - 1, x + 4); X++) { const j = Y * T.w + X, d = Math.hypot(X - x, Y - y); if (T.land[j] >= .3 && !(taken[j] & LAND) && d < m) { m = d; b = j; } } if (b === null) return out; i = b; } const own = spread(T, [[i, 1]], taken, reach); for (let j = 0; j < own.length; j++) if (own[j]) out[j] = LAND; return out; }
-/** A round dab. what: 1 land or 2 water; take: also what others hold. Answers whether anything changed. */
+/** A square dab, for pointed corners. what: 1 land or 2 water; take: also what others hold. Answers whether anything changed. */
 export function dab(T, cells, taken, u, v, r, what, erase = false, take = false) {
-  let hit = false; const cx = u * T.w, cy = v * T.h, R = Math.max(.6, r); for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.min(T.h - 1, cy + R); y++) for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(T.w - 1, cx + R); x++) { if (Math.hypot(x + .5 - cx, y + .5 - cy) > R) continue; const i = y * T.w + x; if (erase) { if (cells[i]) { cells[i] = 0; hit = true; } continue; } if (what === LAND ? T.land[i] <= .05 : T.land[i] >= .95) continue; if (!take && taken[i] & what || cells[i] & what) continue; cells[i] |= what; hit = true; } return hit;
+  let hit = false; const cx = u * T.w, cy = v * T.h, R = Math.max(.6, r); for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.min(T.h - 1, cy + R); y++) for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(T.w - 1, cx + R); x++) { if (Math.abs(x + .5 - cx) > R || Math.abs(y + .5 - cy) > R) continue; const i = y * T.w + x; if (erase) { if (cells[i]) { cells[i] = 0; hit = true; } continue; } if (what === LAND ? T.land[i] <= .05 : T.land[i] >= .95) continue; if (!take && taken[i] & what || cells[i] & what) continue; cells[i] |= what; hit = true; } return hit;
 }
 export const area = (T, cells) => { let n = 0; for (let i = 0; i < cells.length; i++) if (cells[i]) n++; return n; };
 /** The heart of it: the cell deepest inside, for a banner without a capital. */
 export function heart(w, h, cells) { let sx = 0, sy = 0, n = 0; for (let i = 0; i < cells.length; i++) if (cells[i]) { sx += i % w; sy += Math.floor(i / w); n++; } if (!n) return null; sx /= n; sy /= n; let b = null, m = 1e9; for (let i = 0; i < cells.length; i++) if (cells[i]) { const x = i % w, y = Math.floor(i / w), d = Math.hypot(x - sx, y - sy); if (d < m) { m = d; b = [(x + .5) / w, (y + .5) / h]; } } return b; }
 
 /* ---------------------------------------------------------------- the borders, fine */
-const soft = (f, w, h, r = 2) => { let a = f, b = new Float32Array(f.length); for (let p = 0; p < 2; p++) for (const [dx, dy] of [[1, 0], [0, 1]]) { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0; for (let k = -r; k <= r; k++) s += a[Math.max(0, Math.min(h - 1, y + dy * k)) * w + Math.max(0, Math.min(w - 1, x + dx * k))]; b[y * w + x] = s / (2 * r + 1); } [a, b] = [b, a === f ? new Float32Array(f.length) : a]; } return a; };
 /** On one side of the coast, each cell of the other side follows its nearest neighbour: so no gap is left along the shore. */
 function owners(T, list, what) {
   const n = T.w * T.h, own = new Int16Array(n), here = (i) => what === LAND ? T.land[i] > .05 : T.land[i] < .95; own.fill(-1); for (let i = 0; i < n; i++) if (here(i)) own[i] = 0; list.forEach((c, k) => { for (let i = 0; i < n; i++) if (c[i] & what && here(i)) own[i] = k + 1; });
   for (let r = 0; r < 4; r++) { const old = own.slice(); for (let i = 0; i < n; i++) if (old[i] < 0) { const x = i % T.w; for (const j of [i - 1, i + 1, i - T.w, i + T.w]) if (j >= 0 && j < n && old[j] >= 0 && Math.abs(j % T.w - x) < 2) { own[i] = old[j]; break; } } } return own;
+}
+/** Fewer points, straight lines between them: what strays less than `tol` cells from a line is on it. */
+function straighten(P, tol) {
+  const keep = new Uint8Array(P.length), todo = [[0, P.length - 1]]; keep[0] = keep[P.length - 1] = 1;
+  while (todo.length) { const [a, b] = todo.pop(), [ax, ay] = P[a], dx = P[b][0] - ax, dy = P[b][1] - ay, L = Math.hypot(dx, dy); let m = tol, k = -1; for (let i = a + 1; i < b; i++) { const x = P[i][0] - ax, y = P[i][1] - ay, d = L ? Math.abs(x * dy - y * dx) / L : Math.hypot(x, y); if (d > m) { m = d; k = i; } } if (k > 0) { keep[k] = 1; todo.push([a, k], [k, b]); } }
+  return P.filter((_p, i) => keep[i]);
+}
+/**
+ * The borders as straight lines with sharp corners. Every stretch between two owners is drawn once and used by both, so
+ * neighbours still fit without a gap. Answers [{ a, b: the owners on its sides, pts }].
+ */
+function stretches(own, w, h, tol = 1.7) {
+  const W = w + 1, at = (x, y) => x < 0 || y < 0 || x >= w || y >= h ? -2 : own[y * w + x], ways = new Map(), add = (p, q, a, b) => { const e = { p, q, a, b, used: false }; for (const k of [p, q]) { if (!ways.has(k)) ways.set(k, []); ways.get(k).push(e); } };
+  for (let y = 0; y <= h; y++) for (let x = 0; x <= w; x++) { if (y < h && at(x - 1, y) !== at(x, y)) add(y * W + x, (y + 1) * W + x, at(x - 1, y), at(x, y)); if (x < w && at(x, y - 1) !== at(x, y)) add(y * W + x, y * W + x + 1, at(x, y - 1), at(x, y)); }
+  const out = [], xy = (k) => [k % W, Math.floor(k / W)], walk = (k, e) => { const P = [xy(k)], from = k; while (e) { e.used = true; k = e.p === k ? e.q : e.p; P.push(xy(k)); const n = ways.get(k); if (n.length !== 2 || k === from) break; e = n.find(q => !q.used); } return P; };
+  for (const [k, n] of ways) if (n.length !== 2) for (const e of n) if (!e.used) { const { a, b } = e, P = walk(k, e); out.push({ a, b, pts: P.length > 3 && P[0].join() === P.at(-1).join() ? ring(P, tol) : straighten(P, tol) }); }
+  for (const [k, n] of ways) for (const e of n) if (!e.used) { const { a, b } = e; out.push({ a, b, pts: ring(walk(k, e), tol) }); }
+  return out;
+}
+/** A closed line is cut at two far corners first; at least a triangle is left of it. */
+function ring(P, tol) {
+  const Q = P.slice(0, -1), far = (o) => { let b = 0, m = -1; Q.forEach((p, i) => { const d = Math.hypot(p[0] - o[0], p[1] - o[1]); if (d > m) { m = d; b = i; } }); return b; }, a = far(Q[0]), R = [...Q.slice(a), ...Q.slice(0, a)]; let c = 0, m = -1; R.forEach((p, i) => { const d = Math.hypot(p[0] - R[0][0], p[1] - R[0][1]); if (d > m) { m = d; c = i; } });
+  const S = [...straighten(R.slice(0, c + 1), tol), ...straighten([...R.slice(c), R[0]], tol).slice(1)]; return S.length > 3 ? S : [R[0], R[c >> 1], R[c], R[c + R.length >> 1], R[0]];
+}
+/** The stretches around one owner, joined to closed lines. */
+function outline(arcs, k) {
+  const left = arcs.filter(s => s.a === k || s.b === k), ends = new Map(), id = (p) => p.join(), rings = []; for (const s of left) { s.done = false; for (const e of new Set([id(s.pts[0]), id(s.pts.at(-1))])) { if (!ends.has(e)) ends.set(e, []); ends.get(e).push(s); } }
+  for (const s of left) { if (s.done) continue; s.done = true; const P = [...s.pts], start = id(P[0]); while (id(P.at(-1)) !== start) { const here = id(P.at(-1)), n = ends.get(here).find(q => !q.done); if (!n) break; n.done = true; P.push(...(id(n.pts[0]) === here ? n.pts : [...n.pts].reverse()).slice(1)); } rings.push(P); } return rings;
 }
 /**
  * list: the cells of every kingdom; foes: pairs of their numbers. Answers a mask for each (w × h, 0…255), and the front
  * line where enemies meet. `shore`: how much of each fine point is land, 0…255.
  */
 export function borders(T, list, foes, w, h, shore) {
-  const masks = list.map(() => null), front = foes.length ? new Uint8ClampedArray(w * h) : null, enemy = new Set(foes.flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`]));
+  const masks = list.map(() => null), enemy = new Set(foes.flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`])), c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d", { willReadFrequently: true }), kx = w / T.w, ky = h / T.h; let front = null;
+  const trace = (P) => P.forEach(([a, b], i) => x[i ? "lineTo" : "moveTo"](a * kx, b * ky)), part = (what, p) => shore ? what === LAND ? shore[p] : 255 - shore[p] : 255, take = (into, what) => { const d = x.getImageData(0, 0, w, h).data; for (let p = 0; p < into.length; p++) { const v = d[p * 4 + 3]; if (v) into[p] = Math.min(255, into[p] + v * part(what, p) / 255); } x.clearRect(0, 0, w, h); };
   for (const what of [LAND, WATER]) {
-    if (!list.some(c => c.some(q => q & what))) continue; const own = owners(T, list, what), all = [...new Set(own)].filter(k => k >= 0), F = all.map(k => { const f = new Float32Array(own.length); for (let i = 0; i < f.length; i++) f[i] = own[i] === k ? 1 : 0; return soft(f, T.w, T.h); }), sharp = 3.2 * w / T.w;
-    for (let y = 0; y < h; y++) { const gy = Math.max(0, Math.min(T.h - 1.001, (y + .5) / h * T.h - .5)), y0 = Math.floor(gy), fy = gy - y0; for (let x = 0; x < w; x++) {
-      const p = y * w + x, s = shore ? what === LAND ? shore[p] : 255 - shore[p] : 255; if (!s) continue; const gx = Math.max(0, Math.min(T.w - 1.001, (x + .5) / w * T.w - .5)), x0 = Math.floor(gx), fx = gx - x0, i = y0 * T.w + x0; let a = -1, b = -1, A = 0, B = 0;
-      for (let k = 0; k < all.length; k++) { const f = F[k], q = (f[i] * (1 - fx) + f[i + 1] * fx) * (1 - fy) + (f[i + T.w] * (1 - fx) + f[i + T.w + 1] * fx) * fy; if (q > A) { B = A; b = a; A = q; a = k; } else if (q > B) { B = q; b = k; } }
-      const put = (k, v) => { if (k < 0 || !all[k] || v <= 0) return; const m = masks[all[k] - 1] ??= new Uint8ClampedArray(w * h); m[p] = Math.min(255, m[p] + v * s); }, e = Math.min(1, .5 + (A - B) * sharp); put(a, e); put(b, 1 - e);
-      if (front && a >= 0 && b >= 0 && enemy.has(`${all[a] - 1}|${all[b] - 1}`)) front[p] = Math.max(front[p], (1 - Math.min(1, (A - B) * 2.4)) ** 1.6 * s);
-    } }
+    if (!list.some(q => q.some(v => v & what))) continue; const own = owners(T, list, what), arcs = stretches(own, T.w, T.h);
+    for (const k of new Set(own)) if (k > 0) { x.beginPath(); for (const P of outline(arcs, k)) { trace(P); x.closePath(); } x.fill("evenodd"); take(masks[k - 1] ??= new Uint8ClampedArray(w * h), what); }
+    const hot = arcs.filter(s => s.a > 0 && s.b > 0 && enemy.has(`${s.a - 1}|${s.b - 1}`)); if (hot.length) { x.lineJoin = "miter"; for (const [px, a] of [[15, .1], [10, .2], [6, .45], [2.6, .9]]) { x.lineWidth = px; x.strokeStyle = `rgba(0,0,0,${a})`; x.beginPath(); for (const s of hot) trace(s.pts); x.stroke(); } take(front ??= new Uint8ClampedArray(w * h), what); }
   }
   return { masks, front };
 }
