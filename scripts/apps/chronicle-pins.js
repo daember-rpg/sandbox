@@ -53,4 +53,12 @@ window.addEventListener("pointerdown", (e) => {
   const at = placeAt(e.clientX, e.clientY); e.preventDefault(); e.stopImmediatePropagation(); if (!at) return;
   const done = arm.done; armPin(null); done?.(at, e);
 }, { capture: true });
-Hooks.on("canvasPan", settle);
+/**
+ * What lies over the map as plain page elements has to follow the camera in the very frame it moves. Foundry tells of a
+ * pan only when it is over, so the camera itself is watched, just before each picture is drawn.
+ */
+const followers = new Set(); let eye = "", watched = null;
+const watch = () => { const s = canvas?.stage; if (!s || !canvas.ready) return; const k = [s.pivot.x, s.pivot.y, s.scale.x, s.position.x, s.position.y].join(); if (k === eye) return; eye = k; for (const f of followers) try { f(); } catch { /* the map is going away */ } };
+export function onCamera(fn) { followers.add(fn); }
+Hooks.on("canvasReady", () => { const t = canvas.app?.ticker; if (t && watched !== t) { watched = t; t.add(watch, null, -24); } eye = ""; });
+onCamera(settle); Hooks.on("canvasPan", () => { eye = ""; watch(); });

@@ -9,7 +9,7 @@ import { homeScene } from "./chronicle.js";
 import { landMask } from "./seasons.js";
 import { askToShow, tellMoment, momentOver } from "./moments.js";
 import { hint, drawMarks } from "./marks.js";
-import { armPin, placeAt, toScreen } from "./apps/chronicle-pins.js";
+import { armPin, placeAt, toScreen, onCamera } from "./apps/chronicle-pins.js";
 
 export const STATES = { peace: "At peace", war: "At war", fallen: "Fallen" };
 export const EMBLEMS = ["crown", "dragon", "tree", "mountain", "sun", "moon", "star", "anchor", "horse", "crow", "fish", "hammer", "khanda", "fire", "snowflake", "eye"];
@@ -95,6 +95,6 @@ async function keep() {
 export function stopBorder() { if (!edit) return; armPin(null); edit.el.remove(); edit = null; hint(null); }
 export function registerRealms() {
   game.settings.register(MODULE_ID, "borders", { name: "Borders of the kingdoms", hint: "Show the kingdoms' colours and banners on the map.", scope: "client", config: true, type: Boolean, default: true, onChange: () => { drawRealms(); drawMarks(); } });
-  Hooks.on("canvasPan", show);
+  onCamera(() => show());
   window.addEventListener("keydown", (e) => { if (!edit || !["Escape", "Enter"].includes(e.key)) return; e.preventDefault(); e.stopImmediatePropagation(); e.key === "Enter" ? keep() : stopBorder(); }, true);
 }

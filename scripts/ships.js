@@ -1,16 +1,27 @@
 /**
  * What moves on the sea: ships that keep to the routes the GM drew, and creatures that come up now and then
  * where he let them loose. All of it runs on the wall clock, so every screen sees the same ship in the same place.
- * World map flag `ships.<id>`: { kind, name, color, pub, path: [[u, v]…] } (a creature has one point, its waters)
+ * World map flag `ships.<id>`: { kind, name, color, pub, call, path: [[u, v]…] } (a creature has one point, its
+ * waters, and `call`, the last time the GM had it come up at once). Where the sea is corrupted, so are they.
  */
 import { MODULE_ID } from "./constants.js";
-import { worldOf, toArea, mapRect, newId, seesSecrets, lens } from "./atlas.js";
+import { blightAtCanvas, worldOf, toArea, mapRect, newId, seesSecrets, lens } from "./atlas.js";
 import { homeScene } from "./chronicle.js";
 import { landMask } from "./seasons.js";
 import { hint } from "./marks.js";
 import { armPin } from "./apps/chronicle-pins.js";
 
-export const CRAFT = { cog: { label: "Merchant ship", icon: "fa-sailboat", ship: true, size: 3.0, pace: 1 }, galleon: { label: "Warship", icon: "fa-ship", ship: true, size: 4.0, pace: .8 }, serpent: { label: "Sea serpent", icon: "fa-dragon", size: 5.4 }, whale: { label: "Whale", icon: "fa-fish", size: 3.6 } };
+// a creature's parts: picture, how far from the middle, how wide (both in shares of its size), when it follows, does it sway
+const SERPENT = [["serpent-tail", -.53, .13, 4], ["serpent-arch3", -.36, .21, 3], ["serpent-arch2", -.15, .26, 2], ["serpent-arch", .11, .31, 1], ["serpent-head", .39, .25, 0]];
+export const CRAFT = {
+  cog: { label: "Merchant ship", icon: "fa-sailboat", ship: true, size: 3.0, pace: 1 }, galleon: { label: "Warship", icon: "fa-ship", ship: true, size: 4.0, pace: .8 },
+  serpent: { label: "Sea serpent", icon: "fa-worm", size: 7.6, life: 17, casts: [SERPENT, SERPENT.map(q => q[0] === "serpent-head" ? ["serpent-roar", ...q.slice(1)] : q)], blight: [["x-serpent-arch2", -.42, .24, 3], ["x-serpent-arch2", -.18, .28, 2], ["x-serpent-arch", .10, .33, 1], ["x-serpent-roar", .40, .26, 0]] },
+  whale: { label: "Whale", icon: "fa-fish", size: 4.6, life: 14, casts: [[["whale", 0, 1, 0]], [["whale-leap", 0, .78, 0]], [["whale-tail", 0, .52, 0]]], blight: [["x-whale", 0, .9, 0]] },
+  kraken: { label: "Kraken", icon: "fa-spaghetti-monster-flying", size: 6.2, life: 18, casts: [[["kraken-arm2", .43, .15, 1, 1], ["kraken-arm", -.41, .17, 2, -1], ["kraken", 0, .46, 0], ["kraken-arm", .30, .13, 3, 1], ["kraken-arm2", -.27, .11, 4, -1]]], blight: [["x-kraken-arm", .44, .16, 1, 1], ["x-kraken-arm", -.42, .18, 2, -1], ["x-kraken", 0, .46, 0], ["x-kraken-arm", .31, .12, 3, -1]] },
+  turtle: { label: "Island turtle", icon: "fa-mountain-sun", size: 5.0, life: 34, casts: [[["turtle", 0, 1, 0]]] },
+  sharks: { label: "Sharks", icon: "fa-fish-fins", size: 5.2, life: 22, circle: true, casts: [[["fin", 0, .24, 0], ["fin2", 0, .15, 1], ["fin2", 0, .13, 2]]] },
+  dragonturtle: { label: "Dragon turtle", icon: "fa-dragon", size: 4.6, life: 20, casts: [[["dragon-turtle", 0, 1, 0]]] }
+};
 export const shipsOf = (scene) => Object.entries(scene?.getFlag?.(MODULE_ID, "ships") ?? {}).filter(([, s]) => s).map(([id, s]) => ({ ...s, id }));
 export const saveShip = (scene, id, ch) => scene.update({ [`flags.${MODULE_ID}.ships.${id}`]: ch === null ? null : { ...(scene.getFlag(MODULE_ID, "ships")?.[id] ?? {}), ...ch } });
 
@@ -46,23 +57,10 @@ function shipPicture(kind, color) {
   x.globalCompositeOperation = "destination-out"; x.fillStyle = grad(426, 452, "rgba(0,0,0,0)", "rgba(0,0,0,1)"); x.fillRect(0, 426, W, 90); x.globalCompositeOperation = "source-over";
   const t = PIXI.Texture.from(c, { mipmap: PIXI.MIPMAP_MODES.ON }); pics.set(key, t); return t;
 }
-/** One arch of the serpent's back; or its neck and head. */
-function beastPicture(part) {
-  if (pics.has(part) && !pics.get(part).baseTexture?.destroyed) return pics.get(part); const c = document.createElement("canvas"); c.width = 320; c.height = 320; const x = c.getContext("2d"); x.lineJoin = x.lineCap = "round";
-  const tube = (f, w, dark, light) => { x.strokeStyle = INK; x.lineWidth = w + 12; x.beginPath(); f(); x.stroke(); x.strokeStyle = dark; x.lineWidth = w; x.beginPath(); f(); x.stroke(); x.save(); x.translate(-w * .13, -w * .16); x.strokeStyle = light; x.lineWidth = w * .42; x.beginPath(); f(); x.stroke(); x.restore(); };
-  if (part === "arch") { const f = () => { x.moveTo(52, 330); x.bezierCurveTo(62, 80, 258, 80, 268, 330); }; for (let i = 0; i < 9; i++) { const a = Math.PI * (1.12 + i * .095), X = 160 + Math.cos(a) * 128, Y = 262 + Math.sin(a) * 146; x.fillStyle = "#8c3a26"; x.strokeStyle = INK; x.lineWidth = 5; x.beginPath(); x.moveTo(X - Math.sin(a) * 15, Y + Math.cos(a) * 15); x.lineTo(X + Math.cos(a) * 40, Y + Math.sin(a) * 40); x.lineTo(X + Math.sin(a) * 15, Y - Math.cos(a) * 15); x.closePath(); x.fill(); x.stroke(); } tube(f, 62, "#2f5650", "#5f9181"); }
-  else if (part === "head") {
-    tube(() => { x.moveTo(84, 330); x.bezierCurveTo(40, 190, 60, 90, 156, 92); }, 58, "#2f5650", "#5f9181");
-    x.fillStyle = "#8c3a26"; x.strokeStyle = INK; x.lineWidth = 6; for (const [a, b, d, e] of [[40, 220, 8, 196], [46, 168, 12, 138], [66, 118, 36, 82], [104, 84, 88, 40]]) { x.beginPath(); x.moveTo(a, b + 18); x.lineTo(d, e); x.lineTo(a + 14, b - 14); x.closePath(); x.fill(); x.stroke(); }
-    x.fillStyle = "#3b6960"; x.beginPath(); x.moveTo(132, 58); x.quadraticCurveTo(196, 34, 238, 78); x.lineTo(300, 100); x.quadraticCurveTo(306, 118, 288, 120); x.lineTo(206, 124); x.lineTo(280, 146); x.quadraticCurveTo(262, 170, 200, 158); x.quadraticCurveTo(140, 150, 124, 118); x.closePath(); x.fill(); x.lineWidth = 7; x.stroke();
-    x.fillStyle = "#f2e6c4"; for (const X of [224, 248, 272]) { x.beginPath(); x.moveTo(X, 122); x.lineTo(X + 6, 138); x.lineTo(X + 12, 122); x.fill(); } x.fillStyle = "#f0b13c"; x.beginPath(); x.arc(208, 82, 11, 0, 7); x.fill(); x.lineWidth = 4; x.stroke(); x.fillStyle = INK; x.fillRect(206, 74, 5, 17);
-  } else {
-    // a long back, the small fin far behind, and the flukes just out of the water
-    x.strokeStyle = INK; x.lineWidth = 6; x.fillStyle = "#4a6070"; x.beginPath(); x.moveTo(30, 330); x.quadraticCurveTo(34, 262, 22, 236); x.quadraticCurveTo(2, 222, 2, 200); x.quadraticCurveTo(22, 212, 38, 222); x.quadraticCurveTo(56, 206, 82, 204); x.quadraticCurveTo(78, 226, 52, 238); x.quadraticCurveTo(50, 270, 62, 330); x.closePath(); x.fill(); x.stroke();
-    x.beginPath(); x.moveTo(86, 330); x.bezierCurveTo(110, 236, 176, 208, 236, 216); x.bezierCurveTo(284, 222, 312, 262, 318, 330); x.closePath(); const g = x.createLinearGradient(0, 212, 0, 310); g.addColorStop(0, "#7b93a4"); g.addColorStop(1, "#2f414e"); x.fillStyle = g; x.fill(); x.stroke();
-    x.beginPath(); x.moveTo(118, 256); x.quadraticCurveTo(122, 226, 108, 214); x.quadraticCurveTo(136, 218, 150, 232); x.closePath(); x.fillStyle = "#4a6070"; x.fill(); x.stroke(); x.strokeStyle = "rgba(230,240,245,.28)"; x.lineWidth = 5; x.beginPath(); x.moveTo(190, 228); x.quadraticCurveTo(262, 222, 292, 270); x.stroke(); }
-  x.globalCompositeOperation = "destination-out"; const g = x.createLinearGradient(0, 278, 0, 316); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,1)"); x.fillStyle = g; x.fillRect(0, 278, 320, 42);
-  const t = PIXI.Texture.from(c, { mipmap: PIXI.MIPMAP_MODES.ON }); pics.set(part, t); return t;
+/** The painted creatures, each cut off at its waterline (assets/painted/creatures.webp). */
+let beasts = null, fetching = null;
+function loadBeasts() {
+  return fetching ??= (async () => { const at = `modules/${MODULE_ID}/assets/painted/creatures`, info = await (await fetch(`${at}.json`)).json(), tex = await PIXI.Assets.load(`${at}.webp`); tex.baseTexture.mipmap = PIXI.MIPMAP_MODES.ON; beasts = { rects: info.rects, base: tex.baseTexture }; drawShips(); })().catch(err => console.warn(`${MODULE_ID} | creatures`, err));
 }
 
 /* ---------------------------------------------------------------- at sea */
@@ -76,6 +74,11 @@ function smooth(path, k) {
 }
 function along(R, d) { let i = 1; while (i < R.at.length - 1 && R.at[i] < d) i++; const a = R.P[i - 1], b = R.P[i], t = Math.max(0, Math.min(1, (d - R.at[i - 1]) / Math.max(1e-6, R.at[i] - R.at[i - 1]))); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
 export function teardownShips() { if (tick) canvas?.app?.ticker?.remove(tick); tick = null; if (box && !box.destroyed) box.destroy({ children: true }); box = null; }
+const called = new Map();
+function dress(q, list) {
+  for (const p of q.parts) { p.b.destroy(); p.tex.destroy(); } q.parts = [];
+  for (const [name, off, wide, wait, sway] of list) { const r = beasts.rects[name], tex = new PIXI.Texture(beasts.base, new PIXI.Rectangle(...r)), b = new PIXI.Sprite(tex), w = q.size * wide; b.anchor.set(.5, 1); b.scale.set(w / r[2] * (sway < 0 ? -1 : 1), w / r[2]); q.body.addChild(b); q.parts.push({ b, tex, r, w, off: off * q.size, wait, sway: !!sway }); }
+}
 /** The clock everything at sea goes by; the bench holds it still. */
 export const sea = { now: () => Date.now() / 1000 };
 export function drawShips() {
@@ -85,9 +88,13 @@ export function drawShips() {
   for (const s of all) {
     const K = CRAFT[s.kind] ?? CRAFT.cog, c = new PIXI.Container(), size = unit * K.size; c.alpha = s.pub ? 1 : .55; box.addChild(c);
     if (K.ship) { const wake = new PIXI.Graphics(), b = new PIXI.Sprite(shipPicture(s.kind, s.color ?? "#8f2f2a")); b.anchor.set(.5, .86); b.width = b.height = size; c.addChild(wake, b); craft.push({ s, K, c, b, wake, size, scale: b.scale.x, R: smooth(s.path, k) }); }
-    else { const ring = new PIXI.Graphics(), parts = (s.kind === "whale" ? ["whale"] : ["arch", "arch", "arch", "head"]).map((p, i, l) => { const q = new PIXI.Sprite(beastPicture(p)); q.anchor.set(.5, .97); const w = size * (l.length === 1 ? 1 : p === "head" ? .36 : [.18, .25, .30][i]); q.width = q.height = w; q.full = q.scale.x; q.off = l.length === 1 ? 0 : [-.44, -.23, .02, .29][i] * size; return q; }); c.addChild(ring, ...parts); craft.push({ s, K, c, parts, ring, size }); }
+    else if (beasts) {
+      const foam = new PIXI.Graphics(), body = new PIXI.Container(); c.addChild(body, foam); if (s.call && called.get(s.id)?.call !== s.call) called.set(s.id, { call: s.call, at: Math.abs(Date.now() - s.call) < 90000 ? sea.now() : -1e9 });
+      craft.push({ s, K, c, body, foam, size, cast: null, parts: [] });
+    }
   }
   const top = Math.max(-1, ...canvas.interface.children.map((c, i) => [`${MODULE_ID}-smoke`, `${MODULE_ID}-tide`, `${MODULE_ID}-realms`].includes(c.name) ? i : -1)); canvas.interface.addChildAt(box, top + 1);
+  if (!beasts && all.some(s => !CRAFT[s.kind]?.ship)) loadBeasts();
   tick = () => {
     if (!box || box.destroyed) return; const t = sea.now();
     for (const q of craft) {
@@ -98,12 +105,20 @@ export function drawShips() {
         const g = q.wake, w = q.size; g.clear(); if (moving) for (let i = 0; i < 5; i++) { const f = i / 5 + (t * .22 % .2), s = left ? 1 : -1; g.lineStyle({ width: w * .018 * (1 - f * .6), color: 0xf4fbf8, alpha: .55 * (1 - f), cap: "round" }); g.moveTo(s * w * (.22 + f * .55), w * (.015 + f * .05)); g.quadraticCurveTo(s * w * (.32 + f * .55), w * (.045 + f * .07), s * w * (.42 + f * .55), w * (.02 + f * .05)); }
         g.lineStyle(0).beginFill(0xf4fbf8, .32).drawEllipse(0, w * .012, w * .37, w * .035).endFill();
       } else {
-        // now and then, for a quarter of a minute, somewhere in its waters
-        const slot = 48, i = Math.floor(t / slot), at = t - i * slot, life = 16, up = seed(q.s.id, i * 7) < .55 && at < life; q.c.visible = up; if (!up) continue;
-        const a = seed(q.s.id, i * 7 + 1) * 6.283, r = seed(q.s.id, i * 7 + 2) * .035, left = Math.cos(a) < 0, f = at / life, [bx, by] = [q.s.path[0][0] * k, q.s.path[0][1]], [X, Y, seen] = put(bx + Math.cos(a * 3) * r + (left ? -1 : 1) * (f - .5) * .045, by + Math.sin(a * 3) * r * .7); q.c.visible = seen; if (!seen) continue;
-        q.c.position.set(X, Y); q.c.scale.x = left ? -1 : 1; const g = q.ring; g.clear();
-        q.parts.forEach((b, j) => { const order = q.parts.length - 1 - j, rise = Math.max(0, Math.min(1, (at - order * .7) / 1.6)) * Math.max(0, Math.min(1, (life - 1 - order * .7 - at) / 1.6)), wave = q.parts.length > 1 ? .86 + .14 * Math.sin(t * 2 - j * 1.2) : .9 + .1 * Math.sin(t * .8), h = rise * wave; b.visible = h > .02; b.position.x = b.off; b.scale.set(b.full, b.full * h); if (h > .02) { const w = b.width; const rx = w * (.47 + .04 * Math.sin(t * 2 + j)), ry = w * .07; g.lineStyle(0).beginFill(0xf4fbf8, .22 * rise).drawEllipse(b.off, 0, rx, ry).endFill(); for (const [from, to, k] of [[.35, 1.35, 1], [1.7, 2.75, 1], [.7, 2.3, 1.45]]) { g.lineStyle({ width: q.size * .009, color: 0xf4fbf8, alpha: (k > 1 ? .28 : .6) * rise, cap: "round" }); for (let n = 0; n <= 10; n++) { const z = from + (to - from) * n / 10, X = b.off + Math.cos(z) * rx * k, Y = Math.sin(z) * ry * k; n ? g.lineTo(X, Y) : g.moveTo(X, Y); } } } });
-        if (q.parts.length === 1) { const s = (at % 5) - 1.2; if (s > 0 && s < 1.6) { g.lineStyle(0); for (let j = 0; j < 9; j++) { const z = s / 1.6, y = -q.size * (.27 + .26 * Math.sin(Math.min(1, z * 1.3) * Math.PI * .5) * (.5 + j / 16)), sx = q.size * (.27 + (j % 2 ? 1 : -1) * z * .012 * j); g.beginFill(0xf4fbf8, .7 * (1 - z)).drawCircle(sx, y, q.size * (.012 + z * .012)).endFill(); } } }
+        // now and then, somewhere in its waters; or right now, if the GM has called it
+        const slot = 54, L = q.K.life, i = Math.floor(t / slot), hail = called.get(q.s.id), now = hail && t - hail.at < L, at = now ? t - hail.at : t - i * slot, key = now ? hail.call % 9973 : i, up = now || seed(q.s.id, i * 7) < .55 && at < L;
+        if (!up) { q.c.visible = false; q.cast = null; continue; }
+        const a = seed(q.s.id, key * 7 + 1) * 6.283, r = seed(q.s.id, key * 7 + 2) * .03, left = Math.cos(a) < 0, f = at / L, [bx, by] = [q.s.path[0][0] * k, q.s.path[0][1]], go = q.K.circle ? 0 : (left ? -1 : 1) * (f - .5) * .04, [X, Y, seen] = put(bx + Math.cos(a * 3) * r + go, by + Math.sin(a * 3) * r * .7); q.c.visible = seen; if (!seen) continue;
+        if (q.cast !== `${key}`) { q.cast = `${key}`; q.sick = blightAtCanvas({ x: X, y: Y }) > .35; const list = q.sick ? q.K.blight : q.K.casts[Math.floor(seed(q.s.id, key * 7 + 3) * q.K.casts.length)]; dress(q, list ?? []); }        // what has no corrupted kin stays away from the dark
+        q.c.position.set(X, Y); q.c.scale.x = left && !q.K.circle ? -1 : 1; const g = q.foam; g.clear();
+        for (const [j, p] of q.parts.entries()) {
+          const ease = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }, h = ease((at - p.wait * .45) / 1.9) * ease((L - .3 - p.wait * .35 - at) / 1.9) * (.94 + .06 * Math.sin(t * 1.5 - p.wait * 1.1)); p.b.visible = h > .02; if (h <= .02) continue;
+          let x = p.off, y = 0; if (q.K.circle) { const w = t * .5 + j * 2.3, R = q.size * (.42 - j * .07); x = Math.cos(w) * R; y = Math.sin(w) * R * .42; p.b.scale.x = Math.abs(p.b.scale.x) * (Math.sin(w) > 0 ? -1 : 1); }
+          // it rises out of the water: only what is above it is there
+          p.tex.frame = new PIXI.Rectangle(p.r[0], p.r[1], p.r[2], Math.max(1, p.r[3] * h)); p.b.position.set(x, y); p.b.rotation = p.sway ? Math.sin(t * 1.1 + j * 1.7) * .07 : 0;
+          const rx = p.w * (.50 + .02 * Math.sin(t * 2 + j)), ry = Math.min(p.w * .075, q.size * .03), lw = q.size * .0075;
+          for (const [from, to, m, al] of [[.12, 1.3, 1, .5], [1.5, 3.02, 1, .5], [.5, 1.9, 1.16, .22], [2.2, 2.8, 1.16, .22]]) { g.lineStyle({ width: lw * (m > 1 ? .7 : 1), color: q.sick ? 0x8f8a90 : 0xdcebea, alpha: al * Math.min(1, h * 2), cap: "round" }); for (let n = 0; n <= 10; n++) { const z = from + (to - from) * n / 10, fx = x + Math.cos(z) * rx * m, fy = y + Math.sin(z) * ry * m; n ? g.lineTo(fx, fy) : g.moveTo(fx, fy); } }
+        }
       }
     }
   };

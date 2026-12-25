@@ -106,8 +106,28 @@ async function entriesDue(scene) {
     if (show) { await momentOver(); await tellEntry(scene, e, sub); await momentOver(); }
   }
 }
-/** Only what changed is written, so a name and a place given at the same moment do not undo each other. */
-export const updateEvent = (scene, id, ch) => scene.update(ch === null ? { [path("events", id)]: null } : Object.fromEntries(Object.entries(ch).map(([k, v]) => [path("events", id, k), v])));
+/** The other maps that carry the same entry or stage: a campaign copied to a new map took its book along. */
+const twins = (scene, kind, id) => [...game.scenes].filter(s => s.id !== scene.id && read(s)[kind][id]);
+/** Only what changed is written, so a name and a place given at the same moment do not undo each other. What is changed or forgotten here is so on every copy of the map. */
+export async function updateEvent(scene, id, ch) {
+  const up = ch === null ? { [path("events", id)]: null } : Object.fromEntries(Object.entries(ch).map(([k, v]) => [path("events", id, k), v]));
+  for (const s of twins(scene, "events", id)) await s.update(up); return scene.update(up);
+}
+/** Forget, on every map of the campaign: what has happened (`past`), how the land looked on days gone by (`days`), what is still to come (`ahead`). */
+export async function clearBook({ past = false, days = false, ahead = false } = {}) {
+  if (!game.user.isGM) return; const now = realDay();
+  for (const scene of game.scenes) {
+    if (!scene.getFlag(MODULE_ID, FLAG)) continue; const c = read(scene), up = {}, left = { ...c.stages };
+    for (const [id, e] of Object.entries(c.events)) if (e && (e.day > now ? ahead : past)) up[path("events", id)] = null;
+    for (const [id, q] of Object.entries(c.stages)) if (q && (q.done ? past : ahead)) { up[path("stages", id)] = null; left[id] = null; }
+    if (days) for (const d of Object.keys(c.days)) if (c.days[d]) up[path("days", d)] = null;
+    if (past) up[`flags.${MODULE_ID}.${"moment"}`] = null;                  // nor the last scene that was shown
+    const gone = days ? Object.fromEntries(Object.keys(c.days).map(d => [d, null])) : {};
+    Object.assign(up, maskUpdate({ ...c, stages: left }, {}, { days: gone }));
+    if (Object.keys(up).length) await scene.update(up); if (days) await recordDay(scene).catch(() => {});
+  }
+  Hooks.callAll("tarlanSandbox.storyChanged");
+}
 
 /** The whole book, taken along to another map: the update that writes it there in place of what that one had. */
 export function bookFor(from, to) {
@@ -192,6 +212,7 @@ export function updateStage(scene, id, ch) {
   const old = read(scene).stages[id], next = ch === null ? null : { ...old, ...ch };
   // renaming the day renames the circle it raises, unless that one was given a name of its own
   if (next && ch.name && old?.sort === "ward") next.wards = (old.wards ?? []).map(w => w.made && [PLAIN, old.name].includes(w.made.name) ? { ...w, made: { ...w.made, name: ch.name } } : w);
+  if (ch === null) for (const s of twins(scene, "stages", id)) s.update({ [path("stages", id)]: null });
   return scene.update({ [path("stages", id)]: next });
 }
 /** What the GM paints while a stage is open goes to the stage, as a difference from the ground below it. */

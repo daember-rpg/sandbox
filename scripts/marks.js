@@ -10,7 +10,7 @@ import { worldOf, toArea, fromUV, newId, realDay, seesSecrets, lens } from "./at
 import { homeScene, addEvent, dateOf } from "./chronicle.js";
 import { tellMoment, momentOver } from "./moments.js";
 import { isMapScene } from "./calibration.js";
-import { armPin, armed, placeAt, toScreen } from "./apps/chronicle-pins.js";
+import { armPin, armed, placeAt, toScreen, onCamera } from "./apps/chronicle-pins.js";
 import { visibleRealms, saveRealm, setState, drawBorder, STATES, EMBLEMS, COLORS } from "./realms.js";
 
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -123,5 +123,5 @@ export function registerMarks() {
   game.keybindings.register(MODULE_ID, "newMark", { name: "Leave a mark on the map (Tarlan Sandbox)", editable: [{ key: "KeyN", modifiers: ["Shift"] }], onDown: () => { if (!isMapScene()) return false; newMark(); return true; } });
   window.addEventListener("keydown", (e) => { if (e.key !== "Escape" || !(sign || card)) return; e.preventDefault(); e.stopImmediatePropagation(); if (armed() === "spot") armPin(null); hint(null); shut(); }, true);
   window.addEventListener("pointerdown", (e) => { if (card && !card.contains(e.target) && !e.target.closest?.(".ts-mark")) shut(); }, true);
-  Hooks.on("canvasPan", settle); Hooks.on("updateUser", (_u, ch) => { if (ch.flags?.[MODULE_ID]?.marks) drawMarks(); });
+  onCamera(settle); Hooks.on("updateUser", (_u, ch) => { if (ch.flags?.[MODULE_ID]?.marks) drawMarks(); });
 }

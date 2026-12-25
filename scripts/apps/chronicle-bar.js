@@ -10,7 +10,7 @@ import { onAtlasChanged, setCartoTool, clearUndo, carto } from "../atlas-tools.j
 import { drawPins, clearPins, armPin, armed } from "./chronicle-pins.js";
 import { tellMoment } from "../moments.js";
 import { Cartographer } from "./cartographer.js";
-import { homeScene, eventsOf, stagesOf, daysOf, stateAt, dateOf, seasonAt, addEvent, updateEvent, moveEvent, tellEntry, EVENT_ICON, newStage, updateStage, stagePainter, stageEmpty, tideLine, wardStage, arrive, recordDay, delayOf, setDelay } from "../chronicle.js";
+import { clearBook, homeScene, eventsOf, stagesOf, daysOf, stateAt, dateOf, seasonAt, addEvent, updateEvent, moveEvent, tellEntry, EVENT_ICON, newStage, updateStage, stagePainter, stageEmpty, tideLine, wardStage, arrive, recordDay, delayOf, setDelay } from "../chronicle.js";
 
 const ICON = EVENT_ICON;
 const HUE = { spring: "#7d9a58", summer: "#c7a44c", autumn: "#a5552f", winter: "#a3b7c4" };
@@ -181,6 +181,7 @@ function render() {
         <button type="button" data-c="note" data-tooltip="Write something down on this day"><i class="fa-solid fa-feather"></i> Write</button>
         <button type="button" data-c="stage" data-tooltip="Paint what the corruption will be on a day to come"><i class="fa-solid fa-skull"></i> Stage</button>
         <button type="button" data-c="ward" data-tooltip="A circle of protection that rises, moves or breaks on a day to come"><i class="fa-solid fa-shield-halved"></i> Ward</button>` : ""}
+        ${G ? `<button type="button" class="ts-chr-round" data-c="clean" aria-label="Clean up the Chronicle" data-tooltip="Clean up: forget old entries and days"><i class="fa-solid fa-broom"></i></button>` : ""}
         <button type="button" class="ts-chr-round" data-c="guide" aria-label="How this works" data-tooltip="How this works"><i class="fa-solid fa-question"></i></button>
         <button type="button" class="ts-chr-round" data-c="close" aria-label="Close" data-tooltip="Close"><i class="fa-solid fa-xmark"></i></button></div>
     </div>
@@ -298,6 +299,13 @@ async function onClick(e) {
     return;
   }
   if (!gm() && act !== "done") return;
+  if (act === "clean") {
+    const now = realDay(), ev = eventsOf(scene), n = ev.filter(q => q.day <= now).length, m = ev.length - n + stagesOf(scene).filter(q => !q.done).length, d = daysOf(scene).length, row = (k, on, l, t) => `<label class="ts-check"><input type="checkbox" name="${k}" ${on ? "checked" : ""}> <span>${l} <small>${t}</small></span></label>`;
+    const pick = await foundry.applications.api.DialogV2.wait({ window: { title: "Clean up the Chronicle" }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
+      content: `<p>What should be forgotten? It is forgotten on every copy of this map, and cannot be brought back. The map of today stays as it is.</p>${row("past", true, "What has happened", `${n} ${n === 1 ? "entry" : "entries"}`)}${row("days", true, "How the land looked on past days", `${d} ${d === 1 ? "day" : "days"} remembered`)}${row("ahead", false, "What is still to come", `${m} ${m === 1 ? "entry or stage" : "entries and stages"}`)}`,
+      buttons: [{ action: "go", label: "Forget it", icon: "fa-solid fa-broom", callback: (_e, b) => Object.fromEntries(["past", "days", "ahead"].map(k => [k, b.form.elements[k].checked])) }, { action: "no", label: "Keep everything", icon: "fa-solid fa-xmark", default: true, callback: () => null }], rejectClose: false }).catch(() => null);
+    if (!pick || typeof pick !== "object") return; panel = null; armPin(null); await toToday(); await clearBook(pick); return render();
+  }
   if (act === "perform") { await shut(); return tellMoment({ kind: "chronicle" }, scene); }
   if (act === "note") { const id = await addEvent(scene, { day: Math.floor(day), name: "A new entry" }); panel = { kind: "event", id }; pinOn(id); render(); const i = el?.querySelector('.ts-chr-panel [name="name"]'); i?.focus(); i?.select(); return; }
   if (act === "stage" || act === "ward") { const last = Math.max(realDay(), ...stagesOf(scene).filter(q => !q.done).map(q => q.day)); const id = await newStage(scene, day > realDay() ? day : act === "ward" ? realDay() + 7 : last + 30, act === "ward" ? "ward" : "plague"); panel = { kind: "stage", id }; const q = stagesOf(scene).find(x => x.id === id); goTo(q.day); return render(); }
