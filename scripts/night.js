@@ -15,38 +15,59 @@ const LIGHTS = {
   village: { n: 6, spread: 0.9, glow: 1.05 }, castle: { n: 9, spread: 0.9, glow: 1.5 }, port: { n: 13, spread: 1.15, glow: 1.6 },
   temple: { n: 5, spread: 0.7, glow: 1.2 }, tower: { n: 2, spread: 0.45, glow: 1.3 }, camp: { n: 3, spread: 0.4, glow: 0.9 }
 };
-const DAY = 86400, NIGHT = [0.30, 0.37, 0.62];       // what is left of the land's colours at midnight
+const DAY = 86400, NIGHT = [0.42, 0.50, 0.76];       // what is left of the land's colours at midnight
 const on = () => { try { return game.settings.get(MODULE_ID, "mapNight"); } catch { return true; } };
 
 export function registerNightSetting() {
   game.settings.register(MODULE_ID, "mapNight", {
     name: "Night on the map", hint: "At night the map turns dark and its towns light up; places lost to the corruption stay dark. Follows Kronos' time of day, or the scene's own darkness.",
-    scope: "world", config: true, type: Boolean, default: true, onChange: () => refreshNight()
+    scope: "world", config: true, type: Boolean, default: true, onChange: async (v) => { if (!v && canvas.scene?.environment?.darknessLock && game.user.isGM && isMapScene()) await canvas.scene.update({ "environment.darknessLock": false }); guard(); await ownNight(); refreshNight(); }
   });
+  for (const h of ["canvasInit", "canvasReady"]) Hooks.on(h, () => { try { guard(); } catch (err) { console.warn(`${MODULE_ID} | night`, err); } });
+  Hooks.on("updateScene", (scene, ch) => { if (ch.environment && (scene.environment?.darknessLevel > 0 || scene.environment?.darknessLock === false)) ownNight(scene); });
 }
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** How dark the world's clock says it is (0–1). Days are longer in summer, shorter in winter. */
 export function clockNight() {
-  if ((lens && lens.mode !== "practice") || !seasonsLive()) return 0;                       // no living calendar on this map: its hour means nothing
+  if ((lens && lens.mode !== "practice") || !(ownsNight() || seasonsLive())) return 0;                       // no living calendar on this map: its hour means nothing
   let into = null; try { into = game.modules.get("foundry-kronos")?.api?.getDate?.()?.secondsIntoDay; } catch { /* no calendar yet */ }   // its midnight, not the world clock's
   const h = (Number.isFinite(into) ? into : (((game.time?.worldTime ?? 0) % DAY) + DAY) % DAY) / 3600, s = seasonState();
   const sun = s ? { summer: 1, winter: -1, spring: (s.p - 0.5) * 1.2, autumn: (0.5 - s.p) * 1.2 }[s.season] ?? 0 : 0;
   const rise = 6.5 - sun * 1.2, set = 19 + sun * 1.6;
   return 1 - smooth(rise - 0.8, rise + 0.8, h) * (1 - smooth(set - 0.8, set + 1, h));
 }
-const sceneDark = () => { const d = canvas?.environment?.darknessLevel ?? canvas?.darknessLevel ?? canvas?.scene?.environment?.darknessLevel ?? 0; return Number.isFinite(d) ? d : 0; };
+/** The scene's own darkness counts only where no calendar tells the hour. */
+const sceneDark = () => { if (ownsNight()) return 0; const d = canvas?.environment?.darknessLevel ?? canvas?.darknessLevel ?? canvas?.scene?.environment?.darknessLevel ?? 0; return Number.isFinite(d) ? d : 0; };
 
 /**
- * One night is enough. Kronos turns up the darkness of new scenes, and Foundry then blacks out a map that has
- * no lamps of its own: nothing is left to tint. Maps follow the clock by themselves, so that is switched off,
- * once for each map; whoever switches it back on afterwards keeps it.
+ * One night is enough. PF2e and Kronos can both turn up a scene's darkness by the clock, and Foundry then blacks out
+ * a map that has no lamps of its own: nothing is left to tint, and it may stay so well into the day. On a map with a
+ * calendar the hour is told here alone. The scene's darkness is set to nothing and locked (both of them respect the
+ * lock), and whatever else still tries on this screen is not let through. Switch "Night on the map" off to have
+ * Foundry's own darkness back.
  */
+const calendar = () => !!game.modules.get("foundry-kronos")?.active;
+export const ownsNight = (scene = canvas?.scene) => !!scene && on() && calendar() && isMapScene(scene);
+let locking = false;
 export async function ownNight(scene = canvas?.scene) {
-  if (!scene || !game.user.isGM || !(game.users.activeGM?.isSelf ?? game.users.activeGM?.id === game.user.id) || !on() || !isMapScene(scene) || scene.getFlag(MODULE_ID, "ownNight")) return;
-  const up = { [`flags.${MODULE_ID}.ownNight`]: true };
-  if (game.modules.get("foundry-kronos")?.active && scene.getFlag("foundry-kronos", "darknessControl") === true) { up["flags.foundry-kronos.darknessControl"] = false; up["environment.darknessLevel"] = 0; }
-  await scene.update(up).catch(err => console.warn(`${MODULE_ID} | night`, err));
+  if (locking || !scene || !game.user.isGM || !(game.users.activeGM?.isSelf ?? game.users.activeGM?.id === game.user.id) || !ownsNight(scene)) return;
+  const env = scene.environment ?? {}, dark = (env.darknessLevel ?? 0) > 0, held = scene.getFlag("foundry-kronos", "darknessControl") === true;
+  if (!dark && env.darknessLock === true && !held) return;
+  locking = true;
+  try {
+    if (dark && env.darknessLock === true) await scene.update({ "environment.darknessLock": false });       // a locked level cannot be changed
+    await scene.update({ "environment.darknessLevel": 0, "environment.darknessLock": true, ...(held ? { "flags.foundry-kronos.darknessControl": false } : {}) }, { animateDarkness: 0 });
+  } catch (err) { console.warn(`${MODULE_ID} | night`, err); } finally { locking = false; }
+}
+/** Every way to darken the canvas goes through here, animations too. */
+function guard() {
+  const env = canvas?.environment; if (!env?.initialize) return;
+  if (!env.tarlanGuard) {
+    const own = env.initialize; env.tarlanGuard = true;
+    env.initialize = function (o = {}, ...rest) { return own.call(this, ownsNight() ? { ...o, environment: { ...(o?.environment ?? {}), darknessLevel: 0 } } : o, ...rest); };
+  }
+  if (ownsNight() && env.darknessLevel > 0) env.initialize();
 }
 
 let tint = null, box = null, tick = null, level = null, dot = null, seen = new Map(), sceneId = null;
@@ -117,7 +138,7 @@ export function refreshNight(a = atlasOf(), blight = lastBlight) {
   }
   seen = now;
   // under the markers, above the map and the moving darkness
-  const smoke = Math.max(-1, ...canvas.interface.children.map((c, i) => c.name === `${MODULE_ID}-smoke` || c.name === `${MODULE_ID}-tide` ? i : -1));
+  const smoke = Math.max(-1, ...canvas.interface.children.map((c, i) => ["smoke", "tide", "realms", "ships", "sky"].some(k => c.name === `${MODULE_ID}-${k}`) ? i : -1));
   canvas.interface.addChildAt(tint, smoke + 1);
   canvas.interface.addChildAt(box, smoke + 2);
   level = keep;
@@ -125,8 +146,8 @@ export function refreshNight(a = atlasOf(), blight = lastBlight) {
   const step = (dt) => {
     if (!box || box.destroyed) return;
     t += dt / 60; wait -= dt;
-    if (wait <= 0) { wait = 30; const c = clockNight(), d = sceneDark(); goal = { dark: Math.max(c, d), tint: Math.max(0, c - d) }; level ??= { ...goal }; }
-    const k = Math.min(1, dt / 90);                   // the hour can jump; the light never does
+    if (wait <= 0) { wait = 8; const c = clockNight(), d = sceneDark(); goal = { dark: Math.max(c, d), tint: Math.max(0, c - d) }; level ??= { ...goal }; }
+    const k = Math.min(1, dt / 40);                   // the hour can jump; the light never does
     level.dark += (goal.dark - level.dark) * k; level.tint += (goal.tint - level.tint) * k;
     const [cr, cg, cb] = NIGHT.map(c => Math.round(255 * (1 + (c - 1) * level.tint)));
     tint.visible = level.tint > 0.01; tint.tint = (cr << 16) | (cg << 8) | cb;

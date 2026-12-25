@@ -38,6 +38,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       layer: (_e, el) => toggleLayer(el.dataset.layer),
       lock: (_e, el) => toggleLock(el.dataset.layer),
       gazetteer: () => Gazetteer.toggle(),
+      session: () => import("./session-bar.js").then(S => S.toggle()),
       setup: function () { this.close(); MapSetup.open(); },
       mapSize: function () { this.close(); MapSetup.open("size"); },
       chronicle: () => import("./chronicle-bar.js").then(C => C.toggle()),

@@ -7,7 +7,8 @@ import { worldOf, toArea, toWorldUV, toUV, fromUV } from "../atlas.js";
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let box = null, list = [], opts = {}, home = null, arm = null, drag = null;
 const area = () => home && canvas.scene?.id !== home.id ? worldOf()?.area ?? null : null;
-const toScreen = (p) => canvas.stage.worldTransform.apply(new PIXI.Point(p.x, p.y));
+/** Where a point of the map is on the screen right now. The stage's own transform is only brought up to date when it is next drawn. */
+export const toScreen = (p) => { const s = canvas.stage; return { x: (p.x - s.pivot.x) * s.scale.x + s.position.x, y: (p.y - s.pivot.y) * s.scale.y + s.position.y }; };
 /** A point on the screen → where that is on the world map the Chronicle belongs to; null off the map. */
 export function placeAt(x, y, scene = null) {
   if (scene) home = scene;

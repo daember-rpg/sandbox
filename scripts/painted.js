@@ -363,7 +363,7 @@ export async function createPaintedScene(baseId = null) {
   const b = await loadBase(baseId), src = `${DIR}${baseId}.webp`, px = b.px ?? 3, W = b.units[0] * px, H = b.units[1] * px, km = 0.6;   // Tarlan's own scale: 0.6 km per unit
   const n = game.scenes.filter?.(s => s.name?.startsWith(`${b.label} (painted)`)).length ?? 0;
   const scene = await Scene.create({
-    name: `${b.label} (painted)${n ? ` ${n + 1}` : ""}`, background: { src }, width: W, height: H, padding: 0, tokenVision: false, fog: { exploration: false }, grid: { type: 0, size: 100, distance: +(km / px * 100).toFixed(2), units: "km" },
+    name: `${b.label} (painted)${n ? ` ${n + 1}` : ""}`, background: { src }, width: W, height: H, padding: 0, tokenVision: false, environment: { darknessLevel: 0, darknessLock: true }, fog: { exploration: false }, grid: { type: 0, size: 100, distance: +(km / px * 100).toFixed(2), units: "km" },
     flags: { "foundry-kronos": { darknessControl: false }, [MODULE_ID]: { ownNight: true, painted: { base: baseId, rev: 1, cells: {}, land: null }, mapRole: "world", enabled: true,
       calibration: { a: km, b: 0, tx: b.origin[0] * km, ty: b.origin[1] * km, refWidth: b.units[0], presetId: null, ignore: [] },
       atlas: { places: b.places.map(p => ({ ...p, nameSize: Math.round((p.nameSize ?? 100) * .8) })), strokes: b.strokes, corruption: null, power: 1, reach: 0, spread: null, areas: [], lords: [], wards: [], hidden: {} } } }

@@ -812,3 +812,18 @@ body.ts-moment-on #tarlan-sandbox-marks, body.ts-moment-on .ts-mark-card { displ
 .tarlan-sandbox.ts-mark-card, .tarlan-sandbox.ts-map-hint { background: linear-gradient(180deg, rgba(43,38,34,.98), rgba(28,24,21,.99)); }
 .tarlan-sandbox .ts-mark-card .ts-mark-icons button, .ts-mark-card .ts-mark-icons button { color: var(--em-parchment-dim); }
 #tarlan-sandbox-session .ts-ses-col + ul { margin-top: 6px; }
+#tarlan-sandbox-session .ts-ses-scroll { max-height: 58vh; overflow-y: auto; margin-right: -8px; padding-right: 8px; } #tarlan-sandbox-session .ts-ses-scroll ul { max-height: none; margin-bottom: 8px; } #tarlan-sandbox-session .ts-ses-scroll h3:not(:first-child) { margin-top: 16px; }
+#tarlan-sandbox-session .ts-ses-try select { flex: 1; }
+/* ---------------------------------------------------------------- banners and borders */
+#tarlan-sandbox-marks .ts-banner { width: 30px; height: 42px; margin: -21px 0 0 -15px; transform-origin: 15px 21px; background: none; border: 0; box-shadow: none; color: #f6ead0; filter: drop-shadow(0 2px 3px rgba(0,0,0,.55)); }
+#tarlan-sandbox-marks .ts-banner::after { left: -3px; right: -3px; bottom: auto; top: 0; width: auto; height: 4px; margin: 0; border-radius: 2px; background: #5a3b22; box-shadow: none; }
+#tarlan-sandbox-marks .ts-banner em { position: absolute; inset: 2px 0 0; display: grid; place-items: center; padding-bottom: 8px; box-sizing: border-box; background: linear-gradient(90deg, rgba(0,0,0,.28), rgba(255,255,255,.12) 45%, rgba(0,0,0,.22)), var(--who); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%); }
+#tarlan-sandbox-marks .ts-banner i { font-size: 14px; }
+#tarlan-sandbox-marks .ts-banner u { position: absolute; right: -9px; top: -7px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: #a92f20; color: #fff3dc; font-size: 10px; text-decoration: none; animation: ts-waver 1.8s ease-in-out infinite; }
+#tarlan-sandbox-marks .ts-banner.fallen em { filter: grayscale(1) brightness(.75); clip-path: polygon(0 0, 100% 0, 100% 62%, 78% 70%, 82% 92%, 55% 74%, 34% 88%, 26% 66%, 0 80%); }
+.ts-realm-colors { display: flex; gap: 5px; align-items: center; } .ts-mark-card .ts-realm-colors button { width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; border-radius: 50%; border: 2px solid transparent; cursor: pointer; } .ts-mark-card .ts-realm-colors button.on { border-color: var(--em-parchment); } .ts-mark-card .ts-realm-colors input { width: 34px; height: 24px; padding: 1px; margin-left: auto; }
+.ts-realm-card { width: 300px; }
+#tarlan-sandbox-border { position: fixed; inset: 0; z-index: 6; pointer-events: none; background: none; }
+#tarlan-sandbox-border svg { position: absolute; inset: 0; } #tarlan-sandbox-border svg * { fill: rgba(243,230,200,.14); stroke: #f3e6c8; stroke-width: 2.5; stroke-dasharray: 8 5; }
+#tarlan-sandbox-border b { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #b3402a; border: 2px solid #f3e6c8; box-sizing: border-box; pointer-events: auto; cursor: grab; touch-action: none; }
+#tarlan-sandbox-border b.mid { width: 12px; height: 12px; margin: -6px 0 0 -6px; background: rgba(43,38,34,.7); opacity: .8; }

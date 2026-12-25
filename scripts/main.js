@@ -45,6 +45,10 @@ import { registerGather, assemble } from "./gather.js";
 import { registerSessions, openRecap } from "./recap.js";
 import { registerTrail, drawTrail, teardownTrail } from "./trail.js";
 import { registerMarks, drawMarks, teardownMarks, newMark } from "./marks.js";
+import { registerSky, refreshSky, teardownSky } from "./sky.js";
+import { registerRealms, drawRealms, teardownRealms, stopBorder } from "./realms.js";
+import { registerShips, drawShips, teardownShips, stopPlan } from "./ships.js";
+import { registerWorldPart } from "./apps/session-world.js";
 import { registerPartyParts } from "./apps/session-party.js";
 import * as SessionBar from "./apps/session-bar.js";
 
@@ -79,6 +83,7 @@ Hooks.once("init", () => {
   registerSessions();
   SessionBar.registerSessionBar();
   registerTrail(); registerMarks(); registerPartyParts();
+  registerSky(); registerRealms(); registerShips(); registerWorldPart();
   Guide.registerGuide();
   game.keybindings.register(MODULE_ID, "openChronicle", {
     name: "Open the Chronicle (Tarlan Sandbox)", editable: [{ key: "KeyT", modifiers: ["Shift"] }],
@@ -142,7 +147,7 @@ Hooks.once("ready", async () => {
 Hooks.on("canvasReady", async () => {
   resumeSeasons();
   applySeasons();
-  setTimeout(ownNight, 1500);
+  setTimeout(ownNight, 400);
   setCartoTool(null);
   initPlaces();
   Cartographer.refresh();
@@ -157,8 +162,8 @@ Hooks.on("canvasReady", async () => {
   await ensureSharedView();
 });
 
-Hooks.on("tarlanSandbox.drawn", () => { drawTrail(); drawMarks(); });
-Hooks.on("canvasTearDown", () => { teardownTrail(); teardownMarks(); teardownTide(); stopPainter(); Atelier.hide(); Guide.stop(true); Chronicle.suspend(); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
+Hooks.on("tarlanSandbox.drawn", () => { drawTrail(); drawMarks(); drawShips(); refreshSky(); drawRealms(); });
+Hooks.on("canvasTearDown", () => { teardownTrail(); stopBorder(); stopPlan(); teardownMarks(); teardownSky(); teardownRealms(); teardownShips(); teardownTide(); stopPainter(); Atelier.hide(); Guide.stop(true); Chronicle.suspend(); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
 Hooks.on("canvasPan", () => refreshZoom());
 Hooks.on("kronosDayChanged", async () => { await noteTodaysWeather(); applySeasons(); drawPlaces(); Cartographer.refresh(); checkDoom(); });
 
@@ -214,13 +219,13 @@ function seasonsOn(scene) {
   return f ?? !!transformFor(scene);
 }
 
-const OVER = ["trail", "rumours"];
+const OVER = ["trail", "rumours", "realms", "ships"];
 Hooks.on("updateScene", async (scene, changes) => {
   const moment = momentIn(changes);
   if (moment) { onMoment(scene); if (moment.only) return; }
   if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.chronicle`)) { Chronicle.refresh(); if (chronicleOnly(changes)) return; }
   // the trail and the rumours lie over the map: it need not be painted again for them
-  const own = Object.keys(changes.flags?.[MODULE_ID] ?? {}); if (own.some(k => OVER.includes(k))) { drawTrail(); drawMarks(); }
+  const own = Object.keys(changes.flags?.[MODULE_ID] ?? {}); if (own.some(k => OVER.includes(k))) { if (own.includes("trail")) drawTrail(); if (own.includes("ships")) drawShips(); if (own.includes("realms")) drawRealms(); drawMarks(); }
   if (own.length && own.every(k => OVER.includes(k)) && !Object.keys(changes).some(k => !["_id", "flags", "_stats"].includes(k))) return;
   if (scene.id !== canvas.scene?.id) {
     // the world map changed: an area map open right now follows its corruption
