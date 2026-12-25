@@ -562,6 +562,8 @@ function dissolve(mesh, from, to, ms) {
   melting = { stop }; canvas.app.ticker.add(step);
 }
 let busy = false, again = false;
+/** The land stands painted as it should be, and nothing is still being worked on. */
+export const mapSettled = () => !busy && !again;
 export async function applySeasons() {
   if (busy) { again = true; return; }
   busy = true;

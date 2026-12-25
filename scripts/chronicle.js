@@ -72,7 +72,7 @@ export async function recordDay(scene) {
 export async function addEvent(scene, e) {
   if (!game.user.isGM) return;
   const id = newId();
-  await scene.update({ [path("events", id)]: { day: realDay(), kind: "note", name: "", sub: "", u: null, v: null, img: null, pub: true, how: "show", wait: (e?.day ?? realDay()) > realDay(), ...e } });
+  await scene.update({ [path("events", id)]: { day: realDay(), kind: "note", name: "", sub: "", u: null, v: null, img: null, pub: true, how: "show", at: Date.now(), wait: (e?.day ?? realDay()) > realDay(), ...e } });
   return id;
 }
 /** Another day: one still to come waits for it, one that is over does not. */
@@ -101,7 +101,7 @@ async function entriesDue(scene) {
       if (!ask) { waved.add(`${e.id}:${now}`); continue; }                // not yet: asked again tomorrow
       show = ask.show; sub = ask.sub ?? sub;
     }
-    await updateEvent(scene, e.id, { wait: false, pub: how !== "secret", ...(sub !== e.sub ? { sub } : {}) });
+    await updateEvent(scene, e.id, { wait: false, at: Date.now(), pub: how !== "secret", ...(sub !== e.sub ? { sub } : {}) });
     if (how === "secret") ui.notifications.info(`Today: ${e.name}`, { permanent: true });
     if (show) { await momentOver(); await tellEntry(scene, e, sub); await momentOver(); }
   }
@@ -321,7 +321,7 @@ export function registerChronicle() {
   Hooks.on("updateWorldTime", () => { const d = realDay(); if (d === last) return; const first = last === null, from = last; last = d; import("./apps/chronicle-bar.js").then(async C => { await C.newDay(from, d); if (!first || d) soon(); }); Hooks.callAll("tarlanSandbox.storyChanged"); });
   Hooks.on("updateScene", (_s, ch) => { const c = ch.flags?.[MODULE_ID]?.[FLAG]; if (c && ("events" in c)) Hooks.callAll("tarlanSandbox.storyChanged"); });
   Hooks.on("tarlanSandbox.moment", (m, scene) => {
-    if (m.kind === "chronicle" || m.kind === "note" || !m.name || !writer()) return;
+    if (["chronicle", "note", "recap"].includes(m.kind) || !m.name || !writer()) return;
     const w = worldOf(scene), at = w && Number.isFinite(m.u) ? toWorldUV(w.area, m.u, m.v) : m;
     addEvent(w?.scene ?? scene, { day: Number.isFinite(m.day) ? m.day : realDay(), kind: m.kind, name: m.name, sub: m.sub ?? "", u: at.u ?? null, v: at.v ?? null, img: m.img ?? null, pub: !m.hidden });
   });

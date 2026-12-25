@@ -56,7 +56,8 @@ export async function askToShow(title, html, show = true, sub = null) {
 export async function tellMoment(m, scene = canvas.scene) {
   if (practising()) return onMoment(scene, { over: null, sub: null, ...m, id: newId() });      // a lesson: on this screen only
   if (!game.user.isGM || !scene || lens) return;
-  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, img: null, grow: false, lord: null, far: null, stage: null, day: null, ...m, id: newId() } });
+  await (await import("./gather.js")).assemble(scene, m);         // everyone to the map, and only when it is fully there
+  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, img: null, grow: false, lord: null, far: null, stage: null, day: null, beats: null, ...m, id: newId() } });
   Hooks.callAll("tarlanSandbox.moment", m, scene);
 }
 /** When, after a moment is told, the map itself should change: under the flash, never before it (ms). */
@@ -89,6 +90,7 @@ export function onMoment(scene, m = scene.getFlag(MODULE_ID, FLAG)) {
   if (!m || !canvas?.ready) return;
   seen = m.id;
   if (m.kind === "chronicle") return void import("./apps/chronicle-bar.js").then(C => C.perform());
+  if (m.kind === "recap") return void import("./recap.js").then(R => R.playRecap(scene, m));
   const kind = KINDS[m.kind]; if (!kind) return;
   let { u, v } = m, frac = m.r;
   // an entry with no place, or one beyond the edge of this area map: the words alone, the view stays where it is
@@ -259,6 +261,8 @@ async function growMesh({ scene, id, stage: stageId, u, v, far, area }) {
 }
 
 let playing = null;
+/** Something else takes the stage (the recap): Escape and a new moment end it like any other. Returns how to leave it. */
+export function takeStage(skip) { playing?.skip(true); const me = playing = { skip }; return () => { if (playing === me) playing = null; }; }
 export const momentPlaying = () => !!playing;
 /** Until what is being shown is over (or half a minute, whatever happens). */
 export async function momentOver() { await new Promise(r => setTimeout(r, 400)); for (let i = 0; i < 150 && playing; i++) await new Promise(r => setTimeout(r, 200)); }

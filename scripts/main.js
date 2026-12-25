@@ -41,6 +41,9 @@ import * as Guide from "./apps/guide.js";
 import * as Chronicle from "./apps/chronicle-bar.js";
 import { registerChronicle, chronicleOnly, story } from "./chronicle.js";
 import { registerBattle } from "./battle.js";
+import { registerGather, assemble } from "./gather.js";
+import { registerSessions, openRecap } from "./recap.js";
+import * as SessionBar from "./apps/session-bar.js";
 
 /** Exploration & travel (fog, party, routes, journeys, ports, encounters) can be switched off as a whole. */
 const explore = () => { try { return game.settings.get(MODULE_ID, "exploration"); } catch { return false; } };
@@ -69,6 +72,9 @@ Hooks.once("init", () => {
   registerSoundscape();
   registerChronicle();
   registerBattle();
+  registerGather();
+  registerSessions();
+  SessionBar.registerSessionBar();
   Guide.registerGuide();
   game.keybindings.register(MODULE_ID, "openChronicle", {
     name: "Open the Chronicle (Tarlan Sandbox)", editable: [{ key: "KeyT", modifiers: ["Shift"] }],
@@ -92,7 +98,7 @@ Hooks.once("init", () => {
 
 Hooks.once("ready", async () => {
   await loadPresets();
-  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, chronicle: () => Chronicle.toggle(), story, showEntry: (sceneId, id) => Chronicle.openAt(sceneId, id), setup: () => MapSetup.open(), guide: () => Guide.open(), painted: createPaintedScene, moment: tellMoment };
+  game.modules.get(MODULE_ID).api = { seasons: { apply: applySeasons, state: seasonState }, atlas: { open: () => Cartographer.toggle(), read: atlasOf }, chronicle: () => Chronicle.toggle(), session: () => SessionBar.toggle(), recap: () => openRecap(), gather: (scene = canvas.scene) => assemble(scene, null, { stay: true, force: true }), story, showEntry: (sceneId, id) => Chronicle.openAt(sceneId, id), setup: () => MapSetup.open(), guide: () => Guide.open(), painted: createPaintedScene, moment: tellMoment };
   if (canvas.ready) { await noteTodaysWeather(); applySeasons(); initPlaces(); Guide.welcome(); }
   if (!explore()) return;
   await loadEncounters();
@@ -233,7 +239,7 @@ Hooks.on("renderPlayerList", () => { if (explore()) refreshLauncher(); });
 
 Hooks.on("updateUser", (user, changes) => {
   if (!explore()) return;
-  const f = changes.flags?.[MODULE_ID]; if (f && Object.keys(f).every(k => k === "ritual" || k === "hold")) return;     // the ritual keeps its own watch
+  const f = changes.flags?.[MODULE_ID]; if (f && Object.keys(f).every(k => ["ritual", "hold", "gather", "here", "marks"].includes(k))) return;     // the ritual keeps its own watch
   if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}`)) { overlay.onData("routes"); if (user.isSelf) ExplorerPanel.refresh(); }
 });
 Hooks.on("userConnected", () => { if (explore()) overlay.onData("routes"); });
@@ -256,6 +262,10 @@ Hooks.on("getSceneControlButtons", (controls) => {
     icon: "fa-solid fa-timeline", order: Object.keys(hands.tools).length + 9, button: true, visible: true, onChange: () => Chronicle.toggle()
   };
   if (!game.user.isGM) return;
+  if (hands?.tools) hands.tools[`${MODULE_ID}-session`] = {
+    name: `${MODULE_ID}-session`, title: "Session bar: what you need while playing (Shift+B)",
+    icon: "fa-solid fa-dice-d20", order: Object.keys(hands.tools).length + 9, button: true, visible: true, onChange: () => SessionBar.toggle()
+  };
   for (const name of ["tokens", "notes"]) {
     const group = controls[name] ?? controls[name.replace(/s$/, "")] ?? list.find(c => c?.name === name || c?.name === name.replace(/s$/, ""));
     if (!group?.tools) continue;

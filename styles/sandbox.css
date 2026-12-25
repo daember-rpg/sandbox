@@ -734,3 +734,51 @@ body.ts-pin-arm canvas#board, body.ts-pin-arm canvas { cursor: crosshair !import
 #tarlan-sandbox-chronicle .ts-chr-mark.on { background: #7a3f27; opacity: 1; box-shadow: 0 0 0 2px var(--em-parchment); z-index: 1; }
 #tarlan-sandbox-chronicle .ts-chr-dot { position: absolute; top: 31px; width: 4px; height: 6px; margin-left: -2px; background: var(--em-parchment); pointer-events: none; }
 #tarlan-sandbox-chronicle .ts-chr-delay select { width: auto; }
+
+/* ---------------------------------------------------------------- everyone to the map */
+#tarlan-sandbox-gather { position: fixed; z-index: 9980; left: 50%; top: 12vh; transform: translateX(-50%); min-width: 300px; max-width: min(720px, calc(100vw - 40px)); box-sizing: border-box; padding: 18px 26px 16px; text-align: center; color: var(--em-parchment); font: 15px "Spectral", serif; background: linear-gradient(180deg, rgba(43,38,34,.97), rgba(24,20,18,.98)); border: 1px solid var(--em-line); border-radius: 10px; box-shadow: 0 14px 50px rgba(0,0,0,.6); transition: opacity .45s; }
+#tarlan-sandbox-gather.gone { opacity: 0; pointer-events: none; }
+#tarlan-sandbox-gather h3 { margin: 0; border: 0; font: 700 21px "Cinzel", serif; color: var(--em-parchment); }
+#tarlan-sandbox-gather p { margin: 2px 0 14px; color: var(--em-parchment-dim); }
+#tarlan-sandbox-gather ul { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; }
+#tarlan-sandbox-gather li { margin: 0; display: flex; align-items: center; gap: 7px; opacity: .6; transition: opacity .4s; }
+#tarlan-sandbox-gather li.ok { opacity: 1; }
+#tarlan-sandbox-gather li img, #tarlan-sandbox-gather li b { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; border: 1px solid var(--em-line); display: grid; place-items: center; background: var(--em-charcoal-2); font: 700 14px "Cinzel", serif; }
+#tarlan-sandbox-gather li i { font-size: 12px; color: var(--em-parchment-dim); }
+#tarlan-sandbox-gather li.ok i { color: #9cb985; }
+#tarlan-sandbox-gather .ts-btn { width: auto; margin: 0 auto; }
+
+/* ---------------------------------------------------------------- the recap */
+#tarlan-sandbox-moment.recap { background: rgba(7,5,5,0); transition: opacity .8s, background-color 1.6s; }
+#tarlan-sandbox-moment.recap.dark { background-color: #070505; }
+#tarlan-sandbox-moment.recap.dark .tsm-title { bottom: 42vh; }
+#tarlan-sandbox-moment.recap .tsm-face { width: clamp(70px, 11vh, 120px); }
+.ts-recap-list { max-height: 46vh; overflow-y: auto; margin: 10px 0; border-block: 1px solid var(--em-line); }
+.ts-recap-row { display: grid; grid-template-columns: 20px minmax(130px, 1fr) 1.5fr; align-items: center; gap: 10px; padding: 7px 4px; }
+.ts-recap-row + .ts-recap-row { border-top: 1px solid var(--em-line); }
+.ts-recap-row b { display: block; line-height: 1.2; } .ts-recap-row small { color: var(--em-parchment-dim); }
+
+/* ---------------------------------------------------------------- the session bar */
+#tarlan-sandbox-session { position: fixed; z-index: 92; width: max-content; font: 14px "Spectral", serif; color: var(--em-parchment); background: none; pointer-events: auto; }
+#tarlan-sandbox-session .ts-ses-strip { display: flex; align-items: stretch; background: linear-gradient(180deg, rgba(43,38,34,.96), rgba(28,24,21,.98)); border: 1px solid var(--em-line); border-radius: 9px; box-shadow: 0 6px 24px rgba(0,0,0,.45); overflow: hidden; }
+#tarlan-sandbox-session .ts-ses-grip { display: grid; place-items: center; width: 24px; cursor: grab; color: var(--em-parchment-dim); touch-action: none; }
+#tarlan-sandbox-session .ts-ses-strip button { width: auto; min-width: 62px; height: 46px; min-height: 0; margin: 0; padding: 0 9px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; background: none; border: 0; border-radius: 0; box-shadow: none; color: var(--em-parchment); font: 600 12px/1 "Spectral", serif; cursor: pointer; }
+#tarlan-sandbox-session .ts-ses-strip button i { margin: 0; font-size: 15px; }
+#tarlan-sandbox-session .ts-ses-strip button:hover { background: rgba(232,217,181,.12); }
+#tarlan-sandbox-session .ts-ses-strip button.on { background: rgba(156,90,60,.45); }
+#tarlan-sandbox-session .ts-ses-strip button.ts-ses-x { min-width: 32px; color: var(--em-parchment-dim); }
+#tarlan-sandbox-session button:focus-visible { outline: 2px solid var(--em-parchment); outline-offset: -2px; }
+#tarlan-sandbox-session .ts-ses-panel { position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% + 6px); width: 400px; box-sizing: border-box; padding: 14px 16px; background: linear-gradient(180deg, rgba(43,38,34,.98), rgba(28,24,21,.99)); border: 1px solid var(--em-line); border-radius: 9px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+#tarlan-sandbox-session.up .ts-ses-panel { top: auto; bottom: calc(100% + 6px); }
+#tarlan-sandbox-session .ts-ses-panel.busy { opacity: .55; pointer-events: none; }
+#tarlan-sandbox-session .ts-ses-panel h3 { margin: 0 0 8px; border: 0; font: 700 17px "Cinzel", serif; color: var(--em-parchment); }
+#tarlan-sandbox-session .ts-ses-panel p { margin: 0 0 10px; }
+#tarlan-sandbox-session .ts-ses-panel ul { list-style: none; margin: 0; padding: 0; max-height: 44vh; overflow-y: auto; }
+#tarlan-sandbox-session .ts-ses-panel li { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 2px; }
+#tarlan-sandbox-session .ts-ses-panel li + li { border-top: 1px solid var(--em-line); }
+#tarlan-sandbox-session .ts-ses-panel li > i { width: 20px; text-align: center; color: #d9774f; flex: none; }
+#tarlan-sandbox-session .ts-ses-panel li > div { flex: 1; min-width: 0; line-height: 1.25; } #tarlan-sandbox-session .ts-ses-panel li b { display: block; overflow-wrap: anywhere; } #tarlan-sandbox-session .ts-ses-panel li small { color: var(--em-parchment-dim); font-size: 12.5px; }
+#tarlan-sandbox-session .ts-ses-panel .ts-btn { width: auto; flex: none; white-space: nowrap; margin: 0; }
+#tarlan-sandbox-session .ts-ses-row { display: flex; gap: 6px; margin-bottom: 10px; } #tarlan-sandbox-session .ts-ses-row .ts-btn { flex: 1; }
+#tarlan-sandbox-session .ts-ses-col { display: flex; flex-direction: column; gap: 6px; }
+body.ts-moment-on #tarlan-sandbox-session, body.ts-chronicle-show #tarlan-sandbox-session { opacity: 0; pointer-events: none; }

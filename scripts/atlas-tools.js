@@ -1316,7 +1316,7 @@ export async function raiseWard(id) {
   await turnOf("ward");
   await updateHome("wards", id, { revealed: true, broken: false }, h);
 }
-async function toggleWard(id) {
+export async function toggleWard(id) {
   const h = homeOf("wards", id); if (!h) return;
   if (h.item.broken) return updateWard(id, { broken: false });
   const ask = await askToShow(`${h.item.name} falls`, "<p>The circle breaks and the corruption may enter again.</p>", h.item.revealed, "The circle is broken");

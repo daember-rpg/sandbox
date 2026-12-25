@@ -39,6 +39,7 @@ export async function openRitual(ward, done) {
 }
 export async function beginRitual(ward, users, { secs = 20, wander = false } = {}, done = null) {
   const text = inscriptionOf(ward), letters = [...new Set(text.replace(/ /g, ""))]; for (let i = 0; letters.length < users.length; i++) { const c = String.fromCharCode(97 + (i * 7) % 26); if (!letters.includes(c)) letters.push(c); }
+  await (await import("./gather.js")).assemble(canvas.scene);        // every hand has to be there
   onWon = done;
   const tint = (u) => typeof u.color === "string" ? u.color : u.color?.css ?? "#e8d9b5";
   await write("ritual", { id: foundry.utils.randomID(8), name: ward.name, script: ward.script, color: ward.color, text, secs, wander, phase: "run", p: 0, at: Date.now(),
