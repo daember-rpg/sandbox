@@ -347,13 +347,15 @@ export function teardownMoment() {
   if (playing) seen = null;
   playing?.skip(true); document.getElementById("tarlan-sandbox-moment")?.remove(); }
 
+/** A long name is set smaller from the start, so it never has to break anew while it is on screen. */
+export const fitName = (el, text) => { el.style.setProperty("--fit", Math.max(.5, Math.min(1, 24 / Math.max(1, String(text ?? "").length))).toFixed(3)); return el; };
 /** Dark bands, the name in large letters. */
 function curtain(m, kind, lead) {
   document.getElementById("tarlan-sandbox-moment")?.remove();
   const el = document.createElement("div");
   el.id = "tarlan-sandbox-moment"; el.className = kind.tone; el.setAttribute("role", "status");
   const title = document.createElement("div"); title.className = "tsm-title";
-  const add = (cls, text) => { if (!text) return; const d = document.createElement("div"); d.className = cls; d.textContent = text; title.append(d); };
+  const add = (cls, text) => { if (!text) return; const d = document.createElement("div"); d.className = cls; d.textContent = text; if (cls === "tsm-name") fitName(d, text); title.append(d); };
   if (m.img) { const f = document.createElement("div"), i = document.createElement("img"); f.className = `tsm-face ${m.kind === "fall" ? "dead" : ""}`; i.alt = ""; i.onerror = () => f.remove(); i.src = m.img; f.append(i); title.append(f); }
   add("tsm-over", m.over); add("tsm-name", m.name); title.append(Object.assign(document.createElement("i"), { className: "tsm-rule" })); add("tsm-sub", m.sub);
   el.append(title);

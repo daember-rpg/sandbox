@@ -21,6 +21,11 @@
     <button type="button" class="{{#if active}}active{{/if}}" data-action="ptype" data-type="{{id}}" data-tooltip="{{label}}"><i class="fa-solid {{fa}}"></i></button>
     {{/each}}
   </div>
+  {{#if several}}
+  <label class="ts-carto-slider">Names <input type="range" name="namesScale" min="40" max="200" step="2" value="100"><span>100%</span></label>
+  <label class="ts-atelier-zoom">Shown <select name="namesZoom">{{#if mixed}}<option value="" selected>Mixed</option>{{/if}}{{#each zooms}}<option value="{{id}}" {{#if on}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+  <div class="ts-carto-foot"><button type="button" class="ts-carto-small" data-action="evenNames"><i class="fa-solid fa-equals"></i> Names all one size</button></div>
+  {{else}}<button type="button" class="ts-carto-small" data-action="allNames"><i class="fa-solid fa-object-group"></i> Select every name</button>{{/if}}
   {{/if}}
 
   {{#if isStroke}}
@@ -29,6 +34,15 @@
     <button type="button" class="{{#if active}}active{{/if}}" data-action="width" data-w="{{w}}">{{label}}</button>
     {{/each}}
   </div>
+  {{/if}}
+
+  {{#if isRealm}}
+  <button type="button" class="ts-carto-small" data-action="newRealm"><i class="fa-solid fa-draw-polygon"></i> Draw a new kingdom</button>
+  {{#if realms.length}}<div class="ts-carto-list">{{#each realms}}<button type="button" data-action="openMark" data-id="{{id}}"><i class="fa-solid fa-{{emblem}}" style="color:{{color}}"></i><span><b>{{name}}</b><small>{{says}}</small></span></button>{{/each}}</div>{{/if}}
+  {{/if}}
+  {{#if isSea}}
+  <div class="ts-carto-crafts">{{#each crafts}}<button type="button" data-action="craft" data-kind="{{id}}"><i class="fa-solid {{icon}}"></i><span>{{label}}</span></button>{{/each}}</div>
+  {{#if ships.length}}<div class="ts-carto-list">{{#each ships}}<button type="button" data-action="openMark" data-id="{{id}}"><i class="fa-solid {{icon}}"></i><span><b>{{name}}</b><small>{{says}}</small></span></button>{{/each}}</div>{{/if}}
   {{/if}}
 
   {{#if isLords}}
@@ -65,17 +79,17 @@
   {{/if}}
 
   {{#unless staging}}
-  {{#if painted}}<button type="button" class="ts-carto-small on" data-action="atelier"><i class="fa-solid fa-palette"></i> Atelier: mountains, forests, coast</button>{{/if}}
+  {{#if painted}}<button type="button" class="ts-carto-small on" data-action="atelier"><i class="fa-solid fa-palette"></i> Atelier: mountains, forests, coast, ground</button>{{/if}}
   <button type="button" class="ts-carto-small" data-action="guide"><i class="fa-solid fa-circle-question"></i> Show me how</button>
-  <div class="ts-carto-section">
+  {{#if aboutDark}}<div class="ts-carto-section">
     <h3>Corruption on this map</h3>
     {{#if world}}<p class="ts-carto-note"><i class="fa-solid fa-link"></i> This is an area of <b>{{world.name}}</b>{{#if world.corrupt}} and shows its corruption{{/if}}. What you paint or heal here changes both maps.</p>{{/if}}
     <label class="ts-carto-slider">Density <input type="range" name="power" min="0" max="150" step="5" value="{{power}}"><span>{{power}}%</span></label>
     {{#if hasCorruption}}<button type="button" class="ts-carto-small" data-action="clearCorruption"><i class="fa-solid fa-sun"></i> Heal the whole map</button>{{/if}}
     {{#if areas.length}}<p class="ts-carto-note"><i class="fa-solid fa-draw-polygon"></i> Reaches the area maps: {{#each areas}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.</p>{{/if}}
-  </div>
+  </div>{{/if}}
 
-  <div class="ts-carto-section">
+  {{#if general}}<div class="ts-carto-section">
     <h3>Map states</h3>
     {{#each acts}}
     <div class="ts-carto-act"><button type="button" data-action="loadAct" data-id="{{id}}" data-tooltip="Load this state"><i class="fa-solid fa-book-open"></i> {{name}}</button>
@@ -96,7 +110,7 @@
       </div>
       {{/each}}
     </div>
-  </div>
+  </div>{{/if}}
 
   {{/unless}}
 

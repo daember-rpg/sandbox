@@ -4,12 +4,12 @@
  *   log: [[day, "peace" | "war" | "fallen"]…] } — the log lets the Chronicle show how it stood on any day.
  */
 import { MODULE_ID } from "./constants.js";
-import { worldOf, toArea, fromUV, mapRect, newId, today, realDay, seesSecrets } from "./atlas.js";
+import { worldOf, mapRect, newId, today, realDay, seesSecrets } from "./atlas.js";
 import { homeScene } from "./chronicle.js";
 import { landMask } from "./seasons.js";
 import { askToShow, tellMoment, momentOver } from "./moments.js";
-import { hint, drawMarks } from "./marks.js";
-import { armPin, placeAt, toScreen, onCamera } from "./apps/chronicle-pins.js";
+import { drawMarks } from "./marks.js";
+import { editLine } from "./apps/line-editor.js";
 
 export const STATES = { peace: "At peace", war: "At war", fallen: "Fallen" };
 export const EMBLEMS = ["crown", "dragon", "tree", "mountain", "sun", "moon", "star", "anchor", "horse", "crow", "fish", "hammer", "khanda", "fire", "snowflake", "eye"];
@@ -64,37 +64,16 @@ export async function drawRealms() {
 export const visibleRealms = (scene) => realmsOf(scene).filter(r => (r.pub || seesSecrets()) && r.born <= today());
 
 /* ---------------------------------------------------------------- drawing the borders */
-let edit = null;
-export const editingRealm = () => edit?.id ?? null;
-const screenOf = (u, v) => { const home = homeScene(), A = canvas.scene.id === home.id ? null : worldOf()?.area, q = A ? toArea(A, u, v) : { u, v }, at = fromUV(q.u, q.v); return toScreen(at); };
-/** Click corner after corner, close it, then pull the corners until it fits. */
+/** Around the land, corner by corner; or the borders of a kingdom that is already there, to be put right. */
 export function drawBorder(scene, id = null) {
-  stopBorder(); const old = id ? realmsOf(scene).find(r => r.id === id) : null; edit = { scene, id: id ?? newId(), fresh: !old, path: old ? old.path.map(p => [...p]) : [], closed: !!old, el: null, drag: null };
-  edit.el = document.createElement("div"); edit.el.id = "tarlan-sandbox-border"; edit.el.className = "tarlan-sandbox"; document.body.append(edit.el);
-  edit.el.addEventListener("pointerdown", grab); edit.el.addEventListener("dblclick", (e) => { const i = e.target.closest("[data-i]")?.dataset.i; if (i === undefined || edit.path.length < 4) return; edit.path.splice(Number(i), 1); show(); });
-  if (!edit.closed) next(); say(); show();
+  const old = id ? realmsOf(scene).find(r => r.id === id) : null;
+  editLine({ scene, path: old?.path, closed: true, min: 3, title: old ? `Borders of ${old.name}` : "A new kingdom", done: async (path) => {
+    if (old) { await saveRealm(scene, id, { path }); return drawMarks(); }
+    const n = realmsOf(scene).length, at = [0, 1].map(k => +(path.reduce((a, p) => a + p[k], 0) / path.length).toFixed(4)), it = newId();
+    await saveRealm(scene, it, { path, name: `Kingdom ${n + 1}`, color: COLORS[n % COLORS.length], emblem: EMBLEMS[n % EMBLEMS.length], text: "", pub: false, at, log: [[realDay(), "peace"]] });
+    drawMarks(); (await import("./marks.js")).openMark(it);
+  } });
 }
-const say = () => { hint(edit.closed ? "Pull the corners. Double-click one to remove it, Enter to keep." : "Click around the land, corner by corner. Enter closes it."); };
-function next() { armPin("border", (at) => { if (!edit) return; const p = edit.path[0], a = p && screenOf(...p), b = screenOf(at.u, at.v); if (edit.path.length > 2 && Math.hypot(a.x - b.x, a.y - b.y) < 16) return close(); edit.path.push([at.u, at.v]); next(); show(); }, edit.scene); }
-function close() { if (edit.path.length < 3) return ui.notifications.warn("A land needs at least three corners."); armPin(null); edit.closed = true; say(); show(); }
-function show() {
-  if (!edit) return; const P = edit.path.map(p => screenOf(...p)), n = P.length, ends = edit.closed ? P.map((p, i) => [p, P[(i + 1) % n], i]) : [];
-  edit.el.innerHTML = `<svg width="100%" height="100%"><${edit.closed ? "polygon" : "polyline"} points="${P.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")}"/></svg>${ends.map(([a, b, i]) => `<b class="mid" data-m="${i}" style="left:${(a.x + b.x) / 2}px;top:${(a.y + b.y) / 2}px"></b>`).join("")}${P.map((p, i) => `<b data-i="${i}" style="left:${p.x}px;top:${p.y}px"></b>`).join("")}`;
-}
-function grab(e) {
-  const t = e.target.closest("b"); if (!t || !edit) return; e.preventDefault(); e.stopPropagation(); if (!edit.closed) { if (t.dataset.i === "0") close(); return; }
-  let i = Number(t.dataset.i); const add = t.dataset.m !== undefined; if (add) i = Number(t.dataset.m) + 1; let put = false;
-  const move = (ev) => { const at = placeAt(ev.clientX, ev.clientY, edit.scene); if (!at) return; if (add && !put) edit.path.splice(i, 0, [at.u, at.v]); put = true; edit.path[i] = [at.u, at.v]; show(); }, up = () => { removeEventListener("pointermove", move, true); removeEventListener("pointerup", up, true); };
-  addEventListener("pointermove", move, true); addEventListener("pointerup", up, true);
-}
-async function keep() {
-  if (!edit.closed) return close(); const { scene, id, path, fresh } = edit; stopBorder(); const n = realmsOf(scene).length, mid = [path.reduce((a, p) => a + p[0], 0) / path.length, path.reduce((a, p) => a + p[1], 0) / path.length].map(q => +q.toFixed(4));
-  await saveRealm(scene, id, { path: path.map(p => p.map(q => +q.toFixed(4))), ...(fresh ? { name: `Kingdom ${n + 1}`, color: COLORS[n % COLORS.length], emblem: EMBLEMS[n % EMBLEMS.length], text: "", pub: false, at: mid, log: [[realDay(), "peace"]] } : {}) });
-  drawMarks(); if (fresh) (await import("./marks.js")).openMark(id);
-}
-export function stopBorder() { if (!edit) return; armPin(null); edit.el.remove(); edit = null; hint(null); }
 export function registerRealms() {
   game.settings.register(MODULE_ID, "borders", { name: "Borders of the kingdoms", hint: "Show the kingdoms' colours and banners on the map.", scope: "client", config: true, type: Boolean, default: true, onChange: () => { drawRealms(); drawMarks(); } });
-  onCamera(() => show());
-  window.addEventListener("keydown", (e) => { if (!edit || !["Escape", "Enter"].includes(e.key)) return; e.preventDefault(); e.stopImmediatePropagation(); e.key === "Enter" ? keep() : stopBorder(); }, true);
 }

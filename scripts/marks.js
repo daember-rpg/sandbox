@@ -11,6 +11,7 @@ import { homeScene, addEvent, dateOf } from "./chronicle.js";
 import { tellMoment, momentOver } from "./moments.js";
 import { isMapScene } from "./calibration.js";
 import { armPin, armed, placeAt, toScreen, onCamera } from "./apps/chronicle-pins.js";
+import { shipsOf, saveShip, changeRoute, atSea, CRAFT } from "./ships.js";
 import { visibleRealms, saveRealm, setState, drawBorder, STATES, EMBLEMS, COLORS } from "./realms.js";
 
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -42,17 +43,20 @@ export async function settleRumour(scene, id, truth) {
 }
 
 /* ---------------------------------------------------------------- on the map */
+/** While the Sea tool is in hand, everything at sea has a buoy to take hold of. */
+export const seaTool = { on: false };
 let box = null, card = null, drag = null, list = [];
 const area = (home) => canvas.scene?.id !== home.id ? worldOf()?.area ?? null : null;
 export function teardownMarks() { card?.remove(); card = null; box?.remove(); box = null; list = []; hint(null); }
 export function drawMarks() {
   if (drag) return; const home = canvas?.ready && canvas.scene ? homeScene() : null; if (!home || !isMapScene(home) || (lens && lens.mode !== "view")) return teardownMarks();
   const now = lens?.day ?? realDay(), all = seesSecrets();
-  list = [...rumoursOf(home).filter(r => (r.pub || all) && r.day <= now && (r.state === "open" || !r.ended || now - r.ended < 30)).map(r => ({ ...r, kind: "rumour" })), ...(setting() && !lens ? marksOf(home).filter(m => !m.hide || m.mine || all).map(m => ({ ...m, kind: "mark" })) : [])];
+  list = [...rumoursOf(home).filter(r => (r.pub || all) && r.day <= now && r.state === "open").map(r => ({ ...r, kind: "rumour" })), ...(setting() && !lens ? marksOf(home).filter(m => !m.hide || m.mine || all).map(m => ({ ...m, kind: "mark" })) : [])];
   if (borders()) list.push(...visibleRealms(home).filter(r => r.at).map(r => ({ ...r, u: r.at[0], v: r.at[1], kind: "realm" })));
+  if (seaTool.on && game.user.isGM && !lens) list.push(...shipsOf(home).filter(q => q.path?.length).map(q => ({ ...q, u: q.path[0][0], v: q.path[0][1], craft: q.kind, kind: "buoy" })));
   if (!list.length) { box?.remove(); box = null; return; }
   if (!box) { box = document.createElement("div"); box.id = "tarlan-sandbox-marks"; box.className = "tarlan-sandbox embermark"; document.body.append(box); box.addEventListener("pointerdown", grab); }
-  box.innerHTML = list.map(q => q.kind === "realm" ? `<button type="button" class="ts-mark ts-banner ${esc(q.state)} ${q.pub ? "" : "hid"}" data-id="${esc(q.id)}" style="--who:${esc(q.color)}" aria-label="${esc(q.name)}, ${STATES[q.state]}"><em><i class="fa-solid fa-${esc(q.emblem ?? "crown")}"></i></em>${q.state === "war" ? `<u class="fa-solid fa-khanda"></u>` : ""}<span><b>${esc(q.name)}</b><small>${STATES[q.state]}${q.pub ? "" : " · only you see it"}</small></span></button>` : q.kind === "mark" ? `<button type="button" class="ts-mark ${q.hide ? "hid" : ""}" data-id="${esc(q.id)}" style="--who:${esc(q.tint)}" aria-label="${esc(q.text || ICONS[q.icon] || "Mark")}, ${esc(q.who)}"><i class="fa-solid fa-${ICONS[q.icon] ? q.icon : "location-dot"}"></i><span><b>${esc(q.text || ICONS[q.icon] || "Here")}</b><small>${esc(q.who)}</small></span></button>`
+  box.innerHTML = list.map(q => q.kind === "buoy" ? `<button type="button" class="ts-mark ts-buoy ${q.pub ? "" : "hid"}" data-id="${esc(q.id)}" style="--who:#9fd0dc" aria-label="${esc(q.name)}"><i class="fa-solid ${CRAFT[q.craft]?.icon}"></i><span><b>${esc(q.name)}</b><small>${q.pub ? "Click to change it" : "Only you see it"}</small></span></button>` : q.kind === "realm" ? `<button type="button" class="ts-mark ts-banner ${esc(q.state)} ${q.pub ? "" : "hid"}" data-id="${esc(q.id)}" style="--who:${esc(q.color)}" aria-label="${esc(q.name)}, ${STATES[q.state]}"><em><i class="fa-solid fa-${esc(q.emblem ?? "crown")}"></i></em>${q.state === "war" ? `<u class="fa-solid fa-khanda"></u>` : ""}<span><b>${esc(q.name)}</b><small>${STATES[q.state]}${q.pub ? "" : " · only you see it"}</small></span></button>` : q.kind === "mark" ? `<button type="button" class="ts-mark ${q.hide ? "hid" : ""}" data-id="${esc(q.id)}" style="--who:${esc(q.tint)}" aria-label="${esc(q.text || ICONS[q.icon] || "Mark")}, ${esc(q.who)}"><i class="fa-solid fa-${ICONS[q.icon] ? q.icon : "location-dot"}"></i><span><b>${esc(q.text || ICONS[q.icon] || "Here")}</b><small>${esc(q.who)}</small></span></button>`
     : `<button type="button" class="ts-mark ts-rumour ${q.state} ${q.pub ? "" : "hid"}" data-id="${esc(q.id)}" aria-label="Rumour: ${esc(q.name)}"><i class="fa-solid ${q.state === "true" ? "fa-check" : q.state === "false" ? "fa-xmark" : "fa-question"}"></i><span><b>${esc(q.name)}</b><small>${q.state === "true" ? "It was true" : q.state === "false" ? "It was a lie" : q.pub ? "They say…" : "Only you know"}</small></span></button>`).join("");
   settle();
 }
@@ -61,18 +65,24 @@ function settle() {
   for (const b of box.children) { const e = list.find(q => q.id === b.dataset.id); if (!e || drag === b) continue; const q = A ? toArea(A, e.u, e.v) : e, off = q.u < 0 || q.v < 0 || q.u > 1 || q.v > 1; b.style.display = off ? "none" : ""; if (off) continue; const p = toScreen(fromUV(q.u, q.v)); b.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${k.toFixed(3)})`; }
   if (card?.dataset.id && !card.contains(document.activeElement)) shut();
 }
+/** Take things off the map in one go: marks, rumours, the trail, kingdoms, what is at sea. */
+export async function sweepMap(scene, pick) {
+  const f = (k) => `flags.${MODULE_ID}.${k}`, up = {}; if (pick.rumours) for (const r of rumoursOf(scene)) up[f(`rumours.${r.id}`)] = null; if (pick.trail) up[f("trail")] = null; if (pick.realms) for (const id of Object.keys(scene.getFlag(MODULE_ID, "realms") ?? {})) up[f(`realms.${id}`)] = null; if (pick.ships) for (const s of shipsOf(scene)) up[f(`ships.${s.id}`)] = null;
+  if (Object.keys(up).length) await scene.update(up); if (pick.marks) for (const u of game.users ?? []) { const mine = Object.entries(flag(u, "marks") ?? {}).filter(([, m]) => m?.scene === scene.id); if (mine.length) await u.update(Object.fromEntries(mine.map(([id]) => [f(`marks.${id}`), null]))); } drawMarks();
+}
 const mayEdit = (q) => q.kind === "mark" ? q.mine : game.user.isGM;
 function grab(e) {
   const b = e.target.closest(".ts-mark"), q = b && list.find(x => x.id === b.dataset.id); if (!q || e.button !== 0) return; e.preventDefault(); e.stopPropagation(); const x0 = e.clientX, y0 = e.clientY; let moved = false; if (mayEdit(q)) drag = b;
   const move = (ev) => { if (!mayEdit(q) || !moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return; moved = true; shut(); b.style.transform = `translate(${ev.clientX}px, ${ev.clientY}px)`; };
   const up = async (ev) => { removeEventListener("pointermove", move, true); for (const t of ["pointerup", "pointercancel"]) removeEventListener(t, up, true); drag = null; if (!moved) return open(q, b.getBoundingClientRect());
-    const at = ev.type === "pointerup" ? placeAt(ev.clientX, ev.clientY, homeScene()) : null; if (!at) return settle(); await (q.kind === "realm" ? saveRealm(homeScene(), q.id, { at: [at.u, at.v] }) : q.kind === "mark" ? saveMark(game.user, q.id, at) : saveRumour(homeScene(), q.id, at)); drawMarks(); };
+    const at = ev.type === "pointerup" ? placeAt(ev.clientX, ev.clientY, homeScene()) : null; if (!at) return settle(); if (q.kind === "buoy") { const home = homeScene(), d = [at.u - q.u, at.v - q.v], path = q.path.map(p => [+(p[0] + d[0]).toFixed(4), +(p[1] + d[1]).toFixed(4)]); if (!(await Promise.all(path.map(p => atSea(home, ...p)))).every(Boolean)) { ui.notifications.warn("Part of it would be on land there."); return settle(); } await saveShip(home, q.id, { path }); return drawMarks(); }
+    await (q.kind === "realm" ? saveRealm(homeScene(), q.id, { at: [at.u, at.v] }) : q.kind === "mark" ? saveMark(game.user, q.id, at) : saveRumour(homeScene(), q.id, at)); drawMarks(); };
   addEventListener("pointermove", move, true); for (const t of ["pointerup", "pointercancel"]) addEventListener(t, up, true);
 }
 function shut() { card?.remove(); card = null; }
 /** A small card beside a mark or a rumour: to read it, or to write it. */
 function open(q, near) {
-  if (q.kind === "realm") return openRealm(q, near);
+  if (q.kind === "realm") return openRealm(q, near); if (q.kind === "buoy") return openShip(q, near);
   shut(); const edit = mayEdit(q), home = homeScene(), mark = q.kind === "mark"; card = document.createElement("form"); card.className = "tarlan-sandbox embermark ts-mark-card"; card.dataset.id = q.id;
   card.innerHTML = mark ? (edit ? `<input type="text" name="text" maxlength="80" value="${esc(q.text)}" placeholder="What is here?" aria-label="What is here?"><div class="ts-mark-icons">${Object.entries(ICONS).map(([i, l]) => `<button type="button" data-i="${i}" class="${(q.icon ?? "location-dot") === i ? "on" : ""}" title="${l}" aria-label="${l}"><i class="fa-solid fa-${i}"></i></button>`).join("")}</div><div class="ts-ses-row"><button type="submit" class="ts-btn">Keep</button>${q.fresh ? "" : `<button type="button" class="ts-btn danger" data-m="del">Remove</button>`}</div>`
       : `<b>${esc(q.text || ICONS[q.icon] || "Here")}</b><small>${esc(q.who)}</small>${game.user.isGM ? `<div class="ts-ses-row"><button type="button" class="ts-btn" data-m="hide">${q.hide ? "Show again" : "Hide from the others"}</button><button type="button" class="ts-btn danger" data-m="del">Remove</button></div>` : ""}`)
@@ -101,6 +111,16 @@ function openRealm(q, near) {
   card.addEventListener("submit", async (e) => { e.preventDefault(); await keep(); shut(); });
   card.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b) return; const { c, e: em, w, r } = b.dataset; if (c) { f.color.value = c; return pick("[data-c]", b); } if (em) return pick("[data-e]", b);
     if (w) { await keep(); shut(); return setState(home, q.id, w); } if (r === "border") { await keep(); shut(); return drawBorder(home, q.id); } if (r === "del") { shut(); await saveRealm(home, q.id, null); } });
+}
+/** A ship's or a creature's card. */
+function openShip(q, near) {
+  shut(); const home = homeScene(), K = CRAFT[q.craft]; card = document.createElement("form"); card.className = "tarlan-sandbox embermark ts-mark-card"; card.dataset.id = q.id;
+  card.innerHTML = `<input type="text" name="name" maxlength="60" value="${esc(q.name)}" aria-label="Its name">${K.ship ? `<div class="ts-realm-colors">${COLORS.map(c => `<button type="button" data-c="${c}" class="${q.color === c ? "on" : ""}" style="background:${c}" aria-label="Colour ${c}"></button>`).join("")}<input type="color" name="color" value="${esc(q.color ?? "#8f2f2a")}" aria-label="Another colour"></div>` : ""}<label class="ts-check"><input type="checkbox" name="pub" ${q.pub ? "checked" : ""}> Your players see it</label>
+    <button type="button" class="ts-btn" data-r="${K.ship ? "route" : "now"}">${K.ship ? "Change its route" : "Come up now"}</button><div class="ts-ses-row"><button type="submit" class="ts-btn">Keep</button><button type="button" class="ts-btn danger" data-r="del">Remove</button></div>`;
+  document.body.append(card); card.style.left = `${Math.max(8, Math.min(innerWidth - card.offsetWidth - 8, near.right + 10))}px`; card.style.top = `${Math.max(8, Math.min(innerHeight - card.offsetHeight - 8, near.top - 10))}px`;
+  const f = card.elements, keep = (more = {}) => saveShip(home, q.id, { name: f.name.value.trim() || q.name, pub: f.pub.checked, ...(K.ship ? { color: f.color.value } : {}), ...more });
+  card.addEventListener("submit", async (e) => { e.preventDefault(); await keep(); shut(); });
+  card.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.c) { f.color.value = b.dataset.c; return card.querySelectorAll("[data-c]").forEach(x => x.classList.toggle("on", x === b)); } const r = b.dataset.r; if (!r) return; if (r === "del") { shut(); return saveShip(home, q.id, null); } await keep(r === "now" ? { call: Date.now() } : {}); shut(); if (r === "route") changeRoute(home, q.id); });
 }
 /** Open the card of something on the map, once it is drawn there. */
 export function openMark(id, tries = 10) { const q = list.find(x => x.id === id), b = box?.querySelector(`[data-id="${CSS.escape(id)}"]`); if (q && b) return open(q, b.getBoundingClientRect()); if (tries) setTimeout(() => openMark(id, tries - 1), 100); }

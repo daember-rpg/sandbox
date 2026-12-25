@@ -6,10 +6,13 @@
  * Scene flag `painted`: { base, rev, cells: { "x_y": "n,x,y,w,f;…" }, land }
  * `base` names the map the scene started from (its file holds the first state); a cell or a land that
  * was changed is kept in the flag and replaces the one from the file. Positions are tenths of a map unit.
+ *
+ * Towns are not among those pieces (`painted.towns`): a town is a place, with a name, a kind and a picture
+ * (`art`, `artSize`), and is painted here from there. So it can be hidden, linked and named like any other.
  */
 import { landMask } from "./seasons.js";
 import { MODULE_ID } from "./constants.js";
-import { atlasOf, layerOn, grownMask, corruptionReach, corruptionPower, wardsOf, lordLayers, hasCorruption, worldOf } from "./atlas.js";
+import { seesSecrets, onPainted, atlasOf, layerOn, grownMask, corruptionReach, corruptionPower, wardsOf, lordLayers, hasCorruption, worldOf } from "./atlas.js";
 
 export const FLAG = "painted", CELL = 100, SCALE = 4.5;       // map units per cell; texture pixels per map unit
 const DIR = `modules/${MODULE_ID}/assets/painted/`;
@@ -61,12 +64,48 @@ export const depthOf = (P, p) => P.names[p[0]] === "canyon" ? -1e6 + p[2] : p[2]
 export const byDepth = (P) => (p, q) => depthOf(P, p) - depthOf(P, q) || p[1] - q[1];
 export const pack1 = (list) => list.map(p => p.join(",")).join(";");
 const unpack1 = (s) => s ? s.split(";").map(q => q.split(",").map(Number)) : [];
-/** Every piece of a scene: [name, x of its middle, y of its foot, width, mirrored]. */
+/* ---------------------------------------------------------------- towns */
+/** The pictures a place can wear, and the one each kind starts with. */
+export const ART = ["village", "town", "spiretown", "gatetown", "sandtown", "walled", "city", "highcity", "desertcity", "khaledin", "harbor", "castle", "blackfort", "temple", "ruin"];
+export const ART_OF = { capital: "highcity", city: "city", town: "town", village: "village", castle: "castle", port: "harbor", temple: "temple", ruin: "ruin" };
+const KIND_OF = { khaledin: "capital", city: "city", highcity: "city", walled: "city", desertcity: "city", town: "town", spiretown: "town", gatetown: "town", sandtown: "town", harbor: "port", village: "village", castle: "castle", blackfort: "castle", temple: "temple", ruin: "ruin" };
+const isTown = (P, p) => P.pieces[P.names[p[0]]]?.f === "town";
+let kit = null;
+/** What it takes to draw a town, once the art is there: { P, units }. */
+export const townKit = (scene = canvas?.scene) => kit?.id === scene?.id ? kit : null;
+export async function readyTowns(scene = canvas?.scene) { const f = paintedOf(scene); if (!f?.base) { kit = null; return null; } const [P, b] = await Promise.all([loadPack(), loadBase(f.base)]); return kit = { id: scene.id, P, units: b.units }; }
+/** A place as the piece it is painted as. */
+export function townPiece(p, k = kit) { const i = k?.P.names.indexOf(p.art) ?? -1; return i < 0 ? null : [i, Math.round(p.u * k.units[0] * 10), Math.round(p.v * k.units[1] * 10), Math.max(20, Math.round(k.P.pieces[p.art].w * (p.artSize ?? 100) / 10)), 0, ...(p.artPush ? [p.artPush] : [])]; }
+/** The towns of this map, as whoever sits here may see them. */
+export function townsOf(scene = canvas?.scene, a = atlasOf(scene)) { const k = townKit(scene), all = seesSecrets(); return k && layerOn(a, "places") ? (a.places ?? []).filter(p => p.art && (all || p.revealed)).map(p => townPiece(p, k)).filter(Boolean) : []; }
+/**
+ * Once for each map: the towns that were loose pieces, and the names that lay beside them, become places. A seal
+ * with the same name that was put there by hand is the same town, and gives it its kind, its link and its ward.
+ */
+export async function adoptTowns(scene = canvas?.scene) {
+  const f = paintedOf(scene); if (!f?.base || f.towns || !game.user.isGM || !(game.users.activeGM?.isSelf ?? game.users.activeGM?.id === game.user.id)) return;
+  const [P, b] = await Promise.all([loadPack(), loadBase(f.base)]), [uw, uh] = b.units, raw = scene.getFlag(MODULE_ID, "atlas") ?? {}, old = raw.places ?? [], towns = (await piecesOf(scene)).filter(p => isTown(P, p)), same = (q) => q.name?.trim().toLowerCase() ?? "";
+  const names = old.filter(q => q.type === "name"), near = []; towns.forEach((t, i) => names.forEach((n, j) => { const x = t[1] / 10, y = t[2] / 10, w = t[3] / 10, h = w * P.pieces[P.names[t[0]]].r[3] / P.pieces[P.names[t[0]]].r[2], half = uw / 100 * .8 * 1.75 * (n.nameSize ?? 100) / 100 * .38 * n.name.length, dx = Math.max(0, Math.abs(n.u * uw - x) - w / 2 - half), dy = n.v * uh > y ? n.v * uh - y : Math.max(0, y - h - n.v * uh), d = Math.hypot(dx, dy); if (d < 72) near.push({ i, j, d: d + Math.hypot(n.u * uw - x, n.v * uh - y) * .1 }); }));
+  // the nearest first; a name that comes away empty may take a town whose own name has another one beside it
+  const got = new Map(), used = new Set(); near.sort((x, y) => x.d - y.d); for (const q of near) if (!got.has(q.i) && !used.has(q.j)) { got.set(q.i, q.j); used.add(q.j); }
+  const seat = (j, seen) => near.some(q => { if (q.j !== j || seen.has(q.i)) return false; seen.add(q.i); if (got.has(q.i) && !seat(got.get(q.i), seen)) return false; got.set(q.i, j); return true; });
+  names.forEach((_n, j) => { if (!used.has(j)) seat(j, new Set()); });
+  const gone = new Set(), out = towns.map((t, i) => {
+    const art = P.names[t[0]], u = +(t[1] / 10 / uw).toFixed(5), v = +(t[2] / 10 / uh).toFixed(5), n = names[got.get(i)], seal = n && old.find(q => q.type !== "name" && !textual(q.type) && !q.art && same(q) === same(n) && !gone.has(q.id)); if (n) gone.add(n.id); if (seal) gone.add(seal.id);
+    return { id: seal?.id ?? n?.id ?? `town${i}`, size: 1, link: null, ...(seal ?? {}), type: seal?.type ?? KIND_OF[art] ?? "town", name: n?.name ?? "", art, artSize: Math.round(t[3] / P.pieces[art].w * 10), ...(t[5] ? { artPush: t[5] } : {}), u, v, revealed: seal?.revealed ?? n?.revealed ?? true, zoom: n?.zoom ?? 0, nameSize: n?.nameSize ?? 60,
+      ...(n ? { nameSpot: "free", nameX: +((n.u - u) * 100).toFixed(3), nameY: +((n.v - v) * 100 * uh / uw).toFixed(3), angle: n.angle ?? 0 } : { nameSpot: "below" }) };
+  });
+  await scene.update({ [`flags.${MODULE_ID}.atlas`]: { ...raw, places: [...old.filter(q => !gone.has(q.id)), ...out] }, [`flags.${MODULE_ID}.${FLAG}.towns`]: true, [`flags.${MODULE_ID}.${FLAG}.before`]: JSON.stringify(old), [`flags.${MODULE_ID}.${FLAG}.rev`]: (f.rev ?? 0) + 1 });
+  console.log(`${MODULE_ID} | ${out.length} towns are places now`);
+}
+const textual = (t) => ["label", "sea", "mountain", "name", "note"].includes(t);
+
+/** Every loose piece of a scene: [name, x of its middle, y of its foot, width, mirrored]. Its towns are places, see above. */
 export async function piecesOf(scene = canvas.scene) {
   const f = paintedOf(scene), b = await loadBase(f.base), out = [], own = f.cells ?? {};
   for (const [k, list] of Object.entries(b.cells)) if (own[k] === undefined || own[k] === null) out.push(...list.map(p => [...p]));
   for (const s of Object.values(own)) if (typeof s === "string") out.push(...unpack1(s));
-  return out;
+  if (!f.towns) return out; const P = await loadPack(); return out.filter(p => !isTown(P, p));
 }
 
 /* ---------------------------------------------------------------- what the corruption does to them */
@@ -290,8 +329,8 @@ export async function paintedTexture(scene, draft = null) {
   const [P, b] = await Promise.all([loadPack(), loadBase(f.base)]), r = canvas.app.renderer, [uw, uh] = b.units;
   const max = r.gl?.getParameter(r.gl.MAX_TEXTURE_SIZE) ?? 8192, W = Math.min(max, Math.round(uw * (b.tex ?? SCALE) * quality() / 4) * 4), H = Math.round(W * uh / uw), z = W / (uw * SCALE);
   if (live?.id !== scene.id || live.rt.baseTexture?.destroyed || live.rt.width !== W) { dropPainted(); live = { id: scene.id, rt: PIXI.RenderTexture.create({ width: W, height: H }), shadeRT: PIXI.RenderTexture.create({ width: Math.ceil(W / 2), height: Math.ceil(H / 2) }), units: b.units, mask: null, mw: Math.round(uw * (b.mask ?? 1)), mh: Math.round(uh * (b.mask ?? 1)), mk: b.mask ?? 1, landKey: null, soilKey: null, key: null, stamp: 0, dirty: "all" }; }
-  const L = live, a = atlasOf(scene), strokes = a.strokes.filter(s => s.kind === "cliff" || layerOn(a, s.kind === "road" ? "roads" : "rivers"));
-  const landKey = draft?.mask ? `d${draft.maskStamp ?? draft.stamp}` : `${(f.land ?? b.land).length}${(f.land ?? b.land).slice(-40)}`, vecKey = `${JSON.stringify(strokes)}|${(f.gone ?? []).join()}`, soilKey = draft?.soil ? `d${draft.soil.stamp}` : f.soil ? `${f.soil.length}${f.soil.slice(-40)}` : "base", blight = await blightOn(scene, a), key = `${landKey}|${soilKey}|${draft ? `d${draft.stamp}` : f.rev ?? 0}|${blight?.id ?? ""}|${vecKey}`;
+  kit = { id: scene.id, P, units: b.units }; const L = live, a = atlasOf(scene), towns = f.towns ? townsOf(scene, a) : [], strokes = a.strokes.filter(s => s.kind === "cliff" || layerOn(a, s.kind === "road" ? "roads" : "rivers"));
+  const landKey = draft?.mask ? `d${draft.maskStamp ?? draft.stamp}` : `${(f.land ?? b.land).length}${(f.land ?? b.land).slice(-40)}`, vecKey = `${JSON.stringify(strokes)}|${(f.gone ?? []).join()}`, soilKey = draft?.soil ? `d${draft.soil.stamp}` : f.soil ? `${f.soil.length}${f.soil.slice(-40)}` : "base", blight = await blightOn(scene, a), key = `${landKey}|${soilKey}|${draft ? `d${draft.stamp}` : f.rev ?? 0}|${blight?.id ?? ""}|${vecKey}|${towns.map(p => p.join()).join(";")}`;
   if (live !== L) return null;
   if (key === L.key) return L.rt;
   let box = null, all = !L.key;                       // in map units: what has to be drawn again
@@ -312,7 +351,7 @@ export async function paintedTexture(scene, draft = null) {
     }
     L.soilKey = soilKey;
   }
-  const list = draft?.pieces ?? await piecesOf(scene); if (live !== L) return null;
+  const list = [...(draft?.pieces ?? await piecesOf(scene)), ...towns]; if (live !== L) return null;
   list.sort(byDepth(P)); const seen = fated(P, list, b.units, blight).sort(byDepth(P));
   if (L.list && !all) { // compare what stands there now with what stood there before
     const was = new Map(); for (const s of L.sig) was.set(s, (was.get(s) ?? 0) + 1); const now = [];
@@ -340,7 +379,7 @@ export async function paintedTexture(scene, draft = null) {
     L.dirty = all || L.dirty === "all" ? "all" : grow(L.dirty, box); L.stamp++;
   }
   L.key = key; L.list = list; L.seen = seen;
-  const towns = seen.filter(p => /^(town|rot)$/.test(P.pieces[P.names[p[0]]]?.f)).map(p => p.join()).join(";"); if (towns !== L.towns || L.shoreTold !== L.shore) { L.towns = towns; L.shoreTold = L.shore; setTimeout(() => Hooks.callAll("tarlanSandbox.painted", scene), 0); }
+  const lit = seen.filter(p => /^(town|rot)$/.test(P.pieces[P.names[p[0]]]?.f)).map(p => p.join()).join(";"); if (lit !== L.towns || L.shoreTold !== L.shore) { L.towns = lit; L.shoreTold = L.shore; setTimeout(() => Hooks.callAll("tarlanSandbox.painted", scene), 0); }
   return L.rt;
 }
 /** The painted map as a small canvas, for whatever needs to read its colours (what is sea, forest, rock). */
@@ -374,7 +413,7 @@ export async function createPaintedScene(baseId = null) {
     if (scene.levels && !lv.length) await scene.createEmbeddedDocuments("Level", [{ name: b.label, background: { src } }]);
     else if (lv.length && !lv[0].background?.src) await lv[0].update({ background: { src } });
   } catch (err) { console.warn(`${MODULE_ID} | painted scene`, err); }
-  await scene.view(); return scene;
+  await scene.view(); await adoptTowns(scene); return scene;
 }
 
 /** Where the land is, for whatever must stop at the shore. */

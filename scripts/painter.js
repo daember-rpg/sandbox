@@ -7,7 +7,7 @@ import { mapRect, fromUV, atlasOf, saveAtlas, newId, simplify } from "./atlas.js
 import { hitName, previewPlace, nudge, setSelected, isText } from "./atlas-places.js";
 import { applySeasons } from "./seasons.js";
 import { setCartoTool } from "./atlas-tools.js";
-import { FLAG, SCALE, paintedOf, paintedNow, loadPack, loadBase, piecesOf, cellOf, pack1, spriteOf, maskURL, cliffsOf, depthOf, byDepth, soilCanvas } from "./painted.js";
+import { townsOf, FLAG, SCALE, paintedOf, paintedNow, loadPack, loadBase, piecesOf, cellOf, pack1, spriteOf, maskURL, cliffsOf, depthOf, byDepth, soilCanvas } from "./painted.js";
 
 export const painter = { tool: null, piece: "peak1", family: "mountain", trees: "mixed", soil: "meadow", size: 100, brush: 28, picked: null, line: null, names: [], layer: "auto",
   /** The chosen name: the first of them, when there are several. */
@@ -33,7 +33,7 @@ async function commit(list, mask = null, { remember = true } = {}) {
   const scene = canvas.scene, f = paintedOf(scene), b = await loadBase(f.base), own = f.cells ?? {}, now = {}, up = {};
   for (const p of list) (now[cellOf(p)] ??= []).push(p);
   for (const k of new Set([...Object.keys(now), ...Object.keys(b.cells), ...Object.keys(own)])) {
-    const s = line(now[k] ?? []), same = s === line(b.cells[k] ?? []), next = same ? null : s;
+    const s = line(now[k] ?? []), same = s === line((b.cells[k] ?? []).filter(p => !f.towns || P.pieces[P.names[p[0]]]?.f !== "town")), next = same ? null : s;
     if ((own[k] ?? null) !== next) up[`flags.${MODULE_ID}.${FLAG}.cells.${k}`] = next;
   }
   if (mask) up[`flags.${MODULE_ID}.${FLAG}.land`] = maskURL(mask, paintedNow().mw, paintedNow().mh);
@@ -175,7 +175,7 @@ const meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
  */
 function tuck(list, p, how, far = false) {
   const flat = p.slice(0, 5); if (how === "auto") return flat;
-  const b = boxOf(flat), near = list.filter(q => q !== p && P.names[q[0]] !== "canyon" && meet(b, boxOf(q))), towns = near.filter(q => family(q) === "town"), past = towns.length && !far ? towns : near; if (!past.length) return flat;
+  const b = boxOf(flat), near = [...list, ...townsOf()].filter(q => q !== p && P.names[q[0]] !== "canyon" && meet(b, boxOf(q))), towns = near.filter(q => family(q) === "town"), past = towns.length && !far ? towns : near; if (!past.length) return flat;
   const d = depthOf(P, flat), all = past.map(q => depthOf(P, q)), to = how === "front" ? Math.max(d, Math.max(...all) + 1) : Math.min(d, Math.min(...all) - 1), push = how === "front" ? Math.ceil(to - d) : Math.floor(to - d);
   return push ? [...flat, push] : flat;
 }
@@ -184,7 +184,7 @@ const stance = (p) => (p[5] ?? 0) < 0 ? "behind" : (p[5] ?? 0) > 0 ? "front" : "
 export async function shiftPicked(front) {
   const old = painter.picked; if (!old) return; const list = (await piecesOf()).sort(byDepth(P)), i = list.findIndex(p => p.join() === old.join()); if (i < 0) return pick(null);
   const me = list[i], b = boxOf(me), how = front ? "front" : "behind", d = depthOf(P, me), past = (q) => front ? depthOf(P, q) > d : depthOf(P, q) < d;
-  const left = list.filter(q => q !== me && P.names[q[0]] !== "canyon" && meet(b, boxOf(q)) && past(q)); if (!left.length) return ui.notifications.info(front ? "Nothing stands in front of it." : "Nothing stands behind it.");
+  const left = [...list, ...townsOf()].filter(q => q !== me && P.names[q[0]] !== "canyon" && meet(b, boxOf(q)) && past(q)); if (!left.length) return ui.notifications.info(front ? "Nothing stands in front of it." : "Nothing stands behind it.");
   const next = tuck(list, me, how, !left.some(q => family(q) === "town")); list[i] = next; pick(next); await commit(list);
 }
 function clearGhost() { if (ghost && !ghost.destroyed) ghost.destroy({ children: true }); ghost = null; }
@@ -208,7 +208,7 @@ const any = (a) => a[Math.floor(Math.random() * a.length)];
 const TREES = { pine: ["pine1", "pine2", "pine2", "pine3"], broad: ["oak1", "oak2", "oak3"], mixed: ["pine1", "pine2", "oak1", "oak2", "oak3", "pine2"] }, WOODS = { pine: ["pinewood1", "pinewood2"], broad: ["oakwood1", "oakwood2"], mixed: ["mixedwood", "pinewood2", "oakwood1"] };
 /** Trees come up under the brush, as close as a forest allows, never in the sea or on a town. */
 function grow(list, q) {
-  const R = painter.brush, near = list.filter(p => Math.abs(p[1] / 10 - q.x) < R + 60 && Math.abs(p[2] / 10 - q.y) < R + 60), towns = near.filter(p => family(p) === "town"), trees = near.filter(p => ["tree", "wood"].includes(family(p)));
+  const R = painter.brush, near = [...list, ...townsOf()].filter(p => Math.abs(p[1] / 10 - q.x) < R + 60 && Math.abs(p[2] / 10 - q.y) < R + 60), towns = near.filter(p => family(p) === "town"), trees = near.filter(p => ["tree", "wood"].includes(family(p)));
   const free = (x, y, dx, dy) => onLand(x, y) && !towns.some(t => Math.abs(t[1] / 10 - x) < t[3] / 20 + 3 && t[2] / 10 - y < t[3] / 14 && t[2] / 10 - y > -5)
     && !trees.some(t => { const big = family(t) === "wood", w = t[3] / 10; const ex = big ? w * .46 + dx * .5 : dx, ey = big ? w * .24 + dy * .5 : dy, cy = t[2] / 10 - (big ? w * .2 : 0); return ((t[1] / 10 - x) / ex) ** 2 + ((cy - y) / ey) ** 2 < 1; });
   let n = 0; const spot = () => { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * R; return [q.x + Math.cos(a) * r, q.y + Math.sin(a) * r]; };
@@ -262,21 +262,12 @@ export function registerPainter() {
     if (painter.line && ["move", "cliff"].includes(painter.tool)) {          // a handle of the chosen line comes before anything else
       const q = at(e), h = handleAt(q); if (h >= 0) { const s = pickedLine(); busy = { tool: "line", s, from: supple(s), h, q, moved: false }; return; }
     }
-    if (painter.tool === "move") {
-      const pt = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY }), name = hitName(pt);
-      if (name) {
-        painter.picked = null; painter.line = null; const had = painter.names.includes(name.id);
-        if (e.shiftKey) { painter.names = had ? painter.names.filter(id => id !== name.id) : [...painter.names, name.id]; drawFrame(); emit(); return; }
-        if (!had) painter.name = name.id;
-        busy = { tool: "name", name, all: pickedNames(), from: pt, moved: false, copy: e.altKey, only: had && painter.names.length > 1 }; drawFrame(); emit(); return;
-      }
-    }
     const q = at(e), me = busy = { q, tool: painter.tool, alt: e.altKey, path: [q], moved: false, up: false };
     const list = await piecesOf(); if (busy !== me) return; list.sort(byDepth(P)); me.list = list;
     if (me.tool === "move" && !hits(list, q).sure) {
       const s = lineAt(q); if (s) { if (painter.line !== s.id) pickLine(s.id); busy = { tool: "line", s, from: spots(s), h: -1, q, moved: false, copy: e.altKey }; if (me.up) finish(busy); return; }
     }
-    if (me.tool === "move") { const st = hits(list, q), was = painter.picked?.join(), had = st.find(p => p.join() === was), p = had ?? st[0] ?? null; me.piece = p; if (had && st.length > 1) me.beneath = st[(st.indexOf(had) + 1) % st.length]; pick(p); if (!p) busy = null; }
+    if (me.tool === "move") { const st = hits(list, q), was = painter.picked?.join(), had = st.find(p => p.join() === was), p = had ?? st[0] ?? null; me.piece = p; if (!p && hits(townsOf(), q).sure) ui.notifications.info("Towns and names are the Cartographer's: use its Places tool."); if (had && st.length > 1) me.beneath = st[(st.indexOf(had) + 1) % st.length]; pick(p); if (!p) busy = null; }
     else if (me.tool === "place") { list.push(tuck(list, newPiece(painter.piece, q.x, q.y, width(painter.piece)), e.shiftKey ? "behind" : painter.layer)); busy = null; clearGhost(); await commit(list); return; }
     else if (me.tool === "forest") { me.n = me.alt ? rubTrees(list, q) : grow(list, q); setDraft({ pieces: list }); repaint(); }
     else if (me.tool === "erase") { me.n = rub(list, q); if (me.n) { setDraft({ pieces: list }); repaint(); } }
@@ -292,7 +283,7 @@ export function registerPainter() {
     if (!painter.tool || !canvas?.ready || !P) return; const q = at(e), over = e.target === el(), b = busy;
     if (["forest", "erase", "land", "sea", "soil"].includes(painter.tool)) drawRing(over || b ? q : null, painter.tool === "erase" ? 0xe0634c : painter.tool === "sea" ? 0x7fc0d6 : 0xf3c27a); else if (ring && !ring.destroyed) ring.clear();
     if (painter.tool === "place" && !b) { if (over) showGhost(tuck(paintedNow()?.list ?? [], newPiece(painter.piece, q.x, q.y, width(painter.piece)), e.shiftKey ? "behind" : painter.layer), .85); else clearGhost(); }
-    if (painter.tool === "move" && !b && over) el().style.cursor = handleAt(q) >= 0 ? "move" : hitName(canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY })) || hit(paintedNow()?.list ?? [], q) || lineAt(q) ? "grab" : "";
+    if (painter.tool === "move" && !b && over) el().style.cursor = handleAt(q) >= 0 ? "move" : hit((paintedNow()?.list ?? []).filter(p => family(p) !== "town" && family(p) !== "rot"), q) || lineAt(q) ? "grab" : "";
     if (painter.tool === "cliff" && !b && over) el().style.cursor = handleAt(q) >= 0 ? "move" : "crosshair";
     if (b?.tool === "line") {
       swallow(e); if (!b.moved && Math.hypot(q.x - b.q.x, q.y - b.q.y) * unitPx() * canvas.stage.scale.x < 3) return; b.moved = true; shape = pull(b.from, b.h, q.x - b.q.x, q.y - b.q.y); drawFrame(); return;
@@ -342,7 +333,6 @@ export function registerPainter() {
     else if ((e.key === "Delete" || e.key === "Backspace") && painter.line) { swallow(e); changeLine(null); }
     else if ((e.key === "Delete" || e.key === "Backspace") && painter.picked) { swallow(e); changePicked(() => null); }
     else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") { swallow(e); undoPaint(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && painter.tool === "move") { swallow(e); pickNames("all"); }
     else if (e.key === "Escape") { swallow(e); if (painter.picked || painter.name || painter.line) pick(null); else setPainter(null); }
   }, { capture: true });
   Hooks.on("canvasPan", () => { if (painter.picked || painter.line) drawFrame(); });

@@ -8,8 +8,8 @@ import { MODULE_ID } from "./constants.js";
 import { blightAtCanvas, worldOf, toArea, mapRect, newId, seesSecrets, lens } from "./atlas.js";
 import { homeScene } from "./chronicle.js";
 import { landMask } from "./seasons.js";
-import { hint } from "./marks.js";
-import { armPin } from "./apps/chronicle-pins.js";
+import { askSpot } from "./marks.js";
+import { editLine } from "./apps/line-editor.js";
 
 // a creature's parts: picture, how far from the middle, how wide (both in shares of its size), when it follows, does it sway
 const SERPENT = [["serpent-tail", -.53, .13, 4], ["serpent-arch3", -.36, .21, 3], ["serpent-arch2", -.15, .26, 2], ["serpent-arch", .11, .31, 1], ["serpent-head", .39, .25, 0]];
@@ -126,19 +126,21 @@ export function drawShips() {
 }
 
 /* ---------------------------------------------------------------- sent out by the GM */
-let plan = null;
 /** Is it water there? Unknown counts as yes. */
 async function wet(scene) { const m = await landMask(scene).catch(() => null); if (!m?.land) return () => true; const k = m.land.some?.(q => q > 1) ? 1 : 255; return (u, v) => m.land[Math.min(m.h - 1, Math.floor(v * m.h)) * m.w + Math.min(m.w - 1, Math.floor(u * m.w))] * k <= 110; }
-export async function sendOut(scene, kind) {
-  stopPlan(); const K = CRAFT[kind], sea = await wet(scene), me = plan = { path: [], g: new PIXI.Graphics() }; me.g.eventMode = "none"; canvas.interface.addChild(me.g);
-  const over = (a, b) => { for (let i = 1; i < 24; i++) if (!sea(a[0] + (b[0] - a[0]) * i / 24, a[1] + (b[1] - a[1]) * i / 24)) return true; return false; };
-  const save = async () => { const path = me.path; stopPlan(); if (path.length < (K.ship ? 2 : 1)) return; const n = shipsOf(scene).filter(s => s.kind === kind).length; await saveShip(scene, newId(), { kind, name: n ? `${K.label} ${n + 1}` : K.label, color: ["#8f2f2a", "#33588f", "#4f7a3f", "#c9a13b"][shipsOf(scene).length % 4], pub: true, path }); };
-  me.save = save; hint(K.ship ? "Click along its route at sea. Enter sends it out." : "Click the sea where it lives.");
-  const next = () => armPin("ship", (at) => { if (plan !== me) return; const p = [at.u, at.v]; if (!sea(...p)) { ui.notifications.warn("That is land."); return next(); } const last = me.path.at(-1); if (last && over(last, p)) { ui.notifications.warn("There is land in between. Go around it in smaller steps."); return next(); }
-    me.path.push(p); if (!K.ship) return save(); const A = canvas.scene.id === scene.id ? { u0: 0, v0: 0, u1: 1, v1: 1 } : worldOf().area, R = mapRect(); me.g.clear().lineStyle({ width: R.width / 700, color: 0xf3e6c8, alpha: .9 }); me.path.forEach((q, i) => { const z = toArea(A, ...q), X = R.x + z.u * R.width, Y = R.y + z.v * R.height; i ? me.g.lineTo(X, Y) : me.g.moveTo(X, Y); me.g.drawCircle(X, Y, R.width / 400); me.g.moveTo(X, Y); }); next(); }, scene); next();
+async function dryRule(scene) {
+  const sea = await wet(scene); return (a, b) => { if (!sea(...b)) return "That is land."; if (a) for (let i = 1; i < 24; i++) if (!sea(a[0] + (b[0] - a[0]) * i / 24, a[1] + (b[1] - a[1]) * i / 24)) return "There is land in between. Go around it in smaller steps."; return null; };
 }
-export function stopPlan() { if (!plan) return; const p = plan; plan = null; armPin(null); if (!p.g.destroyed) p.g.destroy(); hint(null); }
+const COATS = ["#8f2f2a", "#33588f", "#4f7a3f", "#c9a13b"];
+async function add(scene, kind, path) { const all = shipsOf(scene), n = all.filter(s => s.kind === kind).length, id = newId(); await saveShip(scene, id, { kind, name: n ? `${CRAFT[kind].label} ${n + 1}` : CRAFT[kind].label, color: COATS[all.length % 4], pub: true, path, ...(CRAFT[kind].ship ? {} : { call: Date.now() }) }); return id; }
+/** A ship is given its route; a creature is let loose with one click, and shows itself at once. */
+export async function sendOut(scene, kind) {
+  const bad = await dryRule(scene); if (CRAFT[kind].ship) return editLine({ scene, min: 2, bad, title: `Route of the ${CRAFT[kind].label.toLowerCase()}`, done: (path) => add(scene, kind, path) });
+  askSpot(`Click the sea where the ${CRAFT[kind].label.toLowerCase()} lives.`, (at) => { const why = bad(null, [at.u, at.v]); if (why) { ui.notifications.warn(why); return sendOut(scene, kind); } add(scene, kind, [[at.u, at.v]]); });
+}
+export async function changeRoute(scene, id) { const s = shipsOf(scene).find(q => q.id === id); if (s) editLine({ scene, path: s.path, min: 2, bad: await dryRule(scene), title: `Route of ${s.name}`, done: (path) => saveShip(scene, id, { path }) }); }
+/** May this be put there? For a creature moved by hand. */
+export async function atSea(scene, u, v) { return (await wet(scene))(u, v); }
 export function registerShips() {
   game.settings.register(MODULE_ID, "seaLife", { name: "Ships and creatures", hint: "Ships on their routes, and what lives in the deep.", scope: "client", config: true, type: Boolean, default: true, onChange: () => drawShips() });
-  window.addEventListener("keydown", (e) => { if (!plan || !["Escape", "Enter"].includes(e.key)) return; e.preventDefault(); e.stopImmediatePropagation(); e.key === "Enter" ? plan.save() : stopPlan(); }, true);
 }

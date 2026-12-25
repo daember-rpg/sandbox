@@ -28,9 +28,9 @@ const LESSONS = [
     { title: "Back to your own eyes", text: "Turn it off again.", target: '.ts-carto [data-action="playerView"]', done: () => !view.asPlayer, help: () => togglePlayerView() }
   ] },
   { id: "places", icon: "fa-location-dot", title: "Towns and names", about: "Put a place on the map", practice: true, steps: [
-    pick("place", "The small icons below the tools choose what you are adding: a town, a castle, a danger, a name.", "Places"),
-    { title: "Add a town", text: "Click anywhere on the land, give it a name and press <b>Add place</b>.", map: true, was: () => count("places"), done: (n) => count("places") > n },
-    { title: "Move its name", text: "Drag the <b>name</b> to put it where it reads best. Drag the marker to move the town.", map: true, was: () => JSON.stringify(atlasOf().places), done: (p) => JSON.stringify(atlasOf().places) !== p },
+    pick("place", "The small icons below the tools choose what you are adding: a capital, a town, a village, a castle, a danger, a name.", "Places"),
+    { title: "Add a town", text: "Click anywhere on the land, give it a name and press <b>Add place</b>. On a painted map you also choose its picture and how big it is.", map: true, was: () => count("places"), done: (n) => count("places") > n },
+    { title: "Move its name", text: "Drag the <b>name</b> to put it where it reads best. Drag the town itself and both move.", map: true, was: () => JSON.stringify(atlasOf().places), done: (p) => JSON.stringify(atlasOf().places) !== p },
     { title: "Let them discover it", text: "Click a place to open it. <b>Reveal to everyone</b> takes every player there, with its name in large letters. The <b>Gazetteer</b> lists all your places.", target: '.ts-carto [data-action="gazetteer"]' }
   ] },
   { id: "corruption", icon: "fa-skull", title: "Corruption and its lords", about: "Paint it, unleash it, defeat it", practice: true, steps: [

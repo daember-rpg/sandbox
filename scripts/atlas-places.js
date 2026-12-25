@@ -5,6 +5,7 @@
  */
 import { MODULE_ID } from "./constants.js";
 import { landMask } from "./seasons.js";
+import { townKit, readyTowns, townPiece, spriteOf, paintedOf, SCALE } from "./painted.js";
 import { refreshSmoke, teardownSmoke } from "./atlas-smoke.js";
 import { refreshNight, teardownNight } from "./night.js";
 import { refreshClash, teardownClash } from "./clash.js";
@@ -94,6 +95,7 @@ let drawSeq = 0;
 export async function drawPlaces() {
   if (!root || root.destroyed) return;
   const seq = ++drawSeq;
+  if (paintedOf()) await readyTowns().catch(() => null);
   const blight = await blightAt();
   setBlightFn(blight);
   refreshSmoke();
@@ -124,7 +126,7 @@ function putMarker(p, depth) {
 /** Show a place with changes that aren't saved yet (while its window is open, or its name is dragged). */
 export function previewPlace(id, changes) {
   const s = sprites.get(id); if (!s || !root || root.destroyed) return;
-  const p = { ...(atlasOf().places.find(q => q.id === id) ?? s.place), ...changes };
+  const p = { ...(atlasOf().places.find(q => q.id === id) ?? s.place), ...changes, _ghost: !!(changes.art ?? changes.artSize) };
   s.c.destroy({ children: true });
   putMarker(p, blightAtCanvas(fromUV(p.u, p.v)));
   refreshZoom();
@@ -139,7 +141,19 @@ function buildMarker(p, blighted = false) {
   c.position.set(pos.x, pos.y);
   c.zIndex = isText(p.type) ? 0 : 10 + T.scale;
 
-  if (isText(p.type)) {
+  const K = p.art ? townKit() : null, piece = K ? townPiece(p, K) : null;
+  if (piece) {
+    // a town drawn on the land: here only its name, and where to take hold of it
+    const m = K.P.pieces[p.art], per = mapRect().width / K.units[0], w = piece[3] / 10 * per, h = w * m.r[3] / m.r[2], base = unit() * 0.8, k = nameScale(p), st = TEXT_STYLE.name, fs = base * st.size * k;
+    c.sealBounds = new PIXI.Rectangle(-w / 2, -h, w, h); c.town = { p, K, per }; if (p._ghost) ghostOf(c);
+    const spot = p.nameSpot ?? "below";
+    if (p.name && spot !== "none") {
+      const t = curvedText(String(p.name).toUpperCase(), { fontFamily: SERIF, fontWeight: st.weight, fontSize: fs, fill: st.fill, letterSpacing: base * st.spacing * k, lineJoin: "round", stroke: st.edge, strokeThickness: base * st.edgeWidth * k }, 0); t.alpha = st.alpha; t.angle = p.angle ?? 0;
+      const nw = t.width / 2, nh = t.height / 2, at = { below: [0, nh * 1.1], above: [0, -h - nh], right: [w * .5 + nw + base * .3, -h * .3], left: [-w * .5 - nw - base * .3, -h * .3], free: [(p.nameX ?? 0) * unit(), (p.nameY ?? 1) * unit()] }[spot] ?? [0, nh * 1.1]; t.position.set(...at); c.addChild(t);
+      c.nameBounds = new PIXI.Rectangle(at[0] - nw, at[1] - nh, nw * 2, nh * 2); c.nameUnit = unit();
+    }
+    c.coreBounds = c.nameBounds ? c.sealBounds.clone().enlarge(c.nameBounds) : c.sealBounds.clone();
+  } else if (isText(p.type)) {
     const st = TEXT_STYLE[p.type];
     const style = {
       fontFamily: SERIF, fontWeight: st.weight, fontStyle: st.italic ? "italic" : "normal", fontSize: u * st.size * nameScale(p),
@@ -181,7 +195,7 @@ function buildMarker(p, blighted = false) {
       c.nameBounds = new PIXI.Rectangle(at[0] - w, at[1] - h, w * 2, h * 2); c.nameUnit = u;
     }
   }
-  c.coreBounds = c.getLocalBounds().clone();   // clicks and the selection ring use the marker, not its ward
+  c.coreBounds ??= c.getLocalBounds().clone();   // clicks and the selection ring use the marker, not its ward
   if (p.ward && p.wardKm > 0) {
     // a ward: a ring of light the corruption cannot cross (broken wards show cracked and dim)
     const T = canvas.scene ? transformFor(canvas.scene) : null;
@@ -200,7 +214,7 @@ function buildMarker(p, blighted = false) {
     // hidden from players: the GM sees it faded, with a closed eye
     c.alpha = 0.55;
     const eye = new PIXI.Text("", { fontFamily: FA, fontWeight: "900", fontSize: u * 0.42, fill: 0xb3402a, lineJoin: "round", stroke: PARCHMENT, strokeThickness: u * 0.08 });
-    eye.resolution = 3; eye.anchor.set(0.5); eye.position.set(u * 0.55, -u * 0.5);
+    eye.resolution = 3; eye.anchor.set(0.5); eye.position.set(...(c.town ? [c.sealBounds.width * .42, -c.sealBounds.height * .9] : [u * 0.55, -u * 0.5]));
     c.addChild(eye);
   }
   return c;
@@ -248,7 +262,9 @@ export function hitName(pt) {
   }
   return null;
 }
-export function nudge(id, pt) { const s = sprites.get(id); if (s) s.c.position.set(pt.x, pt.y); }
+export function nudge(id, pt) { const s = sprites.get(id); if (!s) return; if (s.c.town) ghostOf(s.c); s.c.position.set(pt.x, pt.y); }
+/** The picture itself, while it is carried or tried on: the painted land still shows it where it was. */
+function ghostOf(c) { if (c.ghost) return; const { p, K, per } = c.town, q = townPiece({ ...p, u: 0, v: 0 }, K), g = new PIXI.Container(), sh = spriteOf(K.P, q, true), s = spriteOf(K.P, q); if (!s) return; sh.alpha = .42; g.addChild(sh, s); g.scale.set(per / SCALE); c.addChildAt(g, 0); c.ghost = g; }
 
 /** Open whatever the place is linked to (a journal, a page, an actor — e.g. from Persona). */
 export async function openPlace(place) {

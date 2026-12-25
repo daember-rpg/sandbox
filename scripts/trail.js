@@ -6,7 +6,7 @@
 import { MODULE_ID, FLAGS } from "./constants.js";
 import { today, realDay, worldOf, toArea, toWorldUV, fromUV, mapRect } from "./atlas.js";
 import { homeScene, dateOf } from "./chronicle.js";
-import { takeStage } from "./moments.js";
+import { takeStage, fitName } from "./moments.js";
 import { sessionNow } from "./recap.js";
 
 export const trailOf = (scene = homeScene()) => ({ pts: [], hidden: false, ...(scene?.getFlag?.(MODULE_ID, "trail") ?? {}) });
@@ -103,7 +103,7 @@ export function playJourney(scene) {
   const back = { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x }, r = mapRect(), u = r.width / 100;
   document.getElementById("tarlan-sandbox-moment")?.remove(); const el = document.createElement("div"); el.id = "tarlan-sandbox-moment"; el.className = "gold recap"; document.body.append(el); void el.offsetWidth; el.classList.add("on"); document.body.classList.add("ts-moment-on");
   const leave = takeStage(end); let over = false;
-  const say = (a, b) => { el.querySelector(".tsm-title")?.remove(); el.classList.remove("named"); const t = document.createElement("div"); t.className = "tsm-title"; for (const [c, s] of [["tsm-over", a], ["tsm-name", b]]) if (s) t.append(Object.assign(document.createElement("div"), { className: c, textContent: s })); el.append(t); void t.offsetWidth; el.classList.add("named"); };
+  const say = (a, b) => { el.querySelector(".tsm-title")?.remove(); el.classList.remove("named"); const t = document.createElement("div"); t.className = "tsm-title"; for (const [c, s] of [["tsm-over", a], ["tsm-name", b]]) if (s) t.append(fitName(Object.assign(document.createElement("div"), { className: c, textContent: s }), s)); el.append(t); void t.offsetWidth; el.classList.add("named"); };
   const look = (pts, ms) => { const xs = pts.map(p => p.x), ys = pts.map(p => p.y), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), whole = Math.min(innerWidth / r.width, innerHeight / r.height); canvas.animatePan({ x: (Math.max(...xs) + Math.min(...xs)) / 2, y: (Math.max(...ys) + Math.min(...ys)) / 2 + h * .12, scale: Math.max(whole, Math.min(whole * 3, innerWidth / (w * 1.7 + 1), innerHeight / (h * 2.1 + 1))), duration: ms }); };
   const pace = Math.min(1, 26 / all.length / 3.4);
   grow([...all.map((L, i) => ({ bits: L.bits, color: i === all.length - 1 ? EMBER : INK, wait: 1.2, secs: Math.max(.7, Math.min(5, L.bits.length / 14) * pace), rest: .7, begin: () => { look(L.pts, 1200); say(dateOf(L.from), `Session ${L.n}`); }, end: () => box.addChild(seal(L.n, L.pts.at(-1), INK, u)) })), { bits: [], secs: 4, begin: () => { look(all.flatMap(l => l.pts), 2200); say(null, scene.name); } }], () => end());

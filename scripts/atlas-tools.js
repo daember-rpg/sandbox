@@ -12,6 +12,9 @@ import { SCRIPTS, scriptOf, colorOf, runesSVG, plain, downloadAlphabet } from ".
 import { unitNow, setUnit, per, nice, show as showKm, mapWidthKm, toSlide, fromSlide } from "./measure.js";
 import { bookFor, eventsOf, stagesOf } from "./chronicle.js";
 import { openRitual } from "./ritual.js";
+import { ART, ART_OF, loadPack, paintedOf } from "./painted.js";
+import { seaTool, drawMarks } from "./marks.js";
+import { stopLine } from "./apps/line-editor.js";
 import { tellMoment, askToShow, turnOf } from "./moments.js";
 import { placeAt, hitPlace, previewPlace, NAME_SPOTS, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, previewWard, wardEdgeAt, WARD_KINDS } from "./atlas-places.js";
 
@@ -61,6 +64,8 @@ export function setCartoTool(name) {
   if (carto.tool === "corrupt" || carto.tool === "heal" || carto.tool === "lords") hideBrush();
   if (name !== carto.tool) closeAreaHud();            // a panel belongs to its own tool
   carto.tool = name;
+  if (seaTool.on !== (name === "sea")) { seaTool.on = name === "sea"; drawMarks(); }
+  if (name !== "sea" && name !== "realm") stopLine();
   editing.on = name === "place" || name === "erase";
   refreshZoom();
   drawAreas();
@@ -84,7 +89,10 @@ function previewG() {
 function clearPreview() { if (preview && !preview.destroyed) preview.destroy(); preview = null; }
 
 /* ---------------------------------------------------------------- places */
-const PLACE_FIELDS = (p) => {
+const ART_NAME = { spiretown: "With a spire", gatetown: "With a gate", highcity: "City of towers", sandtown: "Desert town", desertcity: "Desert city", harbor: "Harbour town", blackfort: "Black fortress", khaledin: "Khaledin", walled: "Walled town" };
+const artGrid = (p, P) => `<div class="ts-markeronly ts-art"><span>How it looks</span><input type="hidden" name="art" value="${p.art ?? ""}"><div class="ts-art-grid"><button type="button" data-art="" class="${p.art ? "" : "on"}" title="A round seal" aria-label="A round seal"><i class="fa-solid fa-location-dot"></i></button>${ART.map(n => `<button type="button" data-art="${n}" class="${p.art === n ? "on" : ""}" title="${ART_NAME[n] ?? n.replace(/^./, c => c.toUpperCase())}" aria-label="${ART_NAME[n] ?? n}"><span class="ts-atelier-thumb" style="background-image:url('${P.thumbs}');background-position:-${P.pieces[n].t[0] * 48}px -${P.pieces[n].t[1] * 48}px"></span></button>`).join("")}</div>
+    <label class="ts-artonly">Size of the drawing <span class="ts-namesize"><input type="range" name="artSize" value="${p.artSize ?? 100}" min="30" max="250" step="5"><output>${p.artSize ?? 100}%</output></span></label></div>`;
+const PLACE_FIELDS = (p, P = null) => {
   const types = Object.entries(PLACE_TYPES).map(([k, t]) => `<option value="${k}" ${k === p.type ? "selected" : ""}>${t.label}</option>`).join("");
   const zooms = Object.entries(ZOOMS).map(([k, l]) => `<option value="${k}" ${Number(k) === (p.zoom ?? PLACE_TYPES[p.type]?.zoom ?? 0) ? "selected" : ""}>${l}</option>`).join("");
   const sizes = [[1, "Small"], [2, "Normal"], [3, "Large"]].map(([v, l]) => `<option value="${v}" ${v === (p.size ?? 2) ? "selected" : ""}>${l}</option>`).join("");
@@ -93,8 +101,8 @@ const PLACE_FIELDS = (p) => {
     <label>Name <input type="text" name="name" value="${esc(p.name)}" placeholder="e.g. Isgard" autofocus></label>
     <div class="ts-row2">
       <label>Type <select name="type">${types}</select></label>
-      <label>Size <select name="size">${sizes}</select></label>
-    </div>
+      <label class="ts-notart">Size <select name="size">${sizes}</select></label>
+    </div>${P ? artGrid(p, P) : ""}
     <div class="ts-row2">
       <label class="ts-markeronly">Name goes <select name="nameSpot">${Object.entries(NAME_SPOTS).map(([k, l]) => `<option value="${k}" ${k === (p.nameSpot ?? "below") ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label>Name size <span class="ts-namesize"><input type="range" name="nameSize" value="${p.nameSize ?? 100}" min="40" max="300" step="5"><output>${p.nameSize ?? 100}%</output></span></label>
@@ -127,10 +135,11 @@ function dropUuid(input) {
   });
 }
 async function placeDialog(p, isNew) {
+  const P = paintedOf() ? await loadPack().catch(() => null) : null;
   const buttons = [{ action: "save", label: isNew ? "Add place" : "Save", icon: "fa-solid fa-check", default: true,
     callback: (_e, b) => {
       const f = b.form.elements;
-      return { name: f.name.value.trim(), type: f.type.value, size: Number(f.size.value), zoom: Number(f.zoom.value),
+      return { ...(P ? { art: isText(f.type.value) ? null : f.art.value || null, artSize: Number(f.artSize.value) || 100 } : {}), name: f.name.value.trim(), type: f.type.value, size: Number(f.size.value), zoom: Number(f.zoom.value),
         nameSpot: f.nameSpot.value, nameSize: Number(f.nameSize.value) || 100, _nameAll: f.nameAll.checked && !isText(f.type.value),
         revealed: f.revealed.checked, link: f.link.value.trim() || null, angle: Number(f.angle.value) || 0, curve: Number(f.curve.value) || 0,
         ward: !!f.ward?.checked, wardKm: +((Number(f.wardKm?.value) || 0) * per()).toFixed(2) || startKm(), wardBroken: !!f.wardBroken?.checked,
@@ -141,7 +150,7 @@ async function placeDialog(p, isNew) {
   return foundry.applications.api.DialogV2.wait({
     window: { title: isNew ? "New place" : (p.name || "Place"), icon: "fa-solid fa-location-dot" },
     classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
-    content: PLACE_FIELDS(p), buttons, rejectClose: false,
+    content: PLACE_FIELDS(p, P), buttons, rejectClose: false,
     render: (_e, dialog) => {
       const root = dialog.element ?? dialog;
       const el = root.querySelector?.('input[name="link"]'); if (el) dropUuid(el);
@@ -149,11 +158,15 @@ async function placeDialog(p, isNew) {
       const sel = root.querySelector?.('select[name="type"]'), box = root.querySelector?.(".ts-textonly");
       const marks = root.querySelectorAll?.(".ts-markeronly") ?? [];
       const sync = () => { if (box) box.style.display = isText(sel.value) ? "" : "none"; for (const m of marks) m.style.display = isText(sel.value) ? "none" : ""; };
+      // on a painted map a place wears a picture: its kind brings one along, until another is chosen by hand
+      const art = root.querySelector?.('[name="art"]'), artSize = root.querySelector?.('[name="artSize"]'); let byHand = !isNew;
+      const wear = (n) => { art.value = n; for (const b of root.querySelectorAll("[data-art]")) b.classList.toggle("on", b.dataset.art === n); dress(); }, dress = () => { const on = !!art?.value && !isText(sel.value); for (const q of root.querySelectorAll(".ts-artonly")) q.style.display = on ? "" : "none"; for (const q of root.querySelectorAll(".ts-notart")) q.style.display = on ? "none" : ""; };
+      if (art) { for (const b of root.querySelectorAll("[data-art]")) b.addEventListener("click", () => { byHand = true; wear(b.dataset.art); show(); }); sel.addEventListener("change", () => { if (!byHand && !isText(sel.value)) wear(ART_OF[sel.value] ?? ""); dress(); }); artSize.addEventListener("input", () => { artSize.nextElementSibling.textContent = `${artSize.value}%`; show(); }); dress(); }
       sel?.addEventListener("change", sync); sync();
       // the map follows along while the window is open
       const show = () => {
         const size = root.querySelector('[name="nameSize"]'), out = size?.nextElementSibling; if (out) out.textContent = `${size.value}%`;
-        if (!isNew) previewPlace(p.id, { name: root.querySelector('[name="name"]').value, size: Number(root.querySelector('[name="size"]').value), nameSpot: root.querySelector('[name="nameSpot"]').value, nameSize: Number(size.value),
+        if (!isNew) previewPlace(p.id, { ...(art && !isText(sel.value) ? { art: art.value || null, artSize: Number(artSize.value) } : {}), name: root.querySelector('[name="name"]').value, size: Number(root.querySelector('[name="size"]').value), nameSpot: root.querySelector('[name="nameSpot"]').value, nameSize: Number(size.value),
           angle: Number(root.querySelector('[name="angle"]').value) || 0, curve: Number(root.querySelector('[name="curve"]').value) || 0 });
       };
       for (const n of ["name", "size", "nameSpot", "nameSize", "angle", "curve"]) root.querySelector?.(`[name="${n}"]`)?.addEventListener("input", show);
@@ -170,7 +183,7 @@ function nameSettings(res) {
 async function createPlace(pt) {
   const { u, v } = toUV(pt);
   if (u < 0 || v < 0 || u > 1 || v > 1) return;
-  const draft = { type: carto.placeType, size: 2, revealed: false, ...lastName };
+  const painted = !!paintedOf(), draft = { type: carto.placeType, size: 2, revealed: false, ...(painted ? { nameSize: 60, art: isText(carto.placeType) ? null : ART_OF[carto.placeType] ?? null } : {}), ...lastName };
   const res = await placeDialog(draft, true);
   if (!res || res === "delete") return;
   if (!res.name && isText(res.type)) return;
@@ -243,6 +256,14 @@ function locked(layer) {
 let selection = new Set();
 function select(ids) { selection = new Set(ids); setSelected(selection); emit(); }
 export const selectedCount = () => selection.size;
+/** Every name on the map: of towns, regions, seas. */
+export const selectNames = () => select(atlasOf().places.filter(p => p.name && (isText(p.type) || p.nameSpot !== "none")).map(p => p.id));
+const chosen = () => atlasOf().places.filter(p => selection.has(p.id));
+/** What they have in common, for the panel. */
+export const namesNow = () => { const all = chosen(), z = new Set(all.map(p => p.zoom ?? PLACE_TYPES[p.type]?.zoom ?? 0)); return { zoom: z.size === 1 ? [...z][0] : null }; };
+const scaled = (p, k) => Math.max(30, Math.min(300, Math.round((p.nameSize ?? 100) * k / 100)));
+export const tryNames = (k) => { for (const p of chosen()) previewPlace(p.id, { nameSize: scaled(p, k) }); };
+export async function changeNames({ scale = null, even = false, zoom = null } = {}) { const ids = new Set(selection), all = chosen(), mean = Math.round(all.reduce((s, p) => s + (p.nameSize ?? 100), 0) / Math.max(1, all.length)); if (all.length) await save(a => { for (const p of a.places) if (ids.has(p.id)) { if (scale) p.nameSize = scaled(p, scale); if (even) p.nameSize = mean; if (zoom !== null) p.zoom = zoom; } }); }
 export function togglePlayerView() { placesView.asPlayer = !placesView.asPlayer; applySeasons(); drawPlaces(); emit(); }
 export async function toggleLock(layer) { await save(a => { a.locked = { ...(a.locked ?? {}), [layer]: !a.locked?.[layer] }; }); }
 export async function setOpacity(layer, v) { await saveAtlas(a => { a.opacity = { ...(a.opacity ?? {}), [layer]: v }; }); }

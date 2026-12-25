@@ -33,7 +33,7 @@ import { registerMomentSettings, momentIn, onMoment, teardownMoment, catchUp, te
 import { atlasOf, today } from "./atlas.js";
 import { Atelier } from "./apps/atelier.js";
 import { registerPainter, stopPainter } from "./painter.js";
-import { createPaintedScene, registerPaintedSetting } from "./painted.js";
+import { adoptTowns, createPaintedScene, registerPaintedSetting } from "./painted.js";
 import { registerSoundscape } from "./soundscape.js";
 import { registerTide, refreshTide, teardownTide } from "./tide.js";
 import { registerRitual } from "./ritual.js";
@@ -46,8 +46,9 @@ import { registerSessions, openRecap } from "./recap.js";
 import { registerTrail, drawTrail, teardownTrail } from "./trail.js";
 import { registerMarks, drawMarks, teardownMarks, newMark } from "./marks.js";
 import { registerSky, refreshSky, teardownSky } from "./sky.js";
-import { registerRealms, drawRealms, teardownRealms, stopBorder } from "./realms.js";
-import { registerShips, drawShips, teardownShips, stopPlan } from "./ships.js";
+import { registerRealms, drawRealms, teardownRealms } from "./realms.js";
+import { registerShips, drawShips, teardownShips } from "./ships.js";
+import { stopLine } from "./apps/line-editor.js";
 import { registerWorldPart } from "./apps/session-world.js";
 import { registerReport, report } from "./report.js";
 import { registerPartyParts } from "./apps/session-party.js";
@@ -149,7 +150,7 @@ Hooks.once("ready", async () => {
 Hooks.on("canvasReady", async () => {
   resumeSeasons();
   applySeasons();
-  setTimeout(ownNight, 400);
+  setTimeout(ownNight, 400); adoptTowns().catch(err => console.warn(`${MODULE_ID} | towns`, err));
   setCartoTool(null);
   initPlaces();
   Cartographer.refresh();
@@ -165,7 +166,7 @@ Hooks.on("canvasReady", async () => {
 });
 
 Hooks.on("tarlanSandbox.drawn", () => { drawTrail(); drawMarks(); drawShips(); refreshSky(); drawRealms(); });
-Hooks.on("canvasTearDown", () => { teardownTrail(); stopBorder(); stopPlan(); teardownMarks(); teardownSky(); teardownRealms(); teardownShips(); teardownTide(); stopPainter(); Atelier.hide(); Guide.stop(true); Chronicle.suspend(); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
+Hooks.on("canvasTearDown", () => { teardownTrail(); stopLine(); teardownMarks(); teardownSky(); teardownRealms(); teardownShips(); teardownTide(); stopPainter(); Atelier.hide(); Guide.stop(true); Chronicle.suspend(); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
 Hooks.on("canvasPan", () => refreshZoom());
 Hooks.on("kronosDayChanged", async () => { await noteTodaysWeather(); applySeasons(); drawPlaces(); Cartographer.refresh(); checkDoom(); });
 

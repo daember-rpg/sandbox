@@ -34,7 +34,7 @@ function panel(scene) {
   if (open === "ward") return list(a.wards.map(w => row(w.broken ? "fa-burst" : "fa-shield-halved", w.name, w.broken ? "broken" : w.revealed ? "standing" : "not raised yet", w.revealed && !w.broken ? act("break", w.id, "Break it") : act("ritual", w.id, "Ritual") + act("raise", w.id, "Raise it"))), "No circles on this map. Make one with the Cartographer.");
   if (open === "lord") return list(a.lords.map(l => { const dead = l.alive === false; return row(dead ? "fa-seedling" : "fa-skull", l.name, dead ? "fallen, the land heals" : l.secret || !l.revealed ? "your players have not seen it" : l.actor ? "rules his land" : "no lord", dead ? act("rise", l.id, "Rises again") : (l.secret || !l.revealed ? act("unleash", l.id, "Unleash") : "") + (l.actor ? act("fall", l.id, "He falls", "danger") : "")); }), "No corruption on this map.");
   if (open === "place") return list(a.places.filter(p => !p.revealed && p.name).map(p => row(PLACE_TYPES[p.type]?.fa ?? "fa-location-dot", p.name, PLACE_TYPES[p.type]?.label, act("reveal", p.id, "Reveal"))), "Your players already know every place.");
-  if (open === "story") { const s = sessionNow(); return `<h3>${s ? `Session ${s.n}` : "No session yet"}</h3>${s ? `<p class="ts-muted">Began on ${esc(dateOf(s.day))}.</p>` : ""}<div class="ts-ses-col">${act("begin", "", `Begin session ${(s?.n ?? 0) + 1}`)}${act("recap", "", "Tell what came before")}${act("gather", "", "Bring everyone to the map")}${act("chronicle", "", "Open the Chronicle")}${act("report", "", `<i class="fa-solid fa-bug"></i> Something looks wrong: make a report`)}</div>`; }
+  if (open === "story") { const s = sessionNow(); return `<h3>${s ? `Session ${s.n}` : "No session yet"}</h3>${s ? `<p class="ts-muted">Began on ${esc(dateOf(s.day))}.</p>` : ""}<div class="ts-ses-col">${act("begin", "", `Begin session ${(s?.n ?? 0) + 1}`)}${act("recap", "", "Tell what came before")}${act("gather", "", "Bring everyone to the map")}${act("chronicle", "", "Open the Chronicle")}${act("sweep", "", "Take things off the map")}${act("report", "", `<i class="fa-solid fa-bug"></i> Something looks wrong: make a report`)}</div>`; }
   return extra.find(x => x[0] === open)?.[3](scene) ?? "";
 }
 function draw() {
@@ -53,6 +53,12 @@ async function run(what, id) {
   if (what === "begin") { await beginSession(); return openRecap(scene); }
   if (what === "recap") return openRecap(scene);
   if (what === "gather") return assemble(scene, null, { stay: true, force: true });
+  if (what === "sweep") {
+    const row = (k, l) => `<label class="ts-check"><input type="checkbox" name="${k}"> ${l}</label>`, keys = ["marks", "rumours", "trail", "realms", "ships"], pick = await foundry.applications.api.DialogV2.wait({ window: { title: "Take things off the map" }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
+      content: `<p>What goes? It cannot be brought back. The Chronicle keeps its entries: its own broom cleans those.</p>${row("marks", "Everyone's marks")}${row("rumours", "Every rumour")}${row("trail", "The party's trail")}${row("realms", "Every kingdom")}${row("ships", "Ships and creatures")}`,
+      buttons: [{ action: "go", label: "Take them off", icon: "fa-solid fa-broom", callback: (_e, f) => Object.fromEntries(keys.map(k => [k, f.form.elements[k].checked])) }, { action: "no", label: "Leave it", default: true, callback: () => null }], rejectClose: false }).catch(() => null);
+    return pick && typeof pick === "object" ? (await import("../marks.js")).sweepMap(scene, pick) : null;
+  }
   if (what === "tell") { const e = eventsOf(scene).find(q => q.id === id), day = Math.min(e.day, realDay()); if (!e.pub || e.wait || day !== e.day) await updateEvent(scene, id, { day, wait: false, pub: true, at: Date.now() }); return tellEntry(scene, { ...e, day }); }
   for (const x of extra) if (what.startsWith(`${x[0]}-`)) return x[4](what.slice(x[0].length + 1), id, scene);
   await toMap(scene);

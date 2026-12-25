@@ -53,9 +53,14 @@ export function saveAtlas(mutator, scene = canvas?.scene) {
 }
 /** What was drawn on another map, as a painted map wears it: that one keeps its own lettering, rivers and roads. */
 export function onPainted(atlas, own) {
-  const key = (p) => p.name?.trim().toLowerCase(), names = (own.places ?? []).filter(p => p.type === "name"), known = new Set(names.map(key)), text = (p) => ["label", "sea", "mountain", "name", "note"].includes(p.type);
-  const places = (atlas.places ?? []).filter(p => !(text(p) && known.has(key(p)))).map(p => !text(p) && known.has(key(p)) ? { ...p, nameSpot: "none" } : p);
-  return { ...atlas, places: [...names, ...places], strokes: own.strokes ?? [] };
+  const key = (p) => p.name?.trim().toLowerCase(), text = (p) => ["label", "sea", "mountain", "name", "note"].includes(p.type), land = (own.places ?? []).filter(p => p.type === "name" || p.art), known = new Map(land.filter(key).map(p => [key(p), p])), out = [];
+  for (const p of atlas.places ?? []) {
+    const mine = p.art ? p : known.get(key(p)); if (p.art) continue;                                  // the towns are today's
+    if (!mine) { out.push(p); continue; } if (text(p)) continue;
+    if (!mine.art) { out.push({ ...p, nameSpot: "none" }); continue; }
+    const at = land.indexOf(mine); land[at] = { ...mine, type: p.type, link: p.link ?? mine.link ?? null, ...(p.ward ? { ward: p.ward, wardKm: p.wardKm, wardBroken: p.wardBroken } : {}) };      // the same town: it takes over what was known of it
+  }
+  return { ...atlas, places: [...land, ...out], strokes: own.strokes ?? [] };
 }
 export const newId = () => foundry.utils.randomID(10);
 

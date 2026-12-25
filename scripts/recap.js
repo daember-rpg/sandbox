@@ -6,7 +6,7 @@
 import { MODULE_ID } from "./constants.js";
 import { realDay, fromUV, mapRect } from "./atlas.js";
 import { homeScene, eventsOf, dateOf } from "./chronicle.js";
-import { tellMoment, takeStage } from "./moments.js";
+import { tellMoment, takeStage, fitName } from "./moments.js";
 import { isMapScene } from "./calibration.js";
 
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -57,7 +57,7 @@ export function playRecap(scene, m) {
   document.body.classList.add("ts-moment-on"); void el.offsetWidth; el.classList.add("on", "dark");
   function say(b, wait = 60) {
     el.querySelector(".tsm-title")?.remove(); el.classList.remove("named"); el.classList.toggle("blood", !!b.blood); el.classList.toggle("gold", !b.blood);
-    const t = document.createElement("div"); t.className = "tsm-title"; const add = (c, s) => { if (s) t.append(Object.assign(document.createElement("div"), { className: c, textContent: s })); };
+    const t = document.createElement("div"); t.className = "tsm-title"; const add = (c, s) => { if (s) t.append(fitName(Object.assign(document.createElement("div"), { className: c, textContent: s }), s)); };
     if (b.img) { const f = document.createElement("div"), i = document.createElement("img"); f.className = "tsm-face"; i.alt = ""; i.onerror = () => f.remove(); i.src = b.img; f.append(i); t.append(f); }
     add("tsm-over", b.over); add("tsm-name", b.name); t.append(Object.assign(document.createElement("i"), { className: "tsm-rule" })); add("tsm-sub", b.sub);
     el.append(t); void t.offsetWidth; after(wait, () => el.classList.add("named"));

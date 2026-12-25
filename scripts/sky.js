@@ -45,7 +45,7 @@ function noise() {
 const SKIES = { clear: [.20, 0, 0, 1], cloudy: [.42, .06, 0, 1], overcast: [.55, .34, 0, .8], fog: [.24, .1, 0, .4], rain: [.44, .5, 0, 1.3], storm: [.50, .85, 1, 2.2], snow: [.42, .1, 0, .9], windy: [.38, .05, 0, 3.2] };
 const KEYS = ["uCover", "uDark", "uStorm"], PACE = KEYS.length;
 /** Coming closer, one is already half beneath the clouds; and nobody can draw through them. */
-const near = () => { if (document.querySelector("#tarlan-sandbox-cartographer, #tarlan-sandbox-atelier, #tarlan-sandbox-border")) return 0; const z = canvas.stage.scale.x * mapRect().width / innerWidth; return 1 - .5 * Math.max(0, Math.min(1, (z - 1.3) / 1.9)); };
+const near = () => { if (document.querySelector("#tarlan-sandbox-cartographer, #tarlan-sandbox-atelier, #tarlan-sandbox-line")) return 0; const z = canvas.stage.scale.x * mapRect().width / innerWidth; return 1 - .5 * Math.max(0, Math.min(1, (z - 1.3) / 1.9)); };
 let mesh = null, tick = null, now = null, drift = 0;
 const on = () => { try { return game.settings.get(MODULE_ID, "mapWeather"); } catch { return true; } };
 /** Today's weather by Kronos. */

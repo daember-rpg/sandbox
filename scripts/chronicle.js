@@ -60,7 +60,7 @@ const worth = (a) => !!(a.corruption || a.lords.length || a.wards.length || a.pl
 export async function recordDay(scene) {
   if (!writer() || !scene || worldOf(scene) || !isMapScene(scene)) return;
   const a = foundry.utils.deepClone(liveOf(scene)); if (!worth(a) && !daysOf(scene).length) return;
-  delete a.areas; if (scene.getFlag(MODULE_ID, "painted")) { a.places = a.places.filter(p => p.type !== "name"); a.strokes = []; }     // the land's own lettering is always today's
+  delete a.areas; if (scene.getFlag(MODULE_ID, "painted")) { a.places = a.places.filter(p => p.type !== "name" && !p.art); a.strokes = []; }     // the land's own lettering is always today's
   const c = read(scene), day = realDay(), fresh = {};
   a.corruption = pack(a.corruption, fresh, "d"); a.lords = a.lords.map(l => packLord(l, fresh, "d"));
   const last = daysOf(scene).filter(d => d <= day).at(-1);
