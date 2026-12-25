@@ -1,0 +1,89 @@
+/**
+ * The seals, marks and banners, drawn in the map's own picture. As elements of the page they swam behind the camera:
+ * page and map are not put on the screen at the same moment. Here one drawing holds both, so they cannot come apart.
+ * What is left on the page is an invisible button over each, for the pointer and the keyboard.
+ */
+import { MODULE_ID } from "../constants.js";
+
+const groups = new Map(), followers = new Set(), cache = new Map(), glyphs = new Map();
+const still = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+let root = null;
+const RES = () => Math.min(4, Math.max(2, (window.devicePixelRatio || 1) * 1.6));
+const TEXT = '"Spectral", serif', TITLE = '"Cinzel", serif';
+
+/** Called in the very frame the camera moves, with the camera where it will be seen. */
+export function onCamera(fn) { followers.add(fn); }
+let eye = "";
+export function lookAgain(force = false) { const s = canvas?.stage; if (!s || !canvas.ready) return; const k = [s.pivot.x, s.pivot.y, s.scale.x, s.position.x, s.position.y].join(); if (k === eye && !force) return; eye = k; for (const f of followers) try { f(); } catch { /* the map is going away */ } }
+
+/** A Font Awesome class as a letter that can be drawn. */
+function glyph(name) {
+  if (glyphs.has(name)) return glyphs.get(name); const i = document.createElement("i"); i.className = `fa-solid ${name}`; i.style.cssText = "position:absolute;visibility:hidden"; document.body.append(i);
+  const st = getComputedStyle(i, "::before"), c = st.content?.match(/^["'](.+?)["']/)?.[1] ?? "", g = { c, font: `${st.fontWeight || 900} %px ${st.fontFamily || '"Font Awesome 6 Free"'}` }; i.remove(); if (c) glyphs.set(name, g); return g;
+}
+function letter(x, name, px, at, color) { const g = glyph(name); if (!g.c) return; x.font = g.font.replace("%", px); x.fillStyle = color; x.textAlign = "center"; x.textBaseline = "alphabetic"; const m = x.measureText(g.c); x.fillText(g.c, at[0] + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, at[1] + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2); }
+/** A small picture, kept; `at` is the point of it that stands on the map. */
+function sheet(key, w, h, at, draw) {
+  const r = RES(); key = `${r}|${key}`; let t = cache.get(key);
+  if (!t || t.tex.destroyed || !t.tex.baseTexture || t.tex.baseTexture.destroyed) { const c = document.createElement("canvas"); c.width = Math.ceil(w * r); c.height = Math.ceil(h * r); const x = c.getContext("2d"); x.scale(r, r); x.translate(at[0], at[1]); draw(x); t = { tex: new PIXI.Texture(new PIXI.BaseTexture(c)) }; cache.set(key, t); }
+  const s = new PIXI.Sprite(t.tex); s.anchor.set(at[0] * r / t.tex.width, at[1] * r / t.tex.height); s.scale.set(1 / r); return s;
+}
+const shade = (x, blur, y = 2, a = .55) => { const r = RES(); x.shadowColor = `rgba(10,6,4,${a})`; x.shadowBlur = blur * r; x.shadowOffsetY = y * r; }, bare = (x) => { x.shadowColor = "transparent"; };
+const disc = (x, cx, cy, r, fill, edge, w = 2) => { shade(x, 6); x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fillStyle = edge; x.fill(); bare(x); x.beginPath(); x.arc(cx, cy, r - w, 0, 7); x.fillStyle = fill; x.fill(); };
+const grey = (c) => { const n = parseInt(String(c).replace("#", "").slice(0, 6), 16) || 0, l = Math.round(((n >> 16 & 255) * .21 + (n >> 8 & 255) * .72 + (n & 255) * .07) * .75); return `rgb(${l},${l},${l})`; };
+const SHAPES = {
+  /** An entry of the Chronicle: a round seal, on its spot. */
+  pin: (q) => sheet(`pin|${q.icon}|${!!q.ring}`, 56, 56, [28, 28], (x) => { if (q.ring) { x.beginPath(); x.arc(0, 0, 18, 0, 7); x.fillStyle = "#f3c27a"; x.fill(); } disc(x, 0, 0, 15, "#7a3f27", "#ecd9ad"); letter(x, q.icon, 13, [0, 0], "#f6e8c6"); }),
+  /** A mark or a rumour: a small medal on a stem. */
+  mark: (q) => sheet(`mark|${q.icon}|${q.color}|${!!q.hid}`, 48, 56, [24, 44], (x) => { x.fillStyle = q.color; x.fillRect(-1, -8, 2, 9); if (q.hid) x.setLineDash([3, 2.5]); disc(x, 0, -20, 13, "#2b2622", q.hid ? "#2b2622" : q.color); if (q.hid) { x.beginPath(); x.arc(0, -20, 12, 0, 7); x.strokeStyle = q.color; x.lineWidth = 2; x.stroke(); x.setLineDash([]); } letter(x, q.icon, 12, [0, -20], q.color); }),
+  /** A kingdom's banner, whole or torn. */
+  banner: (q) => sheet(`banner|${q.icon}|${q.color}|${q.state}|${!!q.ring}`, 64, 72, [32, 34], (x) => {
+    const cut = q.state === "fallen" ? [[0, 0], [1, 0], [1, .62], [.78, .70], [.82, .92], [.55, .74], [.34, .88], [.26, .66], [0, .80]] : [[0, 0], [1, 0], [1, 1], [.5, .78], [0, 1]];
+    const path = (g = 0) => { x.beginPath(); cut.forEach(([a, b], i) => x[i ? "lineTo" : "moveTo"](-15 + a * 30 + (a < .5 ? -g : a > .5 ? g : 0), -19 + b * 40 + (b > .3 ? g : 0))); x.closePath(); };
+    if (q.ring) { path(3); x.fillStyle = "#f3c27a"; x.fill(); } shade(x, 4); path(); x.fillStyle = q.state === "fallen" ? grey(q.color) : q.color; x.fill(); bare(x);
+    const g = x.createLinearGradient(-15, 0, 15, 0); g.addColorStop(0, "rgba(0,0,0,.28)"); g.addColorStop(.45, "rgba(255,255,255,.12)"); g.addColorStop(1, "rgba(0,0,0,.22)"); path(); x.fillStyle = g; x.fill();
+    shade(x, 2, 1, .4); x.beginPath(); x.roundRect(-18, -21, 36, 4, 2); x.fillStyle = "#5a3b22"; x.fill(); bare(x); letter(x, q.icon, 14, [0, -4], q.state === "fallen" ? "#bdb6a8" : "#f6ead0");
+    if (q.state === "war") { x.beginPath(); x.arc(15, -19, 9, 0, 7); x.fillStyle = "#a92f20"; x.fill(); letter(x, "fa-khanda", 10, [15, -19], "#fff3dc"); }
+  })
+};
+/** The words beside it: { b, small, side: "right" or "up", from: how far off }. */
+function plate(l) {
+  const x = document.createElement("canvas").getContext("2d"), F = [`700 14px ${TITLE}`, `italic 13px ${TEXT}`], cut = (s, f, max) => { x.font = f; s = String(s ?? ""); if (x.measureText(s).width <= max) return s; while (s && x.measureText(`${s}…`).width > max) s = s.slice(0, -1); return `${s}…`; };
+  const b = cut(l.b, F[0], 380), s = l.small ? cut(l.small, F[1], 380) : ""; x.font = F[0]; let w = x.measureText(b).width; if (s) { x.font = F[1]; w = Math.max(w, x.measureText(s).width); } w = Math.ceil(w) + 24; const h = s ? 46 : 32, up = l.side === "up", at = up ? [w / 2 + 6, h + 6 + l.from] : [6 - l.from, h / 2 + 6];
+  return sheet(`plate|${b}|${s}|${l.side}|${l.from}`, w + 12, h + 12, at, (c) => { const X = up ? -w / 2 : l.from, Y = up ? -h - l.from : -h / 2; shade(c, 5, 2, .4); c.beginPath(); c.roundRect(X, Y, w, h, 6); c.fillStyle = "rgba(27,21,18,.95)"; c.fill(); bare(c); c.textAlign = up ? "center" : "left"; c.textBaseline = "alphabetic"; const tx = up ? 0 : X + 12; c.font = F[0]; c.fillStyle = "#f1e4c3"; c.fillText(b, tx, Y + (s ? 20 : 21)); if (s) { c.font = F[1]; c.fillStyle = "#d9c8a2"; c.fillText(s, tx, Y + 37); } });
+}
+
+function stand() {
+  if (!canvas?.stage || root && !root.destroyed && root.parent === canvas.stage) return root;
+  root = new PIXI.Container(); root.name = `${MODULE_ID}-icons`; root.eventMode = "none"; root.zIndex = 1e6;
+  // the last moment before the picture is drawn: the camera is where it will be seen
+  root.updateTransform = function () {
+    lookAgain(); const z = canvas.stage.scale.x || 1, quiet = document.body.classList.contains("ts-moment-on"), now = performance.now(), pulse = .675 + .325 * Math.cos(now / 541);
+    for (const [name, g] of groups) { g.box.visible = !quiet || name === "pins"; const k = (g.size?.() ?? 1) / z; for (const c of g.box.children) { c.scale.set(k); if (c.sway) c.children[0].alpha = c.sway * (still?.matches ? 1 : pulse); } }
+    PIXI.Container.prototype.updateTransform.call(this);
+  };
+  canvas.stage.addChild(root); for (const g of groups.values()) root.addChild(g.box); return root;
+}
+/** items: { id, x, y: on the map, shape, icon, color, state, ring, hid, alpha, sway, label, open } */
+export function drawIcons(name, items, size = null) {
+  fonts(); if (!stand()) return; let g = groups.get(name); if (!g || g.box.destroyed) { g = { box: new PIXI.Container(), hot: null }; g.box.sortableChildren = true; groups.set(name, g); root.addChild(g.box); }
+  g.items = items; g.size = size; g.box.removeChildren().forEach(c => c.destroy({ children: true }));
+  for (const q of items) { const c = new PIXI.Container(); c.name = q.id; c.item = q; c.position.set(q.x, q.y); c.visible = q.on !== false; c.addChild(SHAPES[q.shape](q)); c.children[0].alpha = q.alpha ?? 1; if (q.sway) c.sway = q.alpha ?? 1; g.box.addChild(c); }
+  words(g);
+}
+function words(g) { for (const c of g.box.children) { const on = !!c.item.label && (c.item.open || g.hot === c.name); if (on && !c.said) c.addChild(c.said = plate(c.item.label)); if (c.said) c.said.visible = on; c.zIndex = g.hot === c.name ? 3 : c.item.ring ? 2 : c.item.open ? 1 : 0; } }
+/** The pointer is over this one, or over none. */
+export function pointAt(name, id) { const g = groups.get(name); if (g && g.hot !== id) { g.hot = id; words(g); } }
+export function moveIcon(name, id, x, y) { const c = groups.get(name)?.box.children.find(q => q.name === id); if (c) c.position.set(x, y); }
+export function clearIcons(name) { const g = groups.get(name); if (!g) return; groups.delete(name); if (!g.box.destroyed) g.box.destroy({ children: true }); }
+/** Hovering and focusing the invisible buttons shows the words. */
+export function bindIcons(name, el, sel) {
+  const id = (e) => e.target.closest?.(sel)?.dataset.id ?? null; el.addEventListener("pointerover", (e) => pointAt(name, id(e))); el.addEventListener("pointerout", (e) => { if (!e.relatedTarget?.closest?.(sel) || !el.contains(e.relatedTarget)) pointAt(name, null); });
+  el.addEventListener("focusin", (e) => { if (e.target.matches?.(":focus-visible")) pointAt(name, id(e)); }); el.addEventListener("focusout", () => pointAt(name, null));
+}
+/** Pictures made before the letters had arrived are made again. */
+let asked = false;
+function fonts() { if (asked || !document.fonts?.load) return; asked = true; const fa = glyph("fa-feather"); Promise.allSettled([`700 14px ${TITLE}`, `italic 13px ${TEXT}`, fa.font.replace("%", 14)].map((f, i) => document.fonts.load(f, i === 2 ? fa.c || "A" : "A"))).then(() => { cache.clear(); glyphs.clear(); for (const [n, g] of [...groups]) drawIcons(n, g.items, g.size); }); }
+Hooks.on("canvasReady", () => { eye = ""; stand(); });
+Hooks.on("canvasTearDown", () => { for (const n of [...groups.keys()]) clearIcons(n); if (root && !root.destroyed) root.destroy({ children: true }); root = null; });
+Hooks.on("canvasPan", () => lookAgain(true));

@@ -182,3 +182,5 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
   _onClose(options) { super._onClose?.(options); setCartoTool(null); }
 }
 onCartoChange(() => Cartographer.refresh());
+// what the panel lists can also be changed from the map or the session bar
+Hooks.on("updateScene", (_s, ch) => { const f = ch.flags?.[MODULE_ID]; if (f && ("realms" in f || "ships" in f) && ["realm", "sea"].includes(carto.tool)) Cartographer.refresh(); });

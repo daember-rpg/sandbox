@@ -17,13 +17,16 @@ export const COLORS = ["#8f2f2a", "#b8722c", "#c9a13b", "#4f7a3f", "#2f7a78", "#
 export const realmsOf = (scene) => Object.entries(scene?.getFlag?.(MODULE_ID, "realms") ?? {}).filter(([, r]) => r).map(([id, r]) => ({ ...r, id, state: stateOf(r), born: r.log?.[0]?.[0] ?? 0 }));
 const stateOf = (r, day = today()) => (r.log ?? []).filter(q => q[0] <= day).at(-1)?.[1] ?? "peace";
 export const saveRealm = (scene, id, ch) => scene.update({ [`flags.${MODULE_ID}.realms.${id}`]: ch === null ? null : { ...(scene.getFlag(MODULE_ID, "realms")?.[id] ?? {}), ...ch } });
+/** What the Chronicle says of each. */
+const SAYS = { war: "goes to war", peace: "is at peace again", fallen: "is no more", risen: "rises from its ruins" };
+export const LINES = Object.values(SAYS);
 /** War, peace, or the end of it: written down on its day, and told if the GM wishes. */
 export async function setState(scene, id, state) {
   const r = realmsOf(scene).find(q => q.id === id); if (!r || r.state === state) return;
-  const line = { war: "goes to war", peace: r.state === "fallen" ? "rises from its ruins" : "is at peace again", fallen: "is no more" }[state], ask = await askToShow(r.name, `<p>${STATES[r.state]} until now, and ${STATES[state].toLowerCase()} from today.</p>`, r.pub, line); if (!ask) return;
+  const line = SAYS[state === "peace" && r.state === "fallen" ? "risen" : state], ask = await askToShow(r.name, `<p>${STATES[r.state]} until now, and ${STATES[state].toLowerCase()} from today.</p>`, r.pub, line); if (!ask) return;
   const day = realDay(); if (ask.show) await tellMoment({ kind: "note", u: r.at[0], v: r.at[1], name: r.name, sub: ask.sub || null, over: STATES[state] }, scene);
   await saveRealm(scene, id, { log: [...(r.log ?? []).filter(q => q[0] < day), [day, state]], ...(ask.show ? { pub: true } : {}) });
-  await (await import("./chronicle.js")).addEvent(scene, { name: r.name, sub: ask.sub || line, u: r.at[0], v: r.at[1], pub: ask.show || r.pub }); if (ask.show) await momentOver();
+  await (await import("./chronicle.js")).addEvent(scene, { realm: id, name: r.name, sub: ask.sub || line, u: r.at[0], v: r.at[1], pub: ask.show || r.pub }); if (ask.show) await momentOver();
 }
 
 /* ---------------------------------------------------------------- the land in its colour */

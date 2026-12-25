@@ -3,6 +3,8 @@
  * Chronicle is open. The GM puts one down with a click and drags it anywhere; players only read them.
  */
 import { worldOf, toArea, toWorldUV, toUV, fromUV } from "../atlas.js";
+import { onCamera, drawIcons, moveIcon, clearIcons, bindIcons } from "./map-icons.js";
+export { onCamera };
 
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let box = null, list = [], opts = {}, home = null, arm = null, drag = null;
@@ -19,27 +21,30 @@ const view = () => canvas?.app?.view ?? canvas?.app?.canvas;
 
 export function drawPins(scene, events, o) {
   home = scene; opts = o; list = events; if (drag) return;
-  if (!box) { box = document.createElement("div"); box.id = "tarlan-sandbox-pins"; box.className = "tarlan-sandbox"; document.body.append(box); box.addEventListener("pointerdown", grab); }
-  box.innerHTML = events.map(e => `<button type="button" class="ts-pin ${e.open ? "open" : ""} ${e.sel ? "sel" : ""} ${e.pub ? "" : "secret"}" data-id="${esc(e.id)}" aria-label="${esc(e.name)}"><i class="fa-solid fa-feather"></i><span><b>${esc(e.name)}</b>${e.sub ? `<small>${esc(e.sub)}</small>` : ""}</span></button>`).join("");
-  settle();
+  if (!box) { box = document.createElement("div"); box.id = "tarlan-sandbox-pins"; box.className = "tarlan-sandbox"; document.body.append(box); box.addEventListener("pointerdown", grab); bindIcons("pins", box, ".ts-pin"); }
+  box.innerHTML = events.map(e => `<button type="button" class="ts-pin ${e.open ? "open" : ""} ${e.sel ? "sel" : ""} ${e.pub ? "" : "secret"}" data-id="${esc(e.id)}" aria-label="${esc(e.name)}${e.sub ? `, ${esc(e.sub)}` : ""}"></button>`).join("");
+  paint(); settle();
 }
+/** Where it stands on this map; nothing when it lies beyond its edges. */
+const spot = (e) => { const A = area(), q = A ? toArea(A, e.u, e.v) : e; return q.u < 0 || q.v < 0 || q.u > 1 || q.v > 1 ? null : fromUV(q.u, q.v); };
+function paint() { drawIcons("pins", list.map(e => ({ e, p: spot(e) })).filter(q => q.p).map(({ e, p }) => ({ id: e.id, x: p.x, y: p.y, shape: "pin", icon: "fa-feather", ring: e.sel, alpha: e.pub ? 1 : .65, open: e.open, label: { b: e.name, small: e.sub, side: "right", from: 22 } }))); }
 function settle() {
-  if (!box || !canvas?.ready) return; const A = area();
+  if (!box || !canvas?.ready) return;
   for (const b of box.children) {
     const e = list.find(q => q.id === b.dataset.id); if (!e || drag?.b === b) continue;
-    const q = A ? toArea(A, e.u, e.v) : e, off = q.u < 0 || q.v < 0 || q.u > 1 || q.v > 1; b.style.display = off ? "none" : ""; if (off) continue;
-    const p = toScreen(fromUV(q.u, q.v)); b.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+    const at = spot(e); b.style.display = at ? "" : "none"; if (!at) continue;
+    const p = toScreen(at); b.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
   }
 }
-export function clearPins() { armPin(null); drag = null; box?.remove(); box = null; list = []; }
+export function clearPins() { armPin(null); drag = null; clearIcons("pins"); box?.remove(); box = null; list = []; }
 function grab(e) {
   const b = e.target.closest(".ts-pin"); if (!b || e.button !== 0) return; e.preventDefault(); e.stopPropagation();
   const id = b.dataset.id, x0 = e.clientX, y0 = e.clientY; let moved = false; if (opts.edit) drag = { b };
-  const move = (ev) => { if (!opts.edit || !moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return; moved = true; b.classList.add("held"); b.style.transform = `translate(${ev.clientX}px, ${ev.clientY}px)`; };
+  const move = (ev) => { if (!opts.edit || !moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return; moved = true; b.classList.add("held"); b.style.transform = `translate(${ev.clientX}px, ${ev.clientY}px)`; const c = canvas.canvasCoordinatesFromClient({ x: ev.clientX, y: ev.clientY }); moveIcon("pins", id, c.x, c.y); };
   const up = async (ev) => {
     for (const t of ["pointerup", "pointercancel"]) window.removeEventListener(t, up, true); window.removeEventListener("pointermove", move, true); drag = null;
-    if (!moved) { b.classList.toggle("open"); return opts.click?.(id); }
-    const at = ev.type === "pointerup" ? placeAt(ev.clientX, ev.clientY) : null; if (!at) return settle();
+    if (!moved) { const e = list.find(q => q.id === id); if (e) e.open = !e.open; paint(); return opts.click?.(id); }
+    const at = ev.type === "pointerup" ? placeAt(ev.clientX, ev.clientY) : null; if (!at) { paint(); return settle(); }
     await (await import("../chronicle.js")).updateEvent(home, id, at); opts.placed?.();
   };
   window.addEventListener("pointermove", move, true); for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, up, true);
@@ -53,12 +58,4 @@ window.addEventListener("pointerdown", (e) => {
   const at = placeAt(e.clientX, e.clientY); e.preventDefault(); e.stopImmediatePropagation(); if (!at) return;
   const done = arm.done; armPin(null); done?.(at, e);
 }, { capture: true });
-/**
- * What lies over the map as plain page elements has to follow the camera in the very frame it moves. Foundry tells of a
- * pan only when it is over, so the camera itself is watched, just before each picture is drawn.
- */
-const followers = new Set(); let eye = "", watched = null;
-const watch = () => { const s = canvas?.stage; if (!s || !canvas.ready) return; const k = [s.pivot.x, s.pivot.y, s.scale.x, s.position.x, s.position.y].join(); if (k === eye) return; eye = k; for (const f of followers) try { f(); } catch { /* the map is going away */ } };
-export function onCamera(fn) { followers.add(fn); }
-Hooks.on("canvasReady", () => { const t = canvas.app?.ticker; if (t && watched !== t) { watched = t; t.add(watch, null, -24); } eye = ""; });
-onCamera(settle); Hooks.on("canvasPan", () => { eye = ""; watch(); });
+onCamera(settle);

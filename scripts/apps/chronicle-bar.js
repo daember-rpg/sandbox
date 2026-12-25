@@ -7,7 +7,8 @@ import { lens, practising, setLens, realDay, liveOf, worldOf, mapRect } from "..
 import { applySeasons, meltNext } from "../seasons.js";
 import { isMapScene } from "../calibration.js";
 import { onAtlasChanged, setCartoTool, clearUndo, carto } from "../atlas-tools.js";
-import { drawPins, clearPins, armPin, armed } from "./chronicle-pins.js";
+import { drawPins, clearPins as dropPins, armPin, armed } from "./chronicle-pins.js";
+import { bannerOf, tellBanners } from "../marks.js";
 import { tellMoment } from "../moments.js";
 import { Cartographer } from "./cartographer.js";
 import { clearBook, homeScene, eventsOf, stagesOf, daysOf, stateAt, dateOf, seasonAt, addEvent, updateEvent, moveEvent, tellEntry, EVENT_ICON, newStage, updateStage, stagePainter, stageEmpty, tideLine, wardStage, arrive, recordDay, delayOf, setDelay } from "../chronicle.js";
@@ -148,11 +149,17 @@ function paintHead() {
   const k = el.querySelector(".ts-chr-knob"); k.style.left = `${posOf(day, s) * 100}%`; k.setAttribute("aria-valuenow", Math.floor(day)); k.setAttribute("aria-valuetext", dateOf(day));
   el.classList.toggle("future", n > 0); pins();
 }
-/** The entries that have a place, on the map itself. */
+const clearPins = () => { dropPins(); tellBanners(new Map()); };
+/** The entries that have a place, on the map itself; what befell a kingdom is said at its banner. */
 function pins() {
   if (!el || painting) return clearPins();
   const d = Math.floor(day), sel = panel?.kind === "event" ? panel.id : null;
-  drawPins(scene, entries().filter(e => Number.isFinite(e.u) && Number.isFinite(e.v) && (e.id === sel || e.day <= d && e.kind === "note")).map(e => ({ ...e, open: e.id === sel || e.day === d, sel: e.id === sel })), {
+  const said = new Map(), own = [];
+  for (const e of entries().filter(e => Number.isFinite(e.u) && Number.isFinite(e.v) && (e.id === sel || e.day <= d && e.kind === "note")).map(e => ({ ...e, open: e.id === sel || e.day === d, sel: e.id === sel }))) {
+    const id = bannerOf(e); if (!id) { own.push(e); continue; } const was = said.get(id); if (!was || e.sel || !was.sel && e.day >= was.day) said.set(id, { sub: e.sub, open: e.open, sel: e.sel, day: e.day });
+  }
+  tellBanners(said);
+  drawPins(scene, own, {
     edit: gm(), click: (id) => { if (!gm()) return; panel = { kind: "event", id }; playing = null; render(); }, placed: () => render() });
 }
 function render() {

@@ -712,17 +712,6 @@ body.ts-moment-on #tarlan-sandbox-chronicle { opacity: 0; pointer-events: none; 
 .tarlan-sandbox.ts-atelier .ts-atelier-zoom select { flex: 1; width: auto; }
 /* the Chronicle's entries on the map */
 #tarlan-sandbox-pins { position: fixed; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
-#tarlan-sandbox-pins .ts-pin { position: absolute; left: 0; top: 0; width: 0; height: 0; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; pointer-events: none; }
-#tarlan-sandbox-pins .ts-pin i { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; display: grid; place-items: center; margin: 0; border-radius: 50%; font-size: 13px; color: #f6e8c6; background: #7a3f27; border: 2px solid #ecd9ad; box-shadow: 0 2px 7px rgba(10, 6, 4, .6); pointer-events: auto; cursor: pointer; }
-#tarlan-sandbox-pins .ts-pin:hover i, #tarlan-sandbox-pins .ts-pin:focus-visible i { background: #98502f; }
-#tarlan-sandbox-pins .ts-pin.sel i { box-shadow: 0 0 0 3px #f3c27a, 0 2px 7px rgba(10, 6, 4, .6); cursor: grab; }
-#tarlan-sandbox-pins .ts-pin.held i { cursor: grabbing; }
-#tarlan-sandbox-pins .ts-pin.secret { opacity: .65; }
-#tarlan-sandbox-pins .ts-pin span { position: absolute; left: 22px; top: -17px; min-height: 34px; display: none; flex-direction: column; justify-content: center; align-items: flex-start; padding: 4px 11px; white-space: nowrap; text-align: left; color: #f1e4c3; background: rgba(27, 21, 18, .93); border-radius: 6px; font: 13px/1.3 "Spectral", serif; }
-#tarlan-sandbox-pins .ts-pin span b { font: 700 14px/1.3 "Cinzel", serif; }
-#tarlan-sandbox-pins .ts-pin span small { font: italic 13px/1.3 "Spectral", serif; color: #d9c8a2; }
-#tarlan-sandbox-pins .ts-pin.open span, #tarlan-sandbox-pins .ts-pin:hover span, #tarlan-sandbox-pins .ts-pin:focus-visible span { display: flex; }
-#tarlan-sandbox-pins .ts-pin.sel, #tarlan-sandbox-pins .ts-pin:hover { z-index: 2; }
 body.ts-pin-arm canvas#board, body.ts-pin-arm canvas { cursor: crosshair !important; }
 #tarlan-sandbox-chronicle .ts-chr-arm { margin: 0; color: #f3c27a; }
 #tarlan-sandbox-chronicle .ts-chr-dim { color: var(--em-parchment-dim); }
@@ -788,20 +777,6 @@ body.ts-moment-on #tarlan-sandbox-session, body.ts-chronicle-show #tarlan-sandbo
 
 /* ---------------------------------------------------------------- marks and rumours */
 #tarlan-sandbox-marks { position: fixed; inset: 0; z-index: 5; pointer-events: none; background: none; }
-#tarlan-sandbox-marks .ts-mark { position: absolute; left: 0; top: 0; width: 26px; height: 26px; min-height: 0; margin: -26px 0 0 -13px; padding: 0; transform-origin: 50% 100%; pointer-events: auto; cursor: pointer; border: 2px solid var(--who, #e8d9b5); border-radius: 50% 50% 50% 0; background: #2b2622; color: var(--who, #e8d9b5); box-shadow: 0 2px 6px rgba(0,0,0,.45); display: grid; place-items: center; rotate: 0deg; }
-#tarlan-sandbox-marks .ts-mark { border-radius: 50%; }
-#tarlan-sandbox-marks .ts-mark::after { content: ""; position: absolute; left: 50%; bottom: -8px; width: 2px; height: 7px; margin-left: -1px; background: var(--who, #e8d9b5); box-shadow: 0 1px 2px rgba(0,0,0,.5); }
-#tarlan-sandbox-marks .ts-mark { margin-top: -33px; transform-origin: 13px 33px; }
-#tarlan-sandbox-marks .ts-mark i { margin: 0; font-size: 12px; line-height: 1; }
-#tarlan-sandbox-marks .ts-mark.hid { opacity: .5; border-style: dashed; }
-#tarlan-sandbox-marks .ts-mark span { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); width: max-content; max-width: 220px; padding: 5px 10px; text-align: center; background: rgba(28,24,21,.96); border: 1px solid var(--em-line); border-radius: 6px; color: var(--em-parchment); font: 14px/1.25 "Spectral", serif; opacity: 0; pointer-events: none; transition: opacity .15s; }
-#tarlan-sandbox-marks .ts-mark span small { display: block; font-size: 12.5px; color: var(--em-parchment-dim); }
-#tarlan-sandbox-marks .ts-mark:hover, #tarlan-sandbox-marks .ts-mark:focus-visible { z-index: 2; } #tarlan-sandbox-marks .ts-mark:hover span, #tarlan-sandbox-marks .ts-mark:focus-visible span { opacity: 1; }
-#tarlan-sandbox-marks .ts-rumour { --who: #e8d9b5; }
-#tarlan-sandbox-marks .ts-rumour.open i { animation: ts-waver 3.4s ease-in-out infinite; } #tarlan-sandbox-marks .ts-rumour.open::before { content: ""; position: absolute; inset: -9px; border-radius: 50%; background: radial-gradient(circle, rgba(232,217,181,.5), rgba(232,217,181,0) 68%); animation: ts-waver 3.4s ease-in-out infinite; z-index: -1; }
-#tarlan-sandbox-marks .ts-rumour.true { --who: #a9cf8d; } #tarlan-sandbox-marks .ts-rumour.false { --who: #a79c8c; } #tarlan-sandbox-marks .ts-rumour.false b { text-decoration: line-through; }
-@keyframes ts-waver { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { #tarlan-sandbox-marks * , #tarlan-sandbox-marks *::before { animation: none !important; } }
 .ts-mark-card { position: fixed; z-index: 95; width: 268px; box-sizing: border-box; padding: 14px; color: var(--em-parchment); font: 14px/1.35 "Spectral", serif; border: 1px solid var(--em-line); border-radius: 9px; box-shadow: 0 10px 34px rgba(0,0,0,.55); display: flex; flex-direction: column; gap: 9px; }
 .ts-mark-card > b { font: 700 16px "Cinzel", serif; } .ts-mark-card small { color: var(--em-parchment-dim); } .ts-mark-card p { margin: 0; }
 .ts-mark-card input, .ts-mark-card textarea { width: 100%; box-sizing: border-box; background: var(--em-charcoal-2); color: var(--em-parchment); border: 1px solid var(--em-line); border-radius: 5px; padding: 6px 8px; font: 14px "Spectral", serif; resize: vertical; }
@@ -816,12 +791,6 @@ body.ts-moment-on #tarlan-sandbox-marks, body.ts-moment-on .ts-mark-card { displ
 #tarlan-sandbox-session .ts-ses-scroll { max-height: 58vh; overflow-y: auto; margin-right: -8px; padding-right: 8px; } #tarlan-sandbox-session .ts-ses-scroll ul { max-height: none; margin-bottom: 8px; } #tarlan-sandbox-session .ts-ses-scroll h3:not(:first-child) { margin-top: 16px; }
 #tarlan-sandbox-session .ts-ses-try select { flex: 1; }
 /* ---------------------------------------------------------------- banners and borders */
-#tarlan-sandbox-marks .ts-banner { width: 30px; height: 42px; margin: -21px 0 0 -15px; transform-origin: 15px 21px; background: none; border: 0; box-shadow: none; color: #f6ead0; filter: drop-shadow(0 2px 3px rgba(0,0,0,.55)); }
-#tarlan-sandbox-marks .ts-banner::after { left: -3px; right: -3px; bottom: auto; top: 0; width: auto; height: 4px; margin: 0; border-radius: 2px; background: #5a3b22; box-shadow: none; }
-#tarlan-sandbox-marks .ts-banner em { position: absolute; inset: 2px 0 0; display: grid; place-items: center; padding-bottom: 8px; box-sizing: border-box; background: linear-gradient(90deg, rgba(0,0,0,.28), rgba(255,255,255,.12) 45%, rgba(0,0,0,.22)), var(--who); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%); }
-#tarlan-sandbox-marks .ts-banner i { font-size: 14px; }
-#tarlan-sandbox-marks .ts-banner u { position: absolute; right: -9px; top: -7px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: #a92f20; color: #fff3dc; font-size: 10px; text-decoration: none; animation: ts-waver 1.8s ease-in-out infinite; }
-#tarlan-sandbox-marks .ts-banner.fallen em { filter: grayscale(1) brightness(.75); clip-path: polygon(0 0, 100% 0, 100% 62%, 78% 70%, 82% 92%, 55% 74%, 34% 88%, 26% 66%, 0 80%); }
 .ts-realm-colors { display: flex; gap: 5px; align-items: center; } .ts-mark-card .ts-realm-colors button { width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; border-radius: 50%; border: 2px solid transparent; cursor: pointer; } .ts-mark-card .ts-realm-colors button.on { border-color: var(--em-parchment); } .ts-mark-card .ts-realm-colors input { width: 34px; height: 24px; padding: 1px; margin-left: auto; }
 .ts-realm-card { width: 300px; }
 
@@ -842,3 +811,8 @@ body.ts-moment-on #tarlan-sandbox-marks, body.ts-moment-on .ts-mark-card { displ
 .ts-mark-card > .ts-btn { flex: none; }
 .ts-art-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; max-height: 176px; overflow-y: auto; margin: 4px 0; }
 .ts-place-form .ts-art-grid button { width: 100%; height: 54px; min-height: 0; margin: 0; padding: 0; display: grid; place-items: center; background: rgba(150,156,112,.28); border: 1px solid var(--em-line); border-radius: 6px; cursor: pointer; } .ts-place-form .ts-art-grid button.on { border-color: #f3c27a; box-shadow: 0 0 0 1px #f3c27a; } .ts-place-form .ts-art-grid button > i { font-size: 17px; margin: 0; color: var(--em-parchment); }
+
+/* ---------------------------------------------------------------- the icons on the map: drawn in the map itself (map-icons.js), here only what can be touched */
+#tarlan-sandbox-pins .ts-pin, #tarlan-sandbox-marks .ts-mark { position: absolute; left: 0; top: 0; width: 34px; height: 34px; min-width: 0; min-height: 0; margin: -17px 0 0 -17px; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; opacity: 0; pointer-events: auto; cursor: pointer; transition: none !important; animation: none !important; }
+#tarlan-sandbox-marks .ts-mark { margin: -36px 0 0 -17px; height: 40px; transform-origin: 17px 36px; }
+#tarlan-sandbox-marks .ts-banner { width: 38px; height: 46px; margin: -23px 0 0 -19px; transform-origin: 19px 23px; border-radius: 4px; }
