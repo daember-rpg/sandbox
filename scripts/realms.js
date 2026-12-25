@@ -3,7 +3,7 @@
  * World map flag `realms.<id>`: { name, text, pub, color, color2, pattern, emblem, cells: its land (realm-land.js),
  *   seed: { u, v, km } it grew from, capital: a place's id or null, at: [u, v] of a banner put there by hand,
  *   ruler, rulerId, gods: [{ name, uuid, img }], link: a journal,
- *   log: [[day, "peace" | "war" | "fallen", foes?]…] } — foes are ids of other kingdoms, or "@" and a name.
+ *   log: [[day, "peace" | "war" | "fallen", foes?, allies?]…] } — ids of other kingdoms, or "@" and a name.
  * The log lets the Chronicle show how it stood on any day.
  */
 import { MODULE_ID } from "./constants.js";
@@ -13,6 +13,7 @@ import { landMask } from "./seasons.js";
 import { askToShow, tellMoment, momentOver } from "./moments.js";
 import { drawMarks } from "./marks.js";
 import { isText } from "./atlas-places.js";
+import { bannerURL } from "./apps/map-icons.js";
 import { gridOf, unpack, pack, cellAt, heart, terrain, fromPath, takenBy, borders as findBorders } from "./realm-land.js";
 
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -23,7 +24,7 @@ export const COLORS = ["#8f2f2a", "#33588f", "#c9a13b", "#4f7a3f", "#6b4a7a", "#
 export const ARMS = [["#8f2f2a", "#e0c27a", "pale", "crown"], ["#33588f", "#e8d9b5", "chevron", "horse"], ["#4f7a3f", "#e0c27a", "band", "tree"], ["#c9a13b", "#5a2a22", "bend", "sun"], ["#6b7480", "#28333f", "fess", "mountain"], ["#2f7a78", "#e8d9b5", "stripes", "fish"], ["#b8722c", "#3b2a22", "cross", "hammer"], ["#3b3532", "#8f2f2a", "chevron", "dragon"], ["#6b4a7a", "#e8d9b5", "bend", "moon"], ["#33588f", "#c9a13b", "cross", "star"], ["#4f7a3f", "#28333f", "pale", "crow"], ["#8f2f2a", "#e8d9b5", "stripes", "khanda"]];
 
 const entryOf = (r, day = today()) => (r.log ?? []).filter(q => q[0] <= day).at(-1);
-export const realmsOf = (scene) => Object.entries(scene?.getFlag?.(MODULE_ID, "realms") ?? {}).filter(([, r]) => r).map(([id, r]) => { const e = entryOf(r); return { ...r, id, state: e?.[1] ?? "peace", foes: e?.[1] === "war" ? e[2] ?? [] : [], born: r.log?.[0]?.[0] ?? 0, at: r.at ?? standsAt(scene, r) }; });
+export const realmsOf = (scene) => Object.entries(scene?.getFlag?.(MODULE_ID, "realms") ?? {}).filter(([, r]) => r).map(([id, r]) => { const e = entryOf(r); return { ...r, id, state: e?.[1] ?? "peace", foes: e?.[1] === "war" ? e[2] ?? [] : [], allies: e?.[1] === "war" ? e[3] ?? [] : [], born: r.log?.[0]?.[0] ?? 0, at: r.at ?? standsAt(scene, r) }; });
 export const visibleRealms = (scene) => realmsOf(scene).filter(r => (r.pub || seesSecrets()) && r.born <= today());
 export const saveRealm = (scene, id, ch) => scene.update({ [`flags.${MODULE_ID}.realms.${id}`]: ch === null ? null : { ...(scene.getFlag(MODULE_ID, "realms")?.[id] ?? {}), ...ch } });
 export const cellsOf = (scene, r) => { const g = gridOf(scene); return unpack(r.cells, g.w * g.h); };
@@ -52,30 +53,56 @@ export const LINES = Object.values(SAYS);
 const list = (n) => n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n.at(-1)}` : n[0] ?? "";
 export const foeName = (scene, f) => f.startsWith("@") ? f.slice(1) : scene.getFlag(MODULE_ID, "realms")?.[f]?.name ?? null;
 /** "At war with Drakmar", as far as it may be known. */
-export function saysOf(scene, r) { const seen = new Set(visibleRealms(scene).map(q => q.id)), n = r.foes.filter(f => f.startsWith("@") || seen.has(f)).map(f => foeName(scene, f)).filter(Boolean); return r.state === "war" && n.length ? `At war with ${list(n)}` : STATES[r.state]; }
+export function saysOf(scene, r) { const n = knownOf(scene, r.foes).map(f => foeName(scene, f)).filter(Boolean); return r.state === "war" && n.length ? `At war with ${list(n)}` : STATES[r.state]; }
+/** Who of these may be named here: friends and foes the reader is allowed to know of. */
+export const knownOf = (scene, ids) => { const seen = new Set(visibleRealms(scene).map(q => q.id)); return ids.filter(f => f.startsWith("@") || seen.has(f)); };
+/** How everyone stands, to be changed: id → { state, foes, allies }. */
+const tableOf = (all) => new Map(all.map(r => [r.id, { state: r.state, foes: new Set(r.foes), allies: new Set(r.allies) }]));
+const part = (W, a, b) => { for (const [x, y] of [[a, b], [b, a]]) { W.get(x)?.foes.delete(y); W.get(x)?.allies.delete(y); } };
+const join = (W, a, b, how) => { part(W, a, b); for (const [x, y] of [[a, b], [b, a]]) { const q = W.get(x); if (q) { q[how].add(y); if (how === "foes") q.state = "war"; } } };
+/** Who has nobody left to fight is at peace; and an ally is only someone who fights the same enemy. */
+function settleWars(W, before) {
+  for (const [id, q] of W) if (q.state === "war" && !q.foes.size && before.get(id)?.foes.size) q.state = "peace";
+  for (const [id, q] of W) for (const a of q.allies) { const o = W.get(a); if (o && (q.state !== "war" || o.state !== "war" || ![...q.foes].some(f => o.foes.has(f)))) part(W, id, a); }
+  return W;
+}
+/** A war has two sides: everyone on one of them fights everyone on the other, and stands by those on his own. */
+export function drawSides(all, id, by, against) {
+  const W = tableOf(all), old = tableOf(all), me = W.get(id), was = [id, ...me.foes, ...me.allies], one = [id, ...by], now = new Set([...one, ...against]);
+  for (const a of was) if (!now.has(a)) for (const b of was) if (a !== b) part(W, a, b);                      // whoever leaves this war leaves all of it
+  for (const a of one) for (const b of one) if (a !== b) join(W, a, b, "allies"); for (const a of one) for (const b of against) join(W, a, b, "foes");
+  for (const a of against) for (const b of against) if (a !== b && !W.get(a)?.foes.has(b)) join(W, a, b, "allies");      // two enemies of mine may be enemies of each other
+  me.state = "war"; return settleWars(W, old);
+}
+/** Peace with some of them, for this kingdom alone or for all who stood by it. */
+export function makePeace(all, id, done, together) { const W = tableOf(all), old = tableOf(all), me = W.get(id); for (const a of [id, ...(together ? me.allies : [])]) for (const b of done) part(W, a, b); if (!me.foes.size) me.state = "peace"; return settleWars(W, old); }
+const falls = (all, id) => { const W = tableOf(all), old = tableOf(all); for (const q of W.keys()) if (q !== id) part(W, id, q); W.set(id, { state: "fallen", foes: new Set(), allies: new Set() }); return settleWars(W, old); };
+
 /** War, peace, or the end of it: written down on its day for everyone it concerns, and told if the GM wishes. */
 export async function setState(scene, id, state) {
   const all = realmsOf(scene), r = all.find(q => q.id === id); if (!r || r.state === state && state !== "war") return; const others = all.filter(q => q.id !== id && q.state !== "fallen"), box = (n, v, l, on) => `<label class="ts-check"><input type="checkbox" name="${n}" value="${esc(v)}" ${on ? "checked" : ""}> ${esc(l)}</label>`;
-  let html = "", title = r.name; const read = (f) => ({ foes: [...f.querySelectorAll('[name="foe"]:checked')].map(x => x.value), other: f.elements.other?.value.trim() ?? "", heir: f.elements.heir?.value ?? "" });
-  if (state === "war") { title = `${r.name} at war`; html = `<p>Against whom?</p><div class="ts-foes">${others.map(q => box("foe", q.id, q.name, r.foes.includes(q.id))).join("")}</div><label class="ts-moment-sub">Someone else <input type="text" name="other" maxlength="60" value="${esc(r.foes.filter(f => f.startsWith("@")).map(f => f.slice(1)).join(", "))}" placeholder="pirates, a giant, rebels…"></label>`; }
-  else if (state === "peace" && r.foes.length > 1) html = `<p>With whom does it make peace?</p><div class="ts-foes">${r.foes.map(f => box("foe", f, foeName(scene, f) ?? "?", true)).join("")}</div>`;
+  const free = (ids) => esc(ids.filter(f => f.startsWith("@")).map(f => f.slice(1)).join(", ")), split = (t) => (t ?? "").split(",").map(x => x.trim()).filter(Boolean).map(x => `@${x}`), picked = (f, n) => [...f.querySelectorAll(`[name="${n}"]:checked`)].map(x => x.value);
+  let html = "", title = r.name; const read = (f) => ({ foes: picked(f, "foe"), by: [...others.filter(q => f.querySelector(`[name="side-${q.id}"]:checked`)?.value === "by").map(q => q.id), ...split(f.elements.friends?.value)], against: [...others.filter(q => f.querySelector(`[name="side-${q.id}"]:checked`)?.value === "against").map(q => q.id), ...split(f.elements.enemies?.value)], together: !!f.elements.together?.checked, heir: f.elements.heir?.value ?? "" });
+  if (state === "war") {
+    title = `${r.name} at war`; const side = (q) => r.foes.includes(q.id) ? "against" : r.allies.includes(q.id) ? "by" : "out", radio = (q, v, l) => `<label class="${v}"><input type="radio" name="side-${q.id}" value="${v}" ${side(q) === v ? "checked" : ""}><span>${l}</span></label>`;
+    html = `<p>Who stands where?</p><div class="ts-sides">${others.map(q => `<div role="radiogroup" aria-label="${esc(q.name)}"><img src="${bannerURL({ color: q.color, color2: q.color2, pattern: q.pattern, icon: `fa-${q.emblem ?? "crown"}`, state: q.state })}" alt=""><b>${esc(q.name)}</b>${radio(q, "out", "Stays out")}${radio(q, "by", "Ally")}${radio(q, "against", "Enemy")}</div>`).join("")}</div>
+      <label class="ts-moment-sub">Other enemies <input type="text" name="enemies" maxlength="80" value="${free(r.foes)}" placeholder="pirates, a giant, rebels…"></label><label class="ts-moment-sub">Other allies <input type="text" name="friends" maxlength="80" value="${free(r.allies)}" placeholder="mercenaries, a dragon…"></label>`;
+  } else if (state === "peace" && r.foes.length) html = `${r.foes.length > 1 ? `<p>With whom does it make peace?</p><div class="ts-foes">${r.foes.map(f => box("foe", f, foeName(scene, f) ?? "?", true)).join("")}</div>` : ""}${r.allies.length ? box("together", "1", `Its allies make peace too: ${list(r.allies.map(f => foeName(scene, f)).filter(Boolean))}`, true) : ""}`;
   else if (state === "fallen") html = `<label class="ts-moment-sub">Its land <select name="heir"><option value="">lies in ruins</option>${others.map(q => `<option value="${q.id}">goes to ${esc(q.name)}</option>`).join("")}</select></label>`;
   const ask = await askToShow(title, html, r.pub, "", { hint: "written by itself", read }); if (!ask) return;
-  const day = realDay(), logs = new Map(), extra = {}, note = (q, s, foes = []) => logs.set(q.id, [...(q.log ?? []).filter(x => x[0] < day), foes.length ? [day, s, foes] : [day, s]]), leave = (q) => { const left = q.foes.filter(f => f !== id); note(q, left.length || q.state !== "war" ? q.state : "peace", left); };
-  let line = SAYS[state], over = STATES[state], now = state;
-  if (state === "war") {
-    const foes = [...(ask.foes ?? []), ...(ask.other ? ask.other.split(",").map(s => `@${s.trim()}`).filter(s => s.length > 1) : [])]; note(r, "war", foes); if (foes.length) line = `goes to war against ${list(foes.map(f => foeName(scene, f)))}`;
-    for (const q of others) { const was = q.foes.includes(id), is = foes.includes(q.id); if (is && !was) note(q, "war", [...q.foes, id]); if (was && !is) leave(q); }
-  } else if (state === "peace") {
-    const done = r.foes.length > 1 ? ask.foes ?? r.foes : r.foes, left = r.foes.filter(f => !done.includes(f)); if (!done.length && r.foes.length) return; if (r.state === "fallen") line = SAYS.risen; else if (done.length) line = `makes peace with ${list(done.map(f => foeName(scene, f)).filter(Boolean))}`; now = left.length ? "war" : "peace"; over = "Peace"; note(r, now, left);
-    for (const q of others) if (done.includes(q.id) && q.foes.includes(id)) leave(q);
-  } else {
-    note(r, "fallen"); for (const q of others) if (q.foes.includes(id)) leave(q); const heir = others.find(q => q.id === ask.heir);
-    if (heir) { const a = cellsOf(scene, r), b = cellsOf(scene, heir).slice(); for (let i = 0; i < b.length; i++) b[i] |= a[i]; extra[heir.id] = { cells: pack(b) }; extra[id] = { cells: "", at: r.at }; line = `is no more: its land goes to ${heir.name}`; }
+  // what the players are told names no kingdom that they do not know yet
+  const open = ask.show || r.pub, names = (ids) => list(ids.filter(f => !open || f.startsWith("@") || all.find(q => q.id === f)?.pub).map(f => foeName(scene, f)).filter(Boolean)), day = realDay(), extra = {}; let line = SAYS[state], over = STATES[state], W;
+  if (state === "war") { const against = names(ask.against), by = names(ask.by); W = drawSides(all, id, ask.by, ask.against); line = `goes to war${against ? ` against ${against}` : ""}${by ? `, with ${by} at its side` : ""}`; }
+  else if (state === "peace") { const done = r.foes.length > 1 ? ask.foes : r.foes; if (!done.length && r.foes.length) return; W = makePeace(all, id, done, ask.together); const whom = names(done); line = r.state === "fallen" ? SAYS.risen : whom ? `makes peace with ${whom}` : SAYS.peace; over = "Peace"; }
+  else {
+    W = falls(all, id); const heir = others.find(q => q.id === ask.heir);
+    if (heir) { const a = cellsOf(scene, r), b = cellsOf(scene, heir).slice(); for (let i = 0; i < b.length; i++) b[i] |= a[i]; extra[heir.id] = { cells: pack(b) }; extra[id] = { cells: "", at: r.at }; line = `is no more${names([heir.id]) ? `: its land goes to ${heir.name}` : ""}`; }
   }
+  const up = {}, key = (q) => JSON.stringify([q.state, [...q.foes].sort(), [...q.allies].sort()]);
+  for (const q of all) { const n = W.get(q.id); if (key(n) === key(q)) continue; up[`flags.${MODULE_ID}.realms.${q.id}.log`] = [...(q.log ?? []).filter(x => x[0] < day), n.state === "war" ? [day, "war", [...n.foes], [...n.allies]] : [day, n.state]]; }
   if (ask.show) await tellMoment({ kind: "note", u: r.at?.[0] ?? null, v: r.at?.[1] ?? null, name: r.name, sub: ask.sub || line, over }, scene);
-  const up = {}; for (const [k, log] of logs) up[`flags.${MODULE_ID}.realms.${k}.log`] = log; for (const [k, ch] of Object.entries(extra)) for (const [f, v] of Object.entries(ch)) up[`flags.${MODULE_ID}.realms.${k}.${f}`] = v; if (ask.show) up[`flags.${MODULE_ID}.realms.${id}.pub`] = true; await scene.update(up);
-  await (await import("./chronicle.js")).addEvent(scene, { realm: id, name: r.name, sub: ask.sub || line, u: r.at?.[0] ?? null, v: r.at?.[1] ?? null, pub: ask.show || r.pub }); if (ask.show) await momentOver();
+  for (const [k, ch] of Object.entries(extra)) for (const [f, v] of Object.entries(ch)) up[`flags.${MODULE_ID}.realms.${k}.${f}`] = v; if (ask.show) up[`flags.${MODULE_ID}.realms.${id}.pub`] = true; await scene.update(up);
+  await (await import("./chronicle.js")).addEvent(scene, { realm: id, name: r.name, sub: ask.sub || line, u: r.at?.[0] ?? null, v: r.at?.[1] ?? null, pub: open }); if (ask.show) await momentOver();
 }
 
 /* ---------------------------------------------------------------- the land in its colour */

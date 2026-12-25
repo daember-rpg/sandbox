@@ -7,7 +7,7 @@ import { shipsOf, saveShip, CRAFT } from "../ships.js";
 
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const act = (what, id, label) => `<button type="button" class="ts-btn" data-s="world-${what}" data-id="${esc(id)}">${label}</button>`;
-const NEXT = { peace: [["war", "War"], ["fallen", "Falls"]], war: [["war", "Enemies"], ["peace", "Peace"], ["fallen", "Falls"]], fallen: [["peace", "Rises again"]] };
+const NEXT = { peace: [["war", "War"], ["fallen", "Falls"]], war: [["war", "Sides"], ["peace", "Peace"], ["fallen", "Falls"]], fallen: [["peace", "Rises again"]] };
 
 function page(scene) {
   if (!scene) return `<p class="ts-muted">There is no world map yet.</p>`; const R = realmsOf(scene), S = shipsOf(scene).filter(s => !CRAFT[s.kind]?.ship);
