@@ -40,13 +40,13 @@ export function registerMomentSettings() {
 
 const quote = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 /** GM: ask before something big, with the choice to play it for everyone and the line read under the name (`sub`: what it would say). → { show, sub } or null */
-export async function askToShow(title, html, show = true, sub = null) {
+export async function askToShow(title, html, show = true, sub = null, { hint = "nothing", read = null } = {}) {
   if (lens && !practising()) return { show: false };                  // painting a stage of the future: nobody watches that
   return foundry.applications.api.DialogV2.wait({
     window: { title }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
-    content: `${html}<label class="ts-check"><input type="checkbox" name="show" ${show ? "checked" : ""}> Everyone watches it happen on the map</label>${sub === null ? "" : `<label class="ts-moment-sub">Under the name <input type="text" name="sub" maxlength="120" value="${quote(sub)}" placeholder="nothing"></label>`}`,
+    content: `${html}<label class="ts-check"><input type="checkbox" name="show" ${show ? "checked" : ""}> Everyone watches it happen on the map</label>${sub === null ? "" : `<label class="ts-moment-sub">Under the name <input type="text" name="sub" maxlength="120" value="${quote(sub)}" placeholder="${quote(hint)}"></label>`}`,
     buttons: [
-      { action: "yes", label: "Do it", icon: "fa-solid fa-check", default: true, callback: (_e, b) => ({ show: b.form.elements.show.checked, ...(sub === null ? {} : { sub: b.form.elements.sub.value.trim() }) }) },
+      { action: "yes", label: "Do it", icon: "fa-solid fa-check", default: true, callback: (_e, b) => ({ ...(read?.(b.form) ?? {}), show: b.form.elements.show.checked, ...(sub === null ? {} : { sub: b.form.elements.sub.value.trim() }) }) },
       { action: "no", label: "Not yet", icon: "fa-solid fa-xmark", callback: () => null }
     ], rejectClose: false
   }).then(r => (r && typeof r === "object") ? r : null).catch(() => null);

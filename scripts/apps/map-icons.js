@@ -31,18 +31,32 @@ function sheet(key, w, h, at, draw) {
 const shade = (x, blur, y = 2, a = .55) => { const r = RES(); x.shadowColor = `rgba(10,6,4,${a})`; x.shadowBlur = blur * r; x.shadowOffsetY = y * r; }, bare = (x) => { x.shadowColor = "transparent"; };
 const disc = (x, cx, cy, r, fill, edge, w = 2) => { shade(x, 6); x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fillStyle = edge; x.fill(); bare(x); x.beginPath(); x.arc(cx, cy, r - w, 0, 7); x.fillStyle = fill; x.fill(); };
 const grey = (c) => { const n = parseInt(String(c).replace("#", "").slice(0, 6), 16) || 0, l = Math.round(((n >> 16 & 255) * .21 + (n >> 8 & 255) * .72 + (n & 255) * .07) * .75); return `rgb(${l},${l},${l})`; };
+export const PATTERNS = { plain: "Plain", pale: "Halved", fess: "Halved across", band: "Band", cross: "Cross", bend: "Diagonal", chevron: "Chevron", stripes: "Stripes" };
+/** The second colour, over a cloth that reaches from (-15, -19) to (15, 21). */
+function weave(x, pattern) {
+  const box = (...a) => x.fillRect(...a), poly = (...P) => { x.beginPath(); P.forEach((q, i) => x[i ? "lineTo" : "moveTo"](...q)); x.closePath(); x.fill(); };
+  if (pattern === "pale") box(0, -19, 15, 40); else if (pattern === "fess") box(-15, -1, 30, 22); else if (pattern === "band") box(-15, -9, 30, 11); else if (pattern === "cross") { box(-4, -19, 8, 40); box(-15, -8, 30, 8); }
+  else if (pattern === "bend") poly([-15, -19], [-7, -19], [15, 9], [15, 19], [-15, -9]); else if (pattern === "chevron") poly([-15, 9], [0, -7], [15, 9], [15, 19], [0, 3], [-15, 19]); else if (pattern === "stripes") for (const k of [-9, 3]) box(k, -19, 6, 40);
+}
+/** The same banner as a picture for the page. */
+const arms = new Map();
+export function bannerURL(q) { const k = JSON.stringify([q.color, q.color2, q.pattern, q.icon, q.state]); if (arms.has(k)) return arms.get(k); const c = document.createElement("canvas"); c.width = 192; c.height = 216; const x = c.getContext("2d"); x.scale(4, 4); x.translate(24, 26); hang(x, q, 4); const u = c.toDataURL(); if (glyph(q.icon).c) arms.set(k, u); return u; }
+function hang(x, q) {
+  const dead = q.state === "fallen", cut = dead ? [[0, 0], [1, 0], [1, .62], [.78, .70], [.82, .92], [.55, .74], [.34, .88], [.26, .66], [0, .80]] : [[0, 0], [1, 0], [1, 1], [.5, .78], [0, 1]];
+  const path = (g = 0) => { x.beginPath(); cut.forEach(([a, b], i) => x[i ? "lineTo" : "moveTo"](-15 + a * 30 + (a < .5 ? -g : a > .5 ? g : 0), -19 + b * 40 + (b > .3 ? g : 0))); x.closePath(); }, ink = (c) => dead ? grey(c) : c;
+  if (q.ring) { path(3); x.fillStyle = "#f3c27a"; x.fill(); } shade(x, 4); path(); x.fillStyle = ink(q.color); x.fill(); bare(x);
+  x.save(); path(); x.clip(); x.fillStyle = ink(q.color2 ?? "#e8d9b5"); weave(x, q.pattern); x.restore();
+  const g = x.createLinearGradient(-15, 0, 15, 0); g.addColorStop(0, "rgba(0,0,0,.28)"); g.addColorStop(.45, "rgba(255,255,255,.12)"); g.addColorStop(1, "rgba(0,0,0,.22)"); path(); x.fillStyle = g; x.fill();
+  shade(x, 2, 1, .4); x.beginPath(); x.roundRect(-18, -21, 36, 4, 2); x.fillStyle = "#5a3b22"; x.fill(); bare(x); x.save(); x.shadowColor = "rgba(20,12,8,.9)"; x.shadowBlur = 5; letter(x, q.icon, 15, [0, -4], dead ? "#bdb6a8" : "#fbf1da"); x.restore();
+}
 const SHAPES = {
   /** An entry of the Chronicle: a round seal, on its spot. */
   pin: (q) => sheet(`pin|${q.icon}|${!!q.ring}`, 56, 56, [28, 28], (x) => { if (q.ring) { x.beginPath(); x.arc(0, 0, 18, 0, 7); x.fillStyle = "#f3c27a"; x.fill(); } disc(x, 0, 0, 15, "#7a3f27", "#ecd9ad"); letter(x, q.icon, 13, [0, 0], "#f6e8c6"); }),
   /** A mark or a rumour: a small medal on a stem. */
   mark: (q) => sheet(`mark|${q.icon}|${q.color}|${!!q.hid}`, 48, 56, [24, 44], (x) => { x.fillStyle = q.color; x.fillRect(-1, -8, 2, 9); if (q.hid) x.setLineDash([3, 2.5]); disc(x, 0, -20, 13, "#2b2622", q.hid ? "#2b2622" : q.color); if (q.hid) { x.beginPath(); x.arc(0, -20, 12, 0, 7); x.strokeStyle = q.color; x.lineWidth = 2; x.stroke(); x.setLineDash([]); } letter(x, q.icon, 12, [0, -20], q.color); }),
   /** A kingdom's banner, whole or torn. */
-  banner: (q) => sheet(`banner|${q.icon}|${q.color}|${q.state}|${!!q.ring}`, 64, 72, [32, 34], (x) => {
-    const cut = q.state === "fallen" ? [[0, 0], [1, 0], [1, .62], [.78, .70], [.82, .92], [.55, .74], [.34, .88], [.26, .66], [0, .80]] : [[0, 0], [1, 0], [1, 1], [.5, .78], [0, 1]];
-    const path = (g = 0) => { x.beginPath(); cut.forEach(([a, b], i) => x[i ? "lineTo" : "moveTo"](-15 + a * 30 + (a < .5 ? -g : a > .5 ? g : 0), -19 + b * 40 + (b > .3 ? g : 0))); x.closePath(); };
-    if (q.ring) { path(3); x.fillStyle = "#f3c27a"; x.fill(); } shade(x, 4); path(); x.fillStyle = q.state === "fallen" ? grey(q.color) : q.color; x.fill(); bare(x);
-    const g = x.createLinearGradient(-15, 0, 15, 0); g.addColorStop(0, "rgba(0,0,0,.28)"); g.addColorStop(.45, "rgba(255,255,255,.12)"); g.addColorStop(1, "rgba(0,0,0,.22)"); path(); x.fillStyle = g; x.fill();
-    shade(x, 2, 1, .4); x.beginPath(); x.roundRect(-18, -21, 36, 4, 2); x.fillStyle = "#5a3b22"; x.fill(); bare(x); letter(x, q.icon, 14, [0, -4], q.state === "fallen" ? "#bdb6a8" : "#f6ead0");
+  banner: (q) => sheet(`banner|${q.icon}|${q.color}|${q.color2}|${q.pattern}|${q.state}|${!!q.ring}`, 64, 72, [32, 34], (x) => {
+    hang(x, q);
     if (q.state === "war") { x.beginPath(); x.arc(15, -19, 9, 0, 7); x.fillStyle = "#a92f20"; x.fill(); letter(x, "fa-khanda", 10, [15, -19], "#fff3dc"); }
   })
 };
@@ -86,4 +100,4 @@ let asked = false;
 function fonts() { if (asked || !document.fonts?.load) return; asked = true; const fa = glyph("fa-feather"); Promise.allSettled([`700 14px ${TITLE}`, `italic 13px ${TEXT}`, fa.font.replace("%", 14)].map((f, i) => document.fonts.load(f, i === 2 ? fa.c || "A" : "A"))).then(() => { cache.clear(); glyphs.clear(); for (const [n, g] of [...groups]) drawIcons(n, g.items, g.size); }); }
 Hooks.on("canvasReady", () => { eye = ""; stand(); });
 Hooks.on("canvasTearDown", () => { for (const n of [...groups.keys()]) clearIcons(n); if (root && !root.destroyed) root.destroy({ children: true }); root = null; });
-Hooks.on("canvasPan", () => lookAgain(true));
+Hooks.on("canvasPan", () => lookAgain());

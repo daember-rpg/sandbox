@@ -1,18 +1,19 @@
+<div class="ts-carto-all">
 <div class="ts-carto-body">
   {{#if staging}}
   <div class="ts-carto-staging"><p><i class="fa-solid fa-hourglass-half"></i> You are painting the future. The map of today stays as it is, and your players see nothing.</p>
     <button type="button" class="ts-carto-small" data-action="stageDone"><i class="fa-solid fa-check"></i> Done painting</button></div>
   {{/if}}
-  <div class="ts-carto-tools">
+  {{#each groups}}
+  <div class="ts-carto-group"><h3>{{label}}</h3><div class="ts-carto-tools">
     {{#each tools}}
-    <button type="button" class="{{#if active}}active{{/if}}" data-action="tool" data-tool="{{id}}" data-tooltip="{{label}}">
-      <i class="{{icon}}"></i><span>{{label}}</span>
-    </button>
+    <button type="button" class="{{#if active}}active{{/if}}" data-action="tool" data-tool="{{id}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}"><i class="{{icon}}"></i><span>{{label}}</span></button>
     {{/each}}
-  </div>
+  </div></div>
+  {{/each}}
+  {{#unless staging}}{{#if painted}}{{#if general}}<button type="button" class="ts-carto-small on" data-action="atelier"><i class="fa-solid fa-palette"></i> Atelier: mountains, forests, coast, ground</button>{{/if}}{{/if}}{{/unless}}
 
-  <div class="ts-carto-width"><i class="fa-solid fa-arrows-left-right"></i> This map is <b>{{width}}</b> wide{{#if sizeable}} <button type="button" data-action="mapSize">Change</button>{{/if}}</div>
-  <p class="ts-carto-hint">{{hint}}</p>
+  <p class="ts-carto-hint">{{hint}}{{#if tips}} <i class="fa-solid fa-circle-info" data-tooltip="{{tips}}" tabindex="0" aria-label="{{tips}}"></i>{{/if}}</p>
 
   {{#if isPlace}}
   {{#if selected}}<p class="ts-carto-note"><i class="fa-solid fa-object-group"></i> {{selected}} selected — drag one to move them all, Alt-drag to copy, Delete to remove.</p>{{/if}}
@@ -26,6 +27,7 @@
   <label class="ts-atelier-zoom">Shown <select name="namesZoom">{{#if mixed}}<option value="" selected>Mixed</option>{{/if}}{{#each zooms}}<option value="{{id}}" {{#if on}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
   <div class="ts-carto-foot"><button type="button" class="ts-carto-small" data-action="evenNames"><i class="fa-solid fa-equals"></i> Names all one size</button></div>
   {{else}}<button type="button" class="ts-carto-small" data-action="allNames"><i class="fa-solid fa-object-group"></i> Select every name</button>{{/if}}
+  <button type="button" class="ts-carto-small" data-action="gazetteer" data-tooltip="Every place on this map"><i class="fa-solid fa-book-atlas"></i> Gazetteer</button>
   {{/if}}
 
   {{#if isStroke}}
@@ -37,8 +39,15 @@
   {{/if}}
 
   {{#if isRealm}}
-  <button type="button" class="ts-carto-small" data-action="newRealm"><i class="fa-solid fa-draw-polygon"></i> Draw a new kingdom</button>
-  {{#if realms.length}}<div class="ts-carto-list">{{#each realms}}<button type="button" data-action="openMark" data-id="{{id}}"><i class="fa-solid fa-{{emblem}}" style="color:{{color}}"></i><span><b>{{name}}</b><small>{{says}}</small></span></button>{{/each}}</div>{{/if}}
+  <button type="button" class="ts-carto-small {{#if waiting}}on{{/if}}" data-action="newRealm"><i class="fa-solid fa-plus"></i> {{#if waiting}}Click its capital on the map…{{else}}New kingdom{{/if}}</button>
+  {{#if realm}}<div class="ts-carto-section"><h3>The land of {{realm.name}}</h3>
+    <div class="ts-carto-seg"><button type="button" class="{{#unless realm.erase}}active{{/unless}}" data-action="realmMode" data-m="paint">Paint</button><button type="button" class="{{#if realm.erase}}active{{/if}}" data-action="realmMode" data-m="erase">Rub out</button></div>
+    <label class="ts-carto-slider">Brush <input type="range" name="realmSize" min="12" max="160" step="2" value="{{realm.size}}"><span>{{realm.size}}</span></label>
+    {{#if realm.seed}}<label class="ts-carto-slider">Reaches <input type="range" name="realmReach" min="20" max="{{realm.most}}" step="10" value="{{realm.seed.km}}"><span>{{realm.seed.km}} km</span></label>{{/if}}
+    <label class="ts-carto-check"><input type="checkbox" name="realmTake" {{#if realm.take}}checked{{/if}}> May take land from other kingdoms</label></div>{{/if}}
+  {{#if realms.length}}<div class="ts-carto-realms">{{#each realms}}<div class="{{#if on}}on{{/if}}"><button type="button" data-action="realmPick" data-id="{{id}}"><img src="{{img}}" alt=""><span><b>{{name}}</b><small>{{says}}</small></span></button>
+    <button type="button" class="ts-carto-ic" data-action="realmEye" data-id="{{id}}" data-tooltip="{{#if pub}}Your players see it{{else}}Only you see it{{/if}}" aria-label="{{#if pub}}Hide from the players{{else}}Show to the players{{/if}}"><i class="fa-solid {{#if pub}}fa-eye{{else}}fa-eye-slash{{/if}}"></i></button><button type="button" class="ts-carto-ic" data-action="realmCard" data-id="{{id}}" data-tooltip="Its card: banner, capital, deities, war" aria-label="Open its card"><i class="fa-solid fa-pen"></i></button></div>{{/each}}</div>{{/if}}
+  {{#if realms.length}}<button type="button" class="ts-carto-small" data-action="shareOut" data-tooltip="Every piece of land without a lord goes to the nearest kingdom"><i class="fa-solid fa-puzzle-piece"></i> Share out the free land</button>{{/if}}
   {{/if}}
   {{#if isSea}}
   <div class="ts-carto-crafts">{{#each crafts}}<button type="button" data-action="craft" data-kind="{{id}}"><i class="fa-solid {{icon}}"></i><span>{{label}}</span></button>{{/each}}</div>
@@ -79,8 +88,6 @@
   {{/if}}
 
   {{#unless staging}}
-  {{#if painted}}<button type="button" class="ts-carto-small on" data-action="atelier"><i class="fa-solid fa-palette"></i> Atelier: mountains, forests, coast, ground</button>{{/if}}
-  <button type="button" class="ts-carto-small" data-action="guide"><i class="fa-solid fa-circle-question"></i> Show me how</button>
   {{#if aboutDark}}<div class="ts-carto-section">
     <h3>Corruption on this map</h3>
     {{#if world}}<p class="ts-carto-note"><i class="fa-solid fa-link"></i> This is an area of <b>{{world.name}}</b>{{#if world.corrupt}} and shows its corruption{{/if}}. What you paint or heal here changes both maps.</p>{{/if}}
@@ -114,17 +121,24 @@
 
   {{/unless}}
 
+  {{#unless staging}}{{#if general}}
+  <div class="ts-carto-section"><h3>This map <small>{{width}} wide{{#if sizeable}} · <button type="button" class="ts-carto-textlink" data-action="mapSize">change</button>{{/if}}</small></h3>
   <div class="ts-carto-foot">
-    {{#unless staging}}
     <button type="button" class="ts-carto-small" data-action="gazetteer" data-tooltip="Every place on this map"><i class="fa-solid fa-book-atlas"></i> Gazetteer</button>
-    <button type="button" class="ts-carto-small {{#if asPlayer}}on{{/if}}" data-action="playerView" data-tooltip="See the map exactly as your players do" aria-pressed="{{#if asPlayer}}true{{else}}false{{/if}}"><i class="fa-solid fa-user"></i> Player view</button>
     <button type="button" class="ts-carto-small" data-action="setup" data-tooltip="How this map is read: land and sea, size, climate"><i class="fa-solid fa-earth-europe"></i> Map setup</button>
     <button type="button" class="ts-carto-small" data-action="copy" data-tooltip="Copy what is drawn here to another scene, or move the whole campaign to a painted map"><i class="fa-solid fa-copy"></i> Copy or move</button>
-    {{/unless}}
-    <button type="button" class="ts-carto-small" data-action="undo" {{#unless canUndo}}disabled{{/unless}}><i class="fa-solid fa-rotate-left"></i> Undo</button>
-    {{#unless staging}}<button type="button" class="ts-carto-small" data-action="exportImage" data-tooltip="Download the map as it looks now, as a PNG"><i class="fa-solid fa-download"></i> Export image</button>
-    <button type="button" class="ts-carto-small ts-carto-wide" data-action="chronicle" data-tooltip="Look back at the campaign, and paint the plague's coming stages (Shift+T)"><i class="fa-solid fa-timeline"></i> Chronicle</button>
-    <button type="button" class="ts-carto-small ts-carto-wide" data-action="session" data-tooltip="Days, rumours, the party's trail, kingdoms and ships (Shift+B)"><i class="fa-solid fa-dice-d20"></i> Session bar</button>
-    {{#unless painted}}<button type="button" class="ts-carto-small ts-carto-wide" data-action="paintedNew" data-tooltip="A new scene: Tarlan built from pieces you can move"><i class="fa-solid fa-palette"></i> Try the painted map</button>{{/unless}}{{/unless}}
-  </div>
+    <button type="button" class="ts-carto-small" data-action="exportImage" data-tooltip="Download the map as it looks now, as a PNG"><i class="fa-solid fa-download"></i> Export image</button>
+    {{#unless painted}}<button type="button" class="ts-carto-small ts-carto-wide" data-action="paintedNew" data-tooltip="A new scene: Tarlan built from pieces you can move"><i class="fa-solid fa-palette"></i> Try the painted map</button>{{/unless}}
+  </div></div>
+  {{/if}}{{/unless}}
+</div>
+<nav class="ts-carto-bar" aria-label="Cartographer">
+  <button type="button" data-action="undo" {{#unless canUndo}}disabled{{/unless}}><i class="fa-solid fa-rotate-left"></i><span>Undo</span></button>
+  {{#unless staging}}
+  <button type="button" class="{{#if asPlayer}}on{{/if}}" data-action="playerView" data-tooltip="See the map exactly as your players do" aria-pressed="{{#if asPlayer}}true{{else}}false{{/if}}"><i class="fa-solid fa-user"></i><span>As player</span></button>
+  <button type="button" data-action="chronicle" data-tooltip="The campaign's past and what is to come (Shift+T)"><i class="fa-solid fa-timeline"></i><span>Chronicle</span></button>
+  <button type="button" data-action="session" data-tooltip="Everything you need while you play (Shift+B)"><i class="fa-solid fa-dice-d20"></i><span>Session</span></button>
+  <button type="button" data-action="guide"><i class="fa-solid fa-circle-question"></i><span>Help</span></button>
+  {{/unless}}
+</nav>
 </div>

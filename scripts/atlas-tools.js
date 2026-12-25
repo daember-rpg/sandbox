@@ -685,7 +685,7 @@ export function registerCartoInput() {
   window.addEventListener("keydown", (e) => {
     if (!carto.tool || !game.user.isGM) return;
     if (e.target?.closest?.("input, textarea, [contenteditable]")) return;
-    if (e.key === "Escape") { drawing = null; clearPreview(); if (selection.size) select([]); else setCartoTool(null); }
+    if (e.key === "Escape" && !document.querySelector(".ts-mark-card")) { drawing = null; clearPreview(); if (selection.size) select([]); else setCartoTool(null); }
     else if ((e.key === "Delete" || e.key === "Backspace") && carto.tool === "place" && selection.size) { e.preventDefault(); e.stopPropagation(); deleteSelected(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.stopPropagation(); undoLast(); }
     else if (e.key === "[" || e.key === "]") { carto.brush = Math.max(10, Math.min(300, carto.brush * (e.key === "]" ? 1.2 : 1 / 1.2))); emit(); }

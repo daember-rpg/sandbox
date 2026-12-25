@@ -13,7 +13,8 @@ import { isMapScene } from "./calibration.js";
 import { armPin, armed, placeAt, toScreen } from "./apps/chronicle-pins.js";
 import { onCamera, drawIcons, moveIcon, clearIcons, bindIcons } from "./apps/map-icons.js";
 import { shipsOf, saveShip, changeRoute, atSea, CRAFT } from "./ships.js";
-import { visibleRealms, saveRealm, setState, drawBorder, LINES, STATES, EMBLEMS, COLORS } from "./realms.js";
+import { visibleRealms, saveRealm, saysOf, LINES, COLORS } from "./realms.js";
+import { realmCard } from "./apps/realm-card.js";
 
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const flag = (d, k) => d?.flags?.[MODULE_ID]?.[k] ?? null;
@@ -60,7 +61,7 @@ export function drawMarks() {
   looks = new Map(list.map(q => [q.id, lookOf(q)]));
   box.innerHTML = list.map(q => `<button type="button" class="ts-mark ts-${q.kind === "realm" ? "banner" : q.kind} ${q.kind === "realm" || q.kind === "rumour" ? esc(q.state) : ""}" data-id="${esc(q.id)}" aria-label="${esc(looks.get(q.id).label.b)}, ${esc(looks.get(q.id).label.small)}"></button>`).join("");
   paint();
-  settle();
+  settle(); card?.refill?.();
 }
 let looks = new Map(), news = new Map();
 /** What the Chronicle has to say of a kingdom stands at its banner: id → { sub, open, sel }. */
@@ -70,7 +71,7 @@ export function bannerOf(e) { return list.find(q => q.kind === "realm" && (e.rea
 /** How it is drawn, and its words. */
 function lookOf(q) {
   const up = (b, small, from = 42) => ({ b, small, side: "up", from }), hid = q.kind === "mark" ? q.hide : !q.pub, base = { hid, alpha: hid ? .6 : 1 };
-  if (q.kind === "realm") { const n = news.get(q.id); return { ...base, shape: "banner", icon: `fa-${q.emblem ?? "crown"}`, color: q.color, state: q.state, ring: n?.sel, open: n?.open, label: { b: q.name, small: `${n?.open && n.sub ? n.sub : STATES[q.state]}${q.pub ? "" : " · only you see it"}`, side: "right", from: 26 } }; }
+  if (q.kind === "realm") { const n = news.get(q.id); return { ...base, shape: "banner", icon: `fa-${q.emblem ?? "crown"}`, color: q.color, color2: q.color2, pattern: q.pattern, state: q.state, ring: n?.sel, open: n?.open, label: { b: q.name, small: `${n?.open && n.sub ? n.sub : saysOf(homeScene(), q)}${q.pub ? "" : " · only you see it"}`, side: "right", from: 26 } }; }
   if (q.kind === "buoy") return { ...base, shape: "mark", icon: CRAFT[q.craft]?.icon, color: "#9fd0dc", label: up(q.name, q.pub ? "Click to change it" : "Only you see it") };
   if (q.kind === "mark") return { ...base, shape: "mark", icon: `fa-${ICONS[q.icon] ? q.icon : "location-dot"}`, color: q.tint, label: up(q.text || ICONS[q.icon] || "Here", q.who) };
   return { ...base, shape: "mark", icon: "fa-question", color: "#e8d9b5", sway: true, label: up(q.name, q.pub ? "They say…" : "Only you know") };
@@ -81,7 +82,6 @@ function paint() { const A = area(homeScene()); drawIcons("marks", list.map(q =>
 function settle() {
   if (!box || !canvas?.ready) return; const A = area(homeScene()), k = size();
   for (const b of box.children) { const e = list.find(q => q.id === b.dataset.id); if (!e || drag === b) continue; const at = spot(e, A); b.style.display = at ? "" : "none"; if (!at) continue; const p = toScreen(at); b.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${k.toFixed(3)})`; }
-  if (card?.dataset.id && !card.contains(document.activeElement)) shut();
 }
 /** Take things off the map in one go: marks, rumours, the trail, kingdoms, what is at sea. */
 export async function sweepMap(scene, pick) {
@@ -116,19 +116,8 @@ function open(q, near) {
 }
 /** A kingdom's own card. */
 function openRealm(q, near) {
-  shut(); const gm = game.user.isGM, home = homeScene(); card = document.createElement("form"); card.className = "tarlan-sandbox embermark ts-mark-card ts-realm-card"; card.dataset.id = q.id;
-  card.innerHTML = !gm ? `<b>${esc(q.name)}</b><small>${STATES[q.state]}</small>${q.text ? `<p>${esc(q.text)}</p>` : ""}` : `<input type="text" name="name" maxlength="60" value="${esc(q.name)}" aria-label="Name of the kingdom"><textarea name="text" rows="2" maxlength="400" placeholder="What your players know of it" aria-label="What your players know of it">${esc(q.text)}</textarea>
-    <div class="ts-realm-colors">${COLORS.map(c => `<button type="button" data-c="${c}" class="${q.color === c ? "on" : ""}" style="background:${c}" aria-label="Colour ${c}"></button>`).join("")}<input type="color" name="color" value="${esc(q.color)}" aria-label="Another colour"></div>
-    <div class="ts-mark-icons">${EMBLEMS.map(i => `<button type="button" data-e="${i}" class="${q.emblem === i ? "on" : ""}" aria-label="${i}"><i class="fa-solid fa-${i}"></i></button>`).join("")}</div>
-    <div class="ts-seg">${Object.entries(STATES).map(([k, l]) => `<button type="button" data-w="${k}" class="${q.state === k ? "active" : ""}">${l}</button>`).join("")}</div>
-    <label class="ts-check"><input type="checkbox" name="pub" ${q.pub ? "checked" : ""}> Your players see it</label>
-    <div class="ts-ses-row"><button type="submit" class="ts-btn">Keep</button><button type="button" class="ts-btn" data-r="border">Borders</button><button type="button" class="ts-btn danger" data-r="del">Remove</button></div>`;
-  document.body.append(card); card.style.left = `${Math.max(8, Math.min(innerWidth - card.offsetWidth - 8, near.right + 10))}px`; card.style.top = `${Math.max(8, Math.min(innerHeight - card.offsetHeight - 8, near.top - 10))}px`; if (!gm) return;
-  const f = card.elements, keep = () => saveRealm(home, q.id, { name: f.name.value.trim() || q.name, text: f.text.value.trim(), color: f.color.value, emblem: card.querySelector("[data-e].on")?.dataset.e ?? q.emblem, pub: f.pub.checked });
-  const pick = (sel, el) => card.querySelectorAll(sel).forEach(x => x.classList.toggle("on", x === el)); f.color.addEventListener("input", () => pick("[data-c]", null));
-  card.addEventListener("submit", async (e) => { e.preventDefault(); await keep(); shut(); });
-  card.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b) return; const { c, e: em, w, r } = b.dataset; if (c) { f.color.value = c; return pick("[data-c]", b); } if (em) return pick("[data-e]", b);
-    if (w) { await keep(); shut(); return setState(home, q.id, w); } if (r === "border") { await keep(); shut(); return drawBorder(home, q.id); } if (r === "del") { shut(); await saveRealm(home, q.id, null); } });
+  shut(); const fit = (c) => { if (!c.isConnected) return; const w = c.offsetWidth, h = c.offsetHeight; c.style.left = `${near.right + 10 + w < innerWidth - 8 ? near.right + 10 : Math.max(8, near.left - w - 10)}px`; c.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, near.top - 20))}px`; };
+  card = realmCard(q, { shut, fit }); document.body.append(card); fit(card);
 }
 /** A ship's or a creature's card. */
 function openShip(q, near) {
@@ -161,5 +150,5 @@ export function registerMarks() {
   game.keybindings.register(MODULE_ID, "newMark", { name: "Leave a mark on the map (Tarlan Sandbox)", editable: [{ key: "KeyN", modifiers: ["Shift"] }], onDown: () => { if (!isMapScene()) return false; newMark(); return true; } });
   window.addEventListener("keydown", (e) => { if (e.key !== "Escape" || !(sign || card)) return; e.preventDefault(); e.stopImmediatePropagation(); if (armed() === "spot") armPin(null); hint(null); shut(); }, true);
   window.addEventListener("pointerdown", (e) => { if (card && !card.contains(e.target) && !e.target.closest?.(".ts-mark")) shut(); }, true);
-  onCamera(settle); Hooks.on("updateUser", (_u, ch) => { if (ch.flags?.[MODULE_ID]?.marks) drawMarks(); });
+  onCamera(() => { settle(); if (card?.dataset.id && !card.contains(document.activeElement)) shut(); }); Hooks.on("updateUser", (_u, ch) => { if (ch.flags?.[MODULE_ID]?.marks) drawMarks(); });
 }

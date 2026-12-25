@@ -22,9 +22,9 @@ const count = (k) => atlasOf()[k].length;
 const LESSONS = [
   { id: "start", icon: "fa-compass", title: "Finding your way", about: "Where everything is", practice: true, steps: [
     { title: "The feather", text: "Everything you draw starts in the <b>Cartographer</b>. Open it with the feather in the Token controls, or press <b>Shift+M</b>.", target: control("cartographer"), done: () => !!document.querySelector(CARTO), help: () => Cartographer.show() },
-    { title: "Your tools", text: "Pick one, then work on the map. Click it again to put it down. The line below always says what the tool does.", target: ".ts-carto .ts-carto-tools" },
+    { title: "Your tools", text: "Pick one, then work on the map. Click it again to put it down. The line below them always says what the tool does.", target: ".ts-carto .ts-carto-group" },
     { title: "Nothing is final", text: "<b>Undo</b>, or Ctrl+Z, takes back your last steps.", target: '.ts-carto [data-action="undo"]' },
-    { title: "See what they see", text: "Turn on <b>Player view</b> to check what is still secret. Click it again to come back.", target: '.ts-carto [data-action="playerView"]', done: () => view.asPlayer, help: () => togglePlayerView() },
+    { title: "See what they see", text: "Turn on <b>As player</b> to check what is still secret. Click it again to come back.", target: '.ts-carto [data-action="playerView"]', done: () => view.asPlayer, help: () => togglePlayerView() },
     { title: "Back to your own eyes", text: "Turn it off again.", target: '.ts-carto [data-action="playerView"]', done: () => !view.asPlayer, help: () => togglePlayerView() }
   ] },
   { id: "places", icon: "fa-location-dot", title: "Towns and names", about: "Put a place on the map", practice: true, steps: [
