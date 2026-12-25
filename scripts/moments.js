@@ -91,6 +91,7 @@ export function onMoment(scene, m = scene.getFlag(MODULE_ID, FLAG)) {
   seen = m.id;
   if (m.kind === "chronicle") return void import("./apps/chronicle-bar.js").then(C => C.perform());
   if (m.kind === "recap") return void import("./recap.js").then(R => R.playRecap(scene, m));
+  if (m.kind === "journey") return void import("./trail.js").then(T => T.playJourney(scene));
   const kind = KINDS[m.kind]; if (!kind) return;
   let { u, v } = m, frac = m.r;
   // an entry with no place, or one beyond the edge of this area map: the words alone, the view stays where it is

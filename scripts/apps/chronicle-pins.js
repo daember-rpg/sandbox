@@ -9,7 +9,8 @@ let box = null, list = [], opts = {}, home = null, arm = null, drag = null;
 const area = () => home && canvas.scene?.id !== home.id ? worldOf()?.area ?? null : null;
 const toScreen = (p) => canvas.stage.worldTransform.apply(new PIXI.Point(p.x, p.y));
 /** A point on the screen → where that is on the world map the Chronicle belongs to; null off the map. */
-function placeAt(x, y) {
+export function placeAt(x, y, scene = null) {
+  if (scene) home = scene;
   const { u, v } = toUV(canvas.canvasCoordinatesFromClient({ x, y })); if (u < 0 || v < 0 || u > 1 || v > 1) return null;
   const A = area(), q = A ? toWorldUV(A, u, v) : { u, v }; return { u: +q.u.toFixed(5), v: +q.v.toFixed(5) };
 }
@@ -49,6 +50,6 @@ export function armPin(id, done = null, scene = home) { arm = id ? { id, done } 
 window.addEventListener("pointerdown", (e) => {
   if (!arm || e.button !== 0 || e.target !== view()) return;
   const at = placeAt(e.clientX, e.clientY); e.preventDefault(); e.stopImmediatePropagation(); if (!at) return;
-  const done = arm.done; armPin(null); done?.(at);
+  const done = arm.done; armPin(null); done?.(at, e);
 }, { capture: true });
 Hooks.on("canvasPan", settle);

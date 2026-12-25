@@ -56,7 +56,7 @@ export async function assemble(scene, m = null, { stay = false, force = false } 
   if (!game.user.isGM || !scene || practising() || (!force && !setting("gather", true))) return;
   while (call) await call.over;
   if (!force && game.combat?.started && !there({ scene: scene.id })) { ui.notifications.info("A fight is on, so nobody is taken away from it. Whoever is at the map sees the scene."); return; }
-  const c = { id: foundry.utils.randomID(8), scene: scene.id, exact: ["chronicle", "recap"].includes(m?.kind) || stay, u: m?.u ?? null, v: m?.v ?? null, stay, phase: "call", at: Date.now() };
+  const c = { id: foundry.utils.randomID(8), scene: scene.id, exact: ["chronicle", "recap", "journey"].includes(m?.kind) || stay, u: m?.u ?? null, v: m?.v ?? null, stay, phase: "call", at: Date.now() };
   let done; const me = call = { c, now: false, mine: false, over: new Promise(r => { done = r; }) };
   try {
     const them = others(); if (them.length) await write("gather", c);

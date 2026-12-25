@@ -43,6 +43,9 @@ import { registerChronicle, chronicleOnly, story } from "./chronicle.js";
 import { registerBattle } from "./battle.js";
 import { registerGather, assemble } from "./gather.js";
 import { registerSessions, openRecap } from "./recap.js";
+import { registerTrail, drawTrail, teardownTrail } from "./trail.js";
+import { registerMarks, drawMarks, teardownMarks, newMark } from "./marks.js";
+import { registerPartyParts } from "./apps/session-party.js";
 import * as SessionBar from "./apps/session-bar.js";
 
 /** Exploration & travel (fog, party, routes, journeys, ports, encounters) can be switched off as a whole. */
@@ -75,6 +78,7 @@ Hooks.once("init", () => {
   registerGather();
   registerSessions();
   SessionBar.registerSessionBar();
+  registerTrail(); registerMarks(); registerPartyParts();
   Guide.registerGuide();
   game.keybindings.register(MODULE_ID, "openChronicle", {
     name: "Open the Chronicle (Tarlan Sandbox)", editable: [{ key: "KeyT", modifiers: ["Shift"] }],
@@ -153,7 +157,8 @@ Hooks.on("canvasReady", async () => {
   await ensureSharedView();
 });
 
-Hooks.on("canvasTearDown", () => { teardownTide(); stopPainter(); Atelier.hide(); Guide.stop(true); Chronicle.suspend(); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
+Hooks.on("tarlanSandbox.drawn", () => { drawTrail(); drawMarks(); });
+Hooks.on("canvasTearDown", () => { teardownTrail(); teardownMarks(); teardownTide(); stopPainter(); Atelier.hide(); Guide.stop(true); Chronicle.suspend(); MapSetup.shut(); teardownMoment(); teardownSeasons(); teardownCarto(); teardownPlaces(); if (explore()) overlay.teardown(); });
 Hooks.on("canvasPan", () => refreshZoom());
 Hooks.on("kronosDayChanged", async () => { await noteTodaysWeather(); applySeasons(); drawPlaces(); Cartographer.refresh(); checkDoom(); });
 
@@ -209,10 +214,14 @@ function seasonsOn(scene) {
   return f ?? !!transformFor(scene);
 }
 
+const OVER = ["trail", "rumours"];
 Hooks.on("updateScene", async (scene, changes) => {
   const moment = momentIn(changes);
   if (moment) { onMoment(scene); if (moment.only) return; }
   if (foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.chronicle`)) { Chronicle.refresh(); if (chronicleOnly(changes)) return; }
+  // the trail and the rumours lie over the map: it need not be painted again for them
+  const own = Object.keys(changes.flags?.[MODULE_ID] ?? {}); if (own.some(k => OVER.includes(k))) { drawTrail(); drawMarks(); }
+  if (own.length && own.every(k => OVER.includes(k)) && !Object.keys(changes).some(k => !["_id", "flags", "_stats"].includes(k))) return;
   if (scene.id !== canvas.scene?.id) {
     // the world map changed: an area map open right now follows its corruption
     if (!foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.atlas`) || !canvas.scene) return;
@@ -260,6 +269,9 @@ Hooks.on("getSceneControlButtons", (controls) => {
   if (hands?.tools && isMapScene()) hands.tools[`${MODULE_ID}-chronicle`] = {
     name: `${MODULE_ID}-chronicle`, title: "Chronicle — look back at the campaign (Shift+T)",
     icon: "fa-solid fa-timeline", order: Object.keys(hands.tools).length + 9, button: true, visible: true, onChange: () => Chronicle.toggle()
+  };
+  if (hands?.tools && isMapScene()) hands.tools[`${MODULE_ID}-mark`] = {
+    name: `${MODULE_ID}-mark`, title: "Leave a mark on the map (Shift+N)", icon: "fa-solid fa-map-pin", order: Object.keys(hands.tools).length + 9, button: true, visible: true, onChange: () => newMark()
   };
   if (!game.user.isGM) return;
   if (hands?.tools) hands.tools[`${MODULE_ID}-session`] = {

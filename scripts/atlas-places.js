@@ -101,7 +101,7 @@ export async function drawPlaces() {
   for (const ch of root.removeChildren()) ch.destroy({ children: true });
   sprites.clear(); lordSprites.clear(); wardSprites.clear();
   const a = atlasOf();
-  refreshNight(a, blight); refreshClash();
+  refreshNight(a, blight); refreshClash(); Hooks.callAll("tarlanSandbox.drawn");
   root.alpha = a.opacity?.places ?? 1;
   if (!layerOn(a, "places")) return;
   drawLords(a);

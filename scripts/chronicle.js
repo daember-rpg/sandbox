@@ -321,7 +321,7 @@ export function registerChronicle() {
   Hooks.on("updateWorldTime", () => { const d = realDay(); if (d === last) return; const first = last === null, from = last; last = d; import("./apps/chronicle-bar.js").then(async C => { await C.newDay(from, d); if (!first || d) soon(); }); Hooks.callAll("tarlanSandbox.storyChanged"); });
   Hooks.on("updateScene", (_s, ch) => { const c = ch.flags?.[MODULE_ID]?.[FLAG]; if (c && ("events" in c)) Hooks.callAll("tarlanSandbox.storyChanged"); });
   Hooks.on("tarlanSandbox.moment", (m, scene) => {
-    if (["chronicle", "note", "recap"].includes(m.kind) || !m.name || !writer()) return;
+    if (["chronicle", "note", "recap", "journey"].includes(m.kind) || !m.name || !writer()) return;
     const w = worldOf(scene), at = w && Number.isFinite(m.u) ? toWorldUV(w.area, m.u, m.v) : m;
     addEvent(w?.scene ?? scene, { day: Number.isFinite(m.day) ? m.day : realDay(), kind: m.kind, name: m.name, sub: m.sub ?? "", u: at.u ?? null, v: at.v ?? null, img: m.img ?? null, pub: !m.hidden });
   });

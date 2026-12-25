@@ -782,3 +782,33 @@ body.ts-pin-arm canvas#board, body.ts-pin-arm canvas { cursor: crosshair !import
 #tarlan-sandbox-session .ts-ses-row { display: flex; gap: 6px; margin-bottom: 10px; } #tarlan-sandbox-session .ts-ses-row .ts-btn { flex: 1; }
 #tarlan-sandbox-session .ts-ses-col { display: flex; flex-direction: column; gap: 6px; }
 body.ts-moment-on #tarlan-sandbox-session, body.ts-chronicle-show #tarlan-sandbox-session { opacity: 0; pointer-events: none; }
+#tarlan-sandbox-session .ts-ses-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; }
+#tarlan-sandbox-session .ts-ses-grid .ts-btn { white-space: normal; width: 100%; }
+
+/* ---------------------------------------------------------------- marks and rumours */
+#tarlan-sandbox-marks { position: fixed; inset: 0; z-index: 5; pointer-events: none; background: none; }
+#tarlan-sandbox-marks .ts-mark { position: absolute; left: 0; top: 0; width: 26px; height: 26px; min-height: 0; margin: -26px 0 0 -13px; padding: 0; transform-origin: 50% 100%; pointer-events: auto; cursor: pointer; border: 2px solid var(--who, #e8d9b5); border-radius: 50% 50% 50% 0; background: #2b2622; color: var(--who, #e8d9b5); box-shadow: 0 2px 6px rgba(0,0,0,.45); display: grid; place-items: center; rotate: 0deg; }
+#tarlan-sandbox-marks .ts-mark { border-radius: 50%; }
+#tarlan-sandbox-marks .ts-mark::after { content: ""; position: absolute; left: 50%; bottom: -8px; width: 2px; height: 7px; margin-left: -1px; background: var(--who, #e8d9b5); box-shadow: 0 1px 2px rgba(0,0,0,.5); }
+#tarlan-sandbox-marks .ts-mark { margin-top: -33px; transform-origin: 13px 33px; }
+#tarlan-sandbox-marks .ts-mark i { margin: 0; font-size: 12px; line-height: 1; }
+#tarlan-sandbox-marks .ts-mark.hid { opacity: .5; border-style: dashed; }
+#tarlan-sandbox-marks .ts-mark span { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); width: max-content; max-width: 220px; padding: 5px 10px; text-align: center; background: rgba(28,24,21,.96); border: 1px solid var(--em-line); border-radius: 6px; color: var(--em-parchment); font: 14px/1.25 "Spectral", serif; opacity: 0; pointer-events: none; transition: opacity .15s; }
+#tarlan-sandbox-marks .ts-mark span small { display: block; font-size: 12.5px; color: var(--em-parchment-dim); }
+#tarlan-sandbox-marks .ts-mark:hover, #tarlan-sandbox-marks .ts-mark:focus-visible { z-index: 2; } #tarlan-sandbox-marks .ts-mark:hover span, #tarlan-sandbox-marks .ts-mark:focus-visible span { opacity: 1; }
+#tarlan-sandbox-marks .ts-rumour { --who: #e8d9b5; }
+#tarlan-sandbox-marks .ts-rumour.open i { animation: ts-waver 3.4s ease-in-out infinite; } #tarlan-sandbox-marks .ts-rumour.open::before { content: ""; position: absolute; inset: -9px; border-radius: 50%; background: radial-gradient(circle, rgba(232,217,181,.5), rgba(232,217,181,0) 68%); animation: ts-waver 3.4s ease-in-out infinite; z-index: -1; }
+#tarlan-sandbox-marks .ts-rumour.true { --who: #a9cf8d; } #tarlan-sandbox-marks .ts-rumour.false { --who: #a79c8c; } #tarlan-sandbox-marks .ts-rumour.false b { text-decoration: line-through; }
+@keyframes ts-waver { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #tarlan-sandbox-marks * , #tarlan-sandbox-marks *::before { animation: none !important; } }
+.ts-mark-card { position: fixed; z-index: 95; width: 268px; box-sizing: border-box; padding: 14px; color: var(--em-parchment); font: 14px/1.35 "Spectral", serif; border: 1px solid var(--em-line); border-radius: 9px; box-shadow: 0 10px 34px rgba(0,0,0,.55); display: flex; flex-direction: column; gap: 9px; }
+.ts-mark-card > b { font: 700 16px "Cinzel", serif; } .ts-mark-card small { color: var(--em-parchment-dim); } .ts-mark-card p { margin: 0; }
+.ts-mark-card input, .ts-mark-card textarea { width: 100%; box-sizing: border-box; background: var(--em-charcoal-2); color: var(--em-parchment); border: 1px solid var(--em-line); border-radius: 5px; padding: 6px 8px; font: 14px "Spectral", serif; resize: vertical; }
+.ts-mark-icons { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; } .ts-mark-icons button { width: 100%; height: 28px; min-height: 0; margin: 0; padding: 0; background: none; border: 1px solid transparent; border-radius: 5px; color: var(--em-parchment-dim); cursor: pointer; } .ts-mark-icons button i { margin: 0; } .ts-mark-icons button.on { color: var(--em-parchment); border-color: var(--em-clay); background: rgba(156,90,60,.35); }
+.ts-mark-card .ts-ses-row { display: flex; gap: 6px; } .ts-mark-card .ts-btn { flex: 1; width: auto; margin: 0; padding-inline: 6px; }
+.ts-map-hint { position: fixed; z-index: 94; left: 50%; bottom: 120px; transform: translateX(-50%); padding: 9px 18px; border-radius: 8px; border: 1px solid var(--em-line); color: var(--em-parchment); font: 15px "Spectral", serif; pointer-events: none; }
+.ts-map-hint kbd { margin-left: 8px; padding: 1px 6px; border: 1px solid var(--em-line); border-radius: 4px; background: none; color: var(--em-parchment-dim); font: 12px "Spectral", serif; }
+body.ts-moment-on #tarlan-sandbox-marks, body.ts-moment-on .ts-mark-card { display: none; }
+.tarlan-sandbox.ts-mark-card, .tarlan-sandbox.ts-map-hint { background: linear-gradient(180deg, rgba(43,38,34,.98), rgba(28,24,21,.99)); }
+.tarlan-sandbox .ts-mark-card .ts-mark-icons button, .ts-mark-card .ts-mark-icons button { color: var(--em-parchment-dim); }
+#tarlan-sandbox-session .ts-ses-col + ul { margin-top: 6px; }
