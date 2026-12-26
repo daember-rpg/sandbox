@@ -27,8 +27,8 @@ export const image = async (src) => { const i = new Image(); i.crossOrigin = "an
 export const texture = (img, wrap = false) => new PIXI.Texture(new PIXI.BaseTexture(img, { scaleMode: PIXI.SCALE_MODES.LINEAR, mipmap: wrap ? PIXI.MIPMAP_MODES.ON : PIXI.MIPMAP_MODES.ON, wrapMode: wrap ? PIXI.WRAP_MODES.REPEAT : PIXI.WRAP_MODES.CLAMP }));
 export async function loadPack() {
   return pack ??= (async () => {
-    const [meta, img, grass, sand, cliff, dunes] = await Promise.all([fetch(DIR + "pack.json").then(r => r.json()), image(DIR + "pack.webp"), image(DIR + "grass.jpg"), image(DIR + "sand.jpg"), image(DIR + "cliff.webp"), image(DIR + "dunes.webp")]);
-    const t = texture(img), out = { names: meta.names, pieces: {}, size: meta.size, thumbs: DIR + "thumbs.webp", grass: texture(grass, true), sand: texture(sand, true), cliff: texture(cliff, true), dunes: texture(dunes, true), noise: noiseTexture() };
+    const [meta, img, grass, sand, cliff] = await Promise.all([fetch(DIR + "pack.json").then(r => r.json()), image(DIR + "pack.webp"), image(DIR + "grass.jpg"), image(DIR + "sand.jpg"), image(DIR + "cliff.webp")]);
+    const t = texture(img), out = { names: meta.names, pieces: {}, size: meta.size, thumbs: DIR + "thumbs.webp", grass: texture(grass, true), sand: texture(sand, true), cliff: texture(cliff, true), noise: noiseTexture() };
     for (const [n, p] of Object.entries(meta.pieces)) out.pieces[n] = { ...p, tex: new PIXI.Texture(t.baseTexture, new PIXI.Rectangle(...p.r)), shade: new PIXI.Texture(t.baseTexture, new PIXI.Rectangle(...p.s)) };
     // where a piece is solid, for the pointer: a quarter of the size is plenty
     const c = document.createElement("canvas"); c.width = Math.ceil(img.naturalWidth / 4); c.height = Math.ceil(img.naturalHeight / 4); const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, c.width, c.height); const d = x.getImageData(0, 0, c.width, c.height).data;
@@ -186,7 +186,7 @@ export function maskURL(mask, w, h) {
 const VERT = `attribute vec2 aVertexPosition; attribute vec2 aUv; uniform mat3 translationMatrix, projectionMatrix; varying vec2 vUv;
 void main() { vUv = aUv; gl_Position = vec4((projectionMatrix * translationMatrix * vec3(aVertexPosition, 1.0)).xy, 0.0, 1.0); }`;
 const FRAG = `precision highp float; varying vec2 vUv;
-uniform sampler2D uShore, uGround, uGrass, uSand, uNoise, uDunes; uniform vec2 uUnits; uniform float uSands;
+uniform sampler2D uShore, uGround, uGrass, uSand, uNoise; uniform vec2 uUnits; uniform float uSands;
 float N(vec2 p, float cells) { return texture2D(uNoise, p / cells).r; }
 float F(vec2 p, float cells) { return texture2D(uNoise, p / cells).g; }
 void main() {
@@ -200,10 +200,10 @@ void main() {
   vec3 g = texture2D(uGround, vUv).rgb;
   vec3 b = texture2D(uGrass, p / 193.0).rgb - 0.5, b2 = texture2D(uGrass, p.yx / 317.0 + 0.37).rgb - 0.5;
   g += b * 0.62 + b2 * 0.34 + (N(p, 420.0) - 0.5) * 0.16;
-  // dunes, wherever the land has the colour of deep sand: a sunlit slope, a crest, a slip face in the shade
+  // deep sand, wherever the land has its colour: smooth, without the brushwork of the meadows
   if (uSands > 0.0) {
-    vec3 s0 = texture2D(uGround, vUv).rgb; float pale = s0.b / max(s0.r, 0.01), deep = smoothstep(0.78, 0.87, s0.r) * smoothstep(0.50, 0.57, pale) * (1.0 - smoothstep(0.72, 0.80, pale)) * smoothstep(3.0, 14.0, d) * smoothstep(0.24, 0.42, N(p + 60.0, 560.0));
-    vec3 k = texture2D(uDunes, (p + vec2(0.0, (N(p, 900.0) - 0.5) * 60.0)) / 540.0).rgb * deep * uSands; g = mix(g, vec3(0.90, 0.765, 0.545), deep * 0.55); g = mix(g, vec3(0.60, 0.41, 0.25), k.r * 0.66); g = mix(g, vec3(0.99, 0.895, 0.69), k.g * 0.55);
+    vec3 s0 = texture2D(uGround, vUv).rgb; float pale = s0.b / max(s0.r, 0.01), deep = smoothstep(0.78, 0.87, s0.r) * smoothstep(0.50, 0.57, pale) * (1.0 - smoothstep(0.72, 0.80, pale));
+    g = mix(g, vec3(0.90, 0.775, 0.56) + (N(p, 420.0) - 0.5) * 0.07 + (texture2D(uSand, p / 190.0).rgb - vec3(dot(texture2D(uSand, p / 190.0, 6.0).rgb, vec3(0.333)))) * 0.10, deep * 0.80);
   }
   float beach = clamp(1.0 - (d + (F(p, 150.0) - 0.5) * 5.0) / 5.0, 0.0, 1.0) * 0.85;
   beach *= 1.0 - smoothstep(0.62, 0.78, min(g.r, min(g.g, g.b)));              // no sand on snow
@@ -388,7 +388,7 @@ export async function paintedTexture(scene, draft = null) {
     clear.blendMode = PIXI.BLEND_MODES.ERASE; clear.beginFill(0xffffff).drawRect(...hb).endFill(); wipe.addChild(clear, shades); if (!all) onlyWithin(wipe, ...hb);
     r.render(wipe, { renderTexture: L.shadeRT, clear: all }); wipe.destroy({ children: true });
     const top = new PIXI.Container(), geom = new PIXI.Geometry().addAttribute("aVertexPosition", [0, 0, W, 0, W, H, 0, H], 2).addAttribute("aUv", [0, 0, 1, 0, 1, 1, 0, 1], 2).addIndex([0, 1, 2, 0, 2, 3]),
-      ground = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uShore: L.shore, uGround: L.soil, uGrass: P.grass, uSand: P.sand, uNoise: P.noise, uDunes: P.dunes, uSands: b.dunes ? 1 : 0, uUnits: [uw, uh] })), sh = new PIXI.Sprite(L.shadeRT), body = new PIXI.Container();
+      ground = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uShore: L.shore, uGround: L.soil, uGrass: P.grass, uSand: P.sand, uNoise: P.noise, uSands: b.sands ? 1 : 0, uUnits: [uw, uh] })), sh = new PIXI.Sprite(L.shadeRT), body = new PIXI.Container();
     sh.scale.set(2); sh.alpha = 0.42; body.scale.set(z); for (const p of near) { const s = spriteOf(P, p); if (s) body.addChild(s); }
     top.addChild(ground, L.vec, sh, body); if (!all) onlyWithin(top, ...px(1)); r.render(top, { renderTexture: L.rt, clear: all }); top.removeChild(L.vec); top.destroy({ children: true }); geom.destroy();
     L.dirty = all || L.dirty === "all" ? "all" : grow(L.dirty, box); L.stamp++;

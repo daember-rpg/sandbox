@@ -42,7 +42,7 @@ async function build({ scene: world, atlas }, f, A, rivers, vid) {
     for (let i = 0; i < count; i++) { const r = Math.sqrt(i / count), a = turn + i * 2.39996, x = X + Math.cos(a) * r * wide * rx, y = Y - (count > 1 ? wide * ry * .5 : 0) + Math.sin(a) * r * wide * ry * .6, big = i ? .74 + rnd() * .36 : 1.12, name = i ? all[Math.floor(rnd() * all.length)] : p[0], flip = rnd() < .5 ? 1 : 0; if (free(x, y)) put(name, x, y, W * GROW * big, i ? flip : p[4]); }
   }
   const gone = new Set(f.gone ?? []), cliffs = (b.cliffs ?? []).filter(c => !gone.has(c.id)).map(c => ({ ...c, h: Math.round((c.h ?? 16) * 1.5), pts: c.pts.map((n, i) => i % 2 ? (n - A.v0) * k : (n - A.u0) * k) }));
-  return { id: `region:${vid.length}`, vid, units: b.units, origin: [0, 0], tex: b.tex, px: b.px, dunes: b.dunes, mask: mk, land: `region${vid}`, cells, cliffs, pieces: [], places: [], strokes: [], landImg: cl, groundTex: texture(cg) };
+  return { id: `region:${vid.length}`, vid, units: b.units, origin: [0, 0], tex: b.tex, px: b.px, sands: b.sands, mask: mk, land: `region${vid}`, cells, cliffs, pieces: [], places: [], strokes: [], landImg: cl, groundTex: texture(cg) };
 }
 const sheet = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d", { willReadFrequently: true })]; };
 
