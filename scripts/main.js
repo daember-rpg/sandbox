@@ -33,7 +33,7 @@ import { registerMomentSettings, momentIn, onMoment, teardownMoment, catchUp, te
 import { regionOf, atlasOf, today } from "./atlas.js";
 import { Atelier } from "./apps/atelier.js";
 import { registerPainter, stopPainter } from "./painter.js";
-import { adoptTowns, createPaintedScene, registerPaintedSetting } from "./painted.js";
+import { adoptTowns, createPaintedScene, dressTowns, registerPaintedSetting } from "./painted.js";
 import { registerSoundscape } from "./soundscape.js";
 import { registerTide, refreshTide, teardownTide } from "./tide.js";
 import { registerRitual } from "./ritual.js";
@@ -150,7 +150,7 @@ Hooks.once("ready", async () => {
 Hooks.on("canvasReady", async () => {
   resumeSeasons();
   applySeasons();
-  setTimeout(ownNight, 400); adoptTowns().catch(err => console.warn(`${MODULE_ID} | towns`, err));
+  setTimeout(ownNight, 400); adoptTowns().then(() => dressTowns()).catch(err => console.warn(`${MODULE_ID} | towns`, err));
   setCartoTool(null);
   initPlaces();
   Cartographer.refresh();

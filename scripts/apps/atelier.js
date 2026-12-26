@@ -16,7 +16,7 @@ const TOOLS = [
   { id: "erase", label: "Erase", icon: "fa-solid fa-eraser", hint: "Rub out every piece and cliff under the brush. The land stays." }
 ];
 const FAMILIES = { mountain: "Mountains", hill: "Hills", tree: "Trees", wood: "Woods" };
-const NAMES = { spiretown: "Town with a spire", gatetown: "Town with a gate", highcity: "City of towers", sandtown: "Desert town", snowcrag: "Snowy crag", snowhills: "Snowy hills", desertcity: "Desert city", snowpeak: "Snowy peak", harbor: "Harbour town", blackfort: "Black fortress", canyon: "Canyon", spine: "Diagonal range", mesa: "Table mountain", foothills1: "Foothills", foothills2: "Low hill", crag: "Green crag", walled: "Walled town", khaledin: "Khaledin", woodhouse: "House in the woods", mixedwood: "Mixed wood", shore1: "Windswept tree", shore2: "Windswept tree" };
+const NAMES = { sanddune1: "Dune 1", sanddune2: "Dune 2", sanddune3: "Dune 3", rockarch1: "Rock arch 1", rockarch2: "Rock arch 2", rockarch3: "Rock arch 3", rockarch4: "Grey rock arch", earthmounds1: "Earth mound", earthmounds2: "Earth mounds", thornbush1: "Thorn bush 1", thornbush2: "Thorn bush 2", thorntree: "Thorn tree", spiretown: "Town with a spire", gatetown: "Town with a gate", highcity: "City of towers", sandtown: "Desert town", snowcrag: "Snowy crag", snowhills: "Snowy hills", desertcity: "Desert city", snowpeak: "Snowy peak", harbor: "Harbour town", blackfort: "Black fortress", canyon: "Canyon", spine: "Diagonal range", mesa: "Table mountain", foothills1: "Foothills", foothills2: "Low hill", crag: "Green crag", walled: "Walled town", khaledin: "Khaledin", woodhouse: "House in the woods", mixedwood: "Mixed wood", shore1: "Windswept tree", shore2: "Windswept tree" };
 const label = (n) => NAMES[n] ?? n.replace(/(\d+)$/, " $1").replace(/^snow(?=[a-z])/, "snowy ").replace("wood", " wood").replace("  ", " ").replace(/^./, c => c.toUpperCase());
 
 /** The Atelier: the pieces of a painted map, and the tools that move them. */
@@ -56,7 +56,7 @@ export class Atelier extends HandlebarsApplicationMixin(ApplicationV2) {
       isPlace: painter.tool === "place", isForest: painter.tool === "forest", isBrush: ["forest", "land", "sea", "soil", "erase"].includes(painter.tool), isSize: ["place", "range", "cliff"].includes(painter.tool),
       families: Object.entries(FAMILIES).map(([id, l]) => ({ id, label: l, active: id === painter.family })),
       pieces: P.names.filter(n => P.pieces[n].f === painter.family).map(n => ({ id: n, label: label(n), thumb: thumb(n), active: n === painter.piece })),
-      trees: [["mixed", "Mixed"], ["pine", "Pines"], ["broad", "Broadleaf"]].map(([id, l]) => ({ id, label: l, active: id === painter.trees })),
+      trees: [["mixed", "Mixed"], ["pine", "Pines"], ["broad", "Broadleaf"], ["jungle", "Jungle"], ["savanna", "Savanna"]].map(([id, l]) => ({ id, label: l, active: id === painter.trees })),
       isSoil: painter.tool === "soil", soils: Object.entries(SOILS).map(([id, [l, r, g, b]]) => ({ id, label: l, color: id === "original" ? "transparent" : `rgb(${r},${g},${b})`, active: id === painter.soil })),
       picked: m ? { name: label(P.names[p[0]]), thumb: thumb(P.names[p[0]]), size: Math.round(p[3] / 10 / m.w * 100) } : null,
       layers: [["auto", "By position"], ["behind", "Behind towns"], ["front", "In front"]].map(([id, l]) => ({ id, label: l, active: id === painter.layer })),

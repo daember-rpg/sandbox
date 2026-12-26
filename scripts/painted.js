@@ -68,9 +68,9 @@ export const pack1 = (list) => list.map(p => p.join(",")).join(";");
 export const unpack1 = (s) => s ? s.split(";").map(q => q.split(",").map(Number)) : [];
 /* ---------------------------------------------------------------- towns */
 /** The pictures a place can wear, and the one each kind starts with. */
-export const ART = ["village", "town", "spiretown", "gatetown", "sandtown", "walled", "city", "highcity", "desertcity", "khaledin", "harbor", "castle", "blackfort", "temple", "ruin"];
+export const ART = ["village", "town", "spiretown", "gatetown", "sandtown", "walled", "city", "highcity", "desertcity", "khaledin", "harbor", "castle", "blackfort", "temple", "ruin", "tieredcity", "rivertown", "caravanserai", "stiltvillage", "cliffmonastery", "jungletemple", "pyramid", "steppecamp", "yurts", "whitetents", "redtents"];
 export const ART_OF = { capital: "highcity", city: "city", town: "town", village: "village", castle: "castle", port: "harbor", temple: "temple", ruin: "ruin" };
-const KIND_OF = { khaledin: "capital", city: "city", highcity: "city", walled: "city", desertcity: "city", town: "town", spiretown: "town", gatetown: "town", sandtown: "town", harbor: "port", village: "village", castle: "castle", blackfort: "castle", temple: "temple", ruin: "ruin" };
+const KIND_OF = { khaledin: "capital", city: "city", highcity: "city", walled: "city", desertcity: "city", town: "town", spiretown: "town", gatetown: "town", sandtown: "town", harbor: "port", village: "village", castle: "castle", blackfort: "castle", temple: "temple", ruin: "ruin", tieredcity: "city", rivertown: "town", caravanserai: "town", stiltvillage: "village", cliffmonastery: "temple", jungletemple: "temple", pyramid: "ruin", steppecamp: "camp", yurts: "camp", whitetents: "camp", redtents: "camp" };
 const isTown = (P, p) => P.pieces[P.names[p[0]]]?.f === "town";
 let kit = null;
 /** What it takes to draw a town, once the art is there: { P, units }. */
@@ -100,13 +100,20 @@ export async function adoptTowns(scene = canvas?.scene) {
   await scene.update({ [`flags.${MODULE_ID}.atlas`]: { ...raw, places: [...old.filter(q => !gone.has(q.id)), ...out] }, [`flags.${MODULE_ID}.${FLAG}.towns`]: true, [`flags.${MODULE_ID}.${FLAG}.before`]: JSON.stringify(old), [`flags.${MODULE_ID}.${FLAG}.rev`]: (f.rev ?? 0) + 1 });
   console.log(`${MODULE_ID} | ${out.length} towns are places now`);
 }
+/** Once for each map: towns still wearing the picture their base map gave them take the one made for their land. */
+export async function dressTowns(scene = canvas?.scene) {
+  const f = paintedOf(scene); if (!f?.base || f.dressed || regionOf(scene) || !game.user.isGM || !(game.users.activeGM?.isSelf ?? game.users.activeGM?.id === game.user.id)) return;
+  const { rewear } = await loadBase(f.base); if (!rewear) return; const raw = scene.getFlag(MODULE_ID, "atlas") ?? {};
+  await scene.update({ [`flags.${MODULE_ID}.atlas`]: { ...raw, places: (raw.places ?? []).map(p => p.art && rewear[p.id]?.[0] === p.art ? { ...p, art: rewear[p.id][1] } : p) }, [`flags.${MODULE_ID}.${FLAG}.dressed`]: true, [`flags.${MODULE_ID}.${FLAG}.rev`]: (f.rev ?? 0) + 1 });
+}
 const textual = (t) => ["label", "sea", "mountain", "name", "note"].includes(t);
 
 /** Every loose piece of a scene: [name, x of its middle, y of its foot, width, mirrored]. Its towns are places, see above. */
 export async function piecesOf(scene = canvas.scene) {
   const f = paintedOf(scene), b = await loadBase(f.base), out = [], own = f.cells ?? {};
   for (const [k, list] of Object.entries(b.cells)) if (own[k] === undefined || own[k] === null) out.push(...list.map(p => [...p]));
-  for (const s of Object.values(own)) if (typeof s === "string") out.push(...unpack1(s));
+  // a base map whose art has changed since: what the GM left alone in a corner they worked on changes with it
+  for (const s of Object.values(own)) if (typeof s === "string") out.push(...unpack1(s).map(p => { const t = b.swap?.[p.join()]; return t ? [t[0], p[1], p[2], t[1], ...p.slice(4)] : p; }));
   if (!f.towns) return out; const P = await loadPack(); return out.filter(p => !isTown(P, p));
 }
 

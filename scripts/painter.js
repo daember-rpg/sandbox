@@ -208,12 +208,18 @@ const onLand = (x, y) => { const l = paintedNow(), m = draft?.mask ?? l?.mask, i
 const any = (a) => a[Math.floor(Math.random() * a.length)];
 
 const TREES = { pine: ["pine1", "pine2", "pine2", "pine3"], broad: ["oak1", "oak2", "oak3"], mixed: ["pine1", "pine2", "oak1", "oak2", "oak3", "pine2"] }, WOODS = { pine: ["pinewood1", "pinewood2"], broad: ["oakwood1", "oakwood2"], mixed: ["mixedwood", "pinewood2", "oakwood1"] };
+const JUNGLE = ["jungle1", "jungle2", "jungle3", "jungle5", "jungle7", "jungle8", "jungle9", "jungle10", "jungle12"], SAVANNA = ["acacia1", "acacia2", "acacia3", "acacia1", "acacia3", "baobab1", "baobab2", "baobab3", "thorntree", "thornbush1", "thornbush2"];
 /** Trees come up under the brush, as close as a forest allows, never in the sea or on a town. */
 function grow(list, q) {
   const R = painter.brush, near = [...list, ...townsOf()].filter(p => Math.abs(p[1] / 10 - q.x) < R + 60 && Math.abs(p[2] / 10 - q.y) < R + 60), towns = near.filter(p => family(p) === "town"), trees = near.filter(p => ["tree", "wood"].includes(family(p)));
   const free = (x, y, dx, dy) => onLand(x, y) && !towns.some(t => Math.abs(t[1] / 10 - x) < t[3] / 20 + 3 && t[2] / 10 - y < t[3] / 14 && t[2] / 10 - y > -5)
     && !trees.some(t => { const big = family(t) === "wood", w = t[3] / 10; const ex = big ? w * .46 + dx * .5 : dx, ey = big ? w * .24 + dy * .5 : dy, cy = t[2] / 10 - (big ? w * .2 : 0); return ((t[1] / 10 - x) / ex) ** 2 + ((cy - y) / ey) ** 2 < 1; });
   let n = 0; const spot = () => { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * R; return [q.x + Math.cos(a) * r, q.y + Math.sin(a) * r]; };
+  // a jungle is nothing but thickets, a savanna lone trees with room between them
+  if (painter.trees === "jungle" || painter.trees === "savanna") {
+    const wide = painter.trees === "savanna"; for (let i = 0; i < 8 + R * .3; i++) { const [x, y] = spot(); if (!free(x, y, wide ? 27 : 20, wide ? 19 : 11)) continue; const k = any(wide ? SAVANNA : JUNGLE), p = newPiece(k, x, y, P.pieces[k].w * (.84 + Math.random() * .28)); list.push(p); trees.push(p); n++; if (!wide && R < 24) break; }
+    return n;
+  }
   if (R >= 24) for (let i = 0; i < 6; i++) { const [x, y] = spot(); if (Math.hypot(x - q.x, y - q.y) > R - 14 || !free(x, y, 24, 12)) continue; const p = newPiece(any(WOODS[painter.trees]), x, y + 9, 40 + Math.random() * 9); list.push(p); trees.push(p); n++; }
   for (let i = 0; i < 6 + R * .5; i++) { const [x, y] = spot(); if (!free(x, y, 7.6, 5.2)) continue; const k = any(TREES[painter.trees]), p = newPiece(k, x, y, P.pieces[k].w * (.88 + Math.random() * .24)); list.push(p); trees.push(p); n++; }
   return n;
