@@ -17,7 +17,7 @@ import { bannerURL } from "./map-icons.js";
 import { lookOf } from "./realm-card.js";
 import { sendOut, shipsOf, CRAFT } from "../ships.js";
 import { openMark } from "../marks.js";
-import { newRegion, regionsOf, enter, openRegion, dropRegion } from "../regions.js";
+import { unveil, newRegion, regionsOf, enter, openRegion, dropRegion } from "../regions.js";
 import { fromUV, toArea } from "../atlas.js";
 
 /** Over to it, and open its card. */
@@ -62,6 +62,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       realmEye: (_e, el) => { const r = realmsOf(homeScene()).find(q => q.id === el.dataset.id); return r && saveRealm(homeScene(), r.id, { pub: !r.pub }); },
       realmMode: function (_e, el) { brush.erase = el.dataset.m === "erase"; this.render(); },
       shareOut: () => shareOut(),
+      unveil: () => unveil(),
       newRegion: () => newRegion(brush.id),
       regionGo: (_e, el) => enter(el.dataset.id),
       regionEye: (_e, el) => { const r = regionsOf().find(q => q.id === el.dataset.id); return r && openRegion(r.id, !r.open); },
@@ -151,7 +152,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       areas: (a.areas ?? []).map(x => game.scenes.get(x.sceneId)?.name).filter(Boolean),
       hasCorruption: !!a.corruption || a.lords.some(l => l.domain),
       layers: LAYERS.map(id => ({ id, label: LAYER_LABELS[id], on: !a.hidden?.[id], locked: !!a.locked?.[id], opacity: Math.round((a.opacity?.[id] ?? 1) * 100) })),
-      asPlayer: view.asPlayer, selected: selectedCount(), several: selectedCount() > 1, zooms: Object.entries(ZOOMS).map(([id, l]) => ({ id, label: l, on: namesNow().zoom === Number(id) })), mixed: namesNow().zoom === null, general: !carto.tool, aboutDark: !carto.tool || ["lords", "heal"].includes(carto.tool),
+      asPlayer: view.asPlayer, selected: selectedCount(), several: selectedCount() > 1, zooms: Object.entries(ZOOMS).map(([id, l]) => ({ id, label: l, on: namesNow().zoom === Number(id) })), mixed: namesNow().zoom === null, general: !carto.tool, secret: !!homeScene()?.getFlag?.(MODULE_ID, "secret"), aboutDark: !carto.tool || ["lords", "heal"].includes(carto.tool),
       isLords: carto.tool === "lords",
       lords: visibleOn("lords").map(l => {
         const regions = l._area ? [] : sceneRegions().map(r => ({ id: r.id, name: r.name, sel: r.id === l.regionId }));

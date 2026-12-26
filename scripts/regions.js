@@ -38,8 +38,9 @@ export async function newRegion(first = null) {
 export async function makeRegion(home, realms, { name = "", open = true } = {}) {
   const area = frameOf(home, realms), size = area ? area.u1 - area.u0 : 1; if (!area) return; if (size > .8) return ui.notifications.warn("That is almost the whole map. Choose fewer kingdoms, so that there is something to see from closer.");
   const taken = new Set(regionsOf(home).map(r => r.name)); name ||= DIRECTION((area.u0 + area.u1) / 2, (area.v0 + area.v1) / 2); if (taken.has(name)) name = `${name}: ${realms.map(r => r.name).join(", ")}`.slice(0, 80);
-  const fine = +Math.max(1.2, (1 / size) ** .75).toFixed(2), scene = await newPaintedScene({ name, src: `modules/${MODULE_ID}/assets/painted/sea.webp`, W: home.width, H: home.height, distance: +((home.grid?.distance ?? 30) * size).toFixed(2), more: { navigation: true, ownership: { default: open ? 2 : 0 } },
-    flags: { mapRole: "area", region: { of: home.id, realms: realms.map(r => r.id), fine }, atlas: { places: [], strokes: [], corruption: null, power: 1, reach: 0, spread: null, areas: [], lords: [], wards: [], hidden: {} } } }); if (!scene) return;
+  const secret = !!home.getFlag(MODULE_ID, "secret"); if (secret) open = false;      // a hidden map has hidden regions
+  const fine = +Math.max(1.2, (1 / size) ** .75).toFixed(2), scene = await newPaintedScene({ name, src: `modules/${MODULE_ID}/assets/painted/sea.webp`, W: home.width, H: home.height, distance: +((home.grid?.distance ?? 30) * size).toFixed(2), more: { navigation: !secret, ownership: { default: open ? 2 : 0 } },
+    flags: { mapRole: "area", ...(secret ? { secret: true } : {}), region: { of: home.id, realms: realms.map(r => r.id), fine }, atlas: { places: [], strokes: [], corruption: null, power: 1, reach: 0, spread: null, areas: [], lords: [], wards: [], hidden: {} } } }); if (!scene) return;
   const cal = areaCalibration(home, area, scene), mine = profileOf(home), up = { [`flags.${MODULE_ID}.painted`]: { base: `region:${scene.id}`, rev: 1, cells: {}, made: {}, land: null, towns: true } }; if (cal) up[`flags.${MODULE_ID}.calibration`] = { ...cal, fromWorld: true };
   if (mine) up[`flags.${MODULE_ID}.mapProfile`] = { ...foundry.utils.deepClone(mine), hand: null, climate: { ...mine.climate, zones: (mine.climate?.zones ?? []).map(z => ({ ...z, ...toArea(area, z.u, z.v), r: z.r / size })) } };
   await scene.update(up); await saveAtlas(a => { a.areas.push({ id: newId(), sceneId: scene.id, region: true, ...area }); }, home); await enter(scene.id); return scene;
@@ -49,6 +50,9 @@ export async function dropRegion(id) {
   if (canvas.scene.id === id) await enter(home.id); await saveAtlas(a => { a.areas = a.areas.filter(x => x.sceneId !== id); }, home); await s.delete();
 }
 export const openRegion = (id, open) => game.scenes.get(id)?.update({ "ownership.default": open ? 2 : 0 });
+
+/** A map that only the GM knew: from now on the players may come here. */
+export async function unveil(scene = homeScene()) { const ok = await D().confirm({ window: { title: "Open this map" }, content: `<p>Let your players see <b>${esc(scene.name)}</b> from now on? They can open it themselves then. Places you have not revealed stay hidden.</p>` }).catch(() => false); if (ok) await scene.update({ navigation: true, "ownership.default": 2, [`flags.${MODULE_ID}.secret`]: false }); }
 
 /* ---------------------------------------------------------------- walking in and out: each for himself */
 let bound = null;

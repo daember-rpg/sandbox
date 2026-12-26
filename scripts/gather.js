@@ -53,7 +53,7 @@ async function goBack(c) {
 let call = null;
 /** GM: everyone to that map, and wait until it stands finished on every screen. `m` says where it will happen. */
 export async function assemble(scene, m = null, { stay = false, force = false } = {}) {
-  if (!game.user.isGM || !scene || practising() || (!force && !setting("gather", true))) return;
+  if (!game.user.isGM || !scene || scene.getFlag?.(MODULE_ID, "secret") || practising() || (!force && !setting("gather", true))) return;
   while (call) await call.over;
   if (!force && game.combat?.started && !there({ scene: scene.id })) { ui.notifications.info("A fight is on, so nobody is taken away from it. Whoever is at the map sees the scene."); return; }
   const c = { id: foundry.utils.randomID(8), scene: scene.id, exact: ["chronicle", "recap", "journey"].includes(m?.kind) || stay, u: m?.u ?? null, v: m?.v ?? null, stay, phase: "call", at: Date.now() };

@@ -18,8 +18,8 @@ export async function beginSession() {
 }
 /** The map the campaign lives on: this one, or the one that holds the story. */
 export function campaignMap() {
-  const here = homeScene(); if (here && isMapScene(here)) return here;
-  const f = (s, k) => s.getFlag(MODULE_ID, k), maps = [...game.scenes].filter(s => f(s, "mapRole") !== "none" && isMapScene(s));
+  const here = homeScene(); if (here && isMapScene(here) && !here.getFlag(MODULE_ID, "secret")) return here;
+  const f = (s, k) => s.getFlag(MODULE_ID, k), maps = [...game.scenes].filter(s => !f(s, "secret") && f(s, "mapRole") !== "none" && isMapScene(s));
   return maps.find(s => f(s, "chronicle") && f(s, "painted")) ?? maps.find(s => f(s, "chronicle")) ?? maps[0] ?? null;
 }
 /** What was told since the last session began. A session just begun looks back at the one before it. */

@@ -13,6 +13,7 @@
   {{/each}}
   {{#unless staging}}{{#if painted}}{{#if general}}<button type="button" class="ts-carto-small on" data-action="atelier"><i class="fa-solid fa-palette"></i> Atelier: mountains, forests, coast, ground</button>{{/if}}{{/if}}{{/unless}}
 
+  {{#if secret}}{{#if general}}<div class="ts-carto-secret"><i class="fa-solid fa-eye-slash"></i><span>Only you see this map.</span><button type="button" class="ts-carto-textlink" data-action="unveil">Open it to your players</button></div>{{/if}}{{/if}}
   <p class="ts-carto-hint">{{hint}}{{#if tips}} <i class="fa-solid fa-circle-info" data-tooltip="{{tips}}" tabindex="0" aria-label="{{tips}}"></i>{{/if}}</p>
 
   {{#if isPlace}}
@@ -132,7 +133,7 @@
     <button type="button" class="ts-carto-small" data-action="setup" data-tooltip="How this map is read: land and sea, size, climate"><i class="fa-solid fa-earth-europe"></i> Map setup</button>
     <button type="button" class="ts-carto-small" data-action="copy" data-tooltip="Copy what is drawn here to another scene, or move the whole campaign to a painted map"><i class="fa-solid fa-copy"></i> Copy or move</button>
     <button type="button" class="ts-carto-small" data-action="exportImage" data-tooltip="Download the map as it looks now, as a PNG"><i class="fa-solid fa-download"></i> Export image</button>
-    {{#unless painted}}<button type="button" class="ts-carto-small ts-carto-wide" data-action="paintedNew" data-tooltip="A new scene: Tarlan built from pieces you can move"><i class="fa-solid fa-palette"></i> Try the painted map</button>{{/unless}}
+    <button type="button" class="ts-carto-small ts-carto-wide" data-action="paintedNew" data-tooltip="A new scene, built from pieces you can move"><i class="fa-solid fa-palette"></i> {{#if painted}}Another painted map{{else}}Try the painted map{{/if}}</button>
   </div></div>
   {{/if}}{{/unless}}
 </div>
