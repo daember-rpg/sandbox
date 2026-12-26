@@ -64,6 +64,8 @@ export function heart(w, h, cells) { let sx = 0, sy = 0, n = 0; for (let i = 0; 
 /** On one side of the coast, each cell of the other side follows its nearest neighbour: so no gap is left along the shore. */
 function owners(T, list, what) {
   const n = T.w * T.h, own = new Int16Array(n), here = (i) => what === LAND ? T.land[i] > .05 : T.land[i] < .95; own.fill(-1); for (let i = 0; i < n; i++) if (here(i)) own[i] = 0; list.forEach((c, k) => { for (let i = 0; i < n; i++) if (c[i] & what && here(i)) own[i] = k + 1; });
+  // a few cells that nobody took, in the middle of one kingdom, are its own
+  const seen = new Uint8Array(n); for (let s = 0; s < n; s++) { if (own[s] || seen[s]) continue; const pit = [s]; seen[s] = 1; let k = -1; for (let q = 0; q < pit.length; q++) { const i = pit[q], x = i % T.w; for (const j of [i - 1, i + 1, i - T.w, i + T.w]) if (j < 0 || j >= n || Math.abs(j % T.w - x) > 1) k = 0; else if (!own[j]) { if (!seen[j]) { seen[j] = 1; pit.push(j); } } else if (own[j] > 0) k = k < 0 || k === own[j] ? own[j] : 0; } if (k > 0 && pit.length <= 14) for (const i of pit) own[i] = k; }
   for (let r = 0; r < 4; r++) { const old = own.slice(); for (let i = 0; i < n; i++) if (old[i] < 0) { const x = i % T.w; for (const j of [i - 1, i + 1, i - T.w, i + T.w]) if (j >= 0 && j < n && old[j] >= 0 && Math.abs(j % T.w - x) < 2) { own[i] = old[j]; break; } } } return own;
 }
 /** Fewer points, straight lines between them: what strays less than `tol` cells from a line is on it. */
@@ -98,9 +100,9 @@ function outline(arcs, k) {
  * list: the cells of every kingdom; foes: pairs of their numbers. Answers a mask for each (w × h, 0…255), and the front
  * line where enemies meet. `shore`: how much of each fine point is land, 0…255.
  */
-export function borders(T, list, foes, w, h, shore) {
-  const masks = list.map(() => null), enemy = new Set(foes.flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`])), c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d", { willReadFrequently: true }), kx = w / T.w, ky = h / T.h; let front = null;
-  const trace = (P) => P.forEach(([a, b], i) => x[i ? "lineTo" : "moveTo"](a * kx, b * ky)), part = (what, p) => shore ? what === LAND ? shore[p] : 255 - shore[p] : 255, take = (into, what) => { const d = x.getImageData(0, 0, w, h).data; for (let p = 0; p < into.length; p++) { const v = d[p * 4 + 3]; if (v) into[p] = Math.min(255, into[p] + v * part(what, p) / 255); } x.clearRect(0, 0, w, h); };
+export function borders(T, list, foes, w, h, shore, A = { u0: 0, v0: 0, u1: 1, v1: 1 }) {
+  const masks = list.map(() => null), enemy = new Set(foes.flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`])), c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d", { willReadFrequently: true }), kx = w / T.w / (A.u1 - A.u0), ky = h / T.h / (A.v1 - A.v0), ox = A.u0 * T.w, oy = A.v0 * T.h; let front = null;
+  const trace = (P) => P.forEach(([a, b], i) => x[i ? "lineTo" : "moveTo"]((a - ox) * kx, (b - oy) * ky)), part = (what, p) => shore ? what === LAND ? shore[p] : 255 - shore[p] : 255, take = (into, what) => { const d = x.getImageData(0, 0, w, h).data; for (let p = 0; p < into.length; p++) { const v = d[p * 4 + 3]; if (v) into[p] = Math.min(255, into[p] + v * part(what, p) / 255); } x.clearRect(0, 0, w, h); };
   for (const what of [LAND, WATER]) {
     if (!list.some(q => q.some(v => v & what))) continue; const own = owners(T, list, what), arcs = stretches(own, T.w, T.h);
     for (const k of new Set(own)) if (k > 0) { x.beginPath(); for (const P of outline(arcs, k)) { trace(P); x.closePath(); } x.fill("evenodd"); take(masks[k - 1] ??= new Uint8ClampedArray(w * h), what); }

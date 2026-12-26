@@ -6,14 +6,14 @@
  * Both are kept on the world map and shown on its area maps as well. Names appear under the pointer only.
  */
 import { MODULE_ID } from "./constants.js";
-import { worldOf, toArea, fromUV, newId, realDay, seesSecrets, lens } from "./atlas.js";
+import { regionOf, worldOf, toArea, fromUV, newId, realDay, seesSecrets, lens } from "./atlas.js";
 import { homeScene, addEvent, dateOf } from "./chronicle.js";
 import { tellMoment, momentOver } from "./moments.js";
 import { isMapScene } from "./calibration.js";
 import { armPin, armed, placeAt, toScreen } from "./apps/chronicle-pins.js";
 import { onCamera, drawIcons, moveIcon, clearIcons, bindIcons } from "./apps/map-icons.js";
 import { shipsOf, saveShip, changeRoute, atSea, CRAFT } from "./ships.js";
-import { visibleRealms, saveRealm, saysOf, LINES, COLORS } from "./realms.js";
+import { bannerAt, visibleRealms, saveRealm, saysOf, LINES, COLORS } from "./realms.js";
 import { realmCard } from "./apps/realm-card.js";
 
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -52,9 +52,9 @@ const area = (home) => canvas.scene?.id !== home.id ? worldOf()?.area ?? null : 
 export function teardownMarks() { card?.remove(); card = null; clearIcons("marks"); box?.remove(); box = null; list = []; hint(null); }
 export function drawMarks() {
   if (drag) return; const home = canvas?.ready && canvas.scene ? homeScene() : null; if (!home || !isMapScene(home) || (lens && lens.mode !== "view")) return teardownMarks();
-  const now = lens?.day ?? realDay(), all = seesSecrets();
+  const now = lens?.day ?? realDay(), all = seesSecrets(), reg = regionOf(canvas.scene) ? worldOf()?.area : null;
   list = [...rumoursOf(home).filter(r => (r.pub || all) && r.day <= now && r.state === "open").map(r => ({ ...r, kind: "rumour" })), ...(setting() && !lens ? marksOf(home).filter(m => !m.hide || m.mine || all).map(m => ({ ...m, kind: "mark" })) : [])];
-  if (borders()) list.push(...visibleRealms(home).filter(r => r.at).map(r => ({ ...r, u: r.at[0], v: r.at[1], kind: "realm" })));
+  if (borders()) list.push(...visibleRealms(home).filter(r => r.at).map(r => reg ? { ...r, at: bannerAt(home, r, 1 / (reg.u1 - reg.u0)) } : r).map(r => ({ ...r, u: r.at[0], v: r.at[1], kind: "realm" })));
   if (seaTool.on && game.user.isGM && !lens) list.push(...shipsOf(home).filter(q => q.path?.length).map(q => ({ ...q, u: q.path[0][0], v: q.path[0][1], craft: q.kind, kind: "buoy" })));
   if (!list.length) { clearIcons("marks"); box?.remove(); box = null; return; }
   if (!box) { box = document.createElement("div"); box.id = "tarlan-sandbox-marks"; box.className = "tarlan-sandbox embermark"; document.body.append(box); box.addEventListener("pointerdown", grab); bindIcons("marks", box, ".ts-mark"); }

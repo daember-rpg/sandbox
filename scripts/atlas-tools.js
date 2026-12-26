@@ -6,7 +6,7 @@
  */
 import { MODULE_ID } from "./constants.js";
 import { areaCalibration, getCalibration, profileOf, sceneRect } from "./calibration.js";
-import { atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains, staging, practising, lens, liveOf, onPainted, visibleOn, wardRadius, homeOf, toArea, toWorldUV } from "./atlas.js";
+import { regionOf, atlasOf, saveAtlas, newId, toUV, fromUV, mapRect, simplify, strokeDistance, STROKE, MASK_LONG, FLAG, today, corruptionReach, grownMask, worldOf, reachToCover, wardsOf, LORD_DEFAULTS, lordFade, lordDaysLeft, domainContains, domainCenter, domainInfoSync, preloadDomains, staging, practising, lens, liveOf, onPainted, visibleOn, wardRadius, homeOf, toArea, toWorldUV } from "./atlas.js";
 import { mapTexture, landMask, applySeasons } from "./seasons.js";
 import { SCRIPTS, scriptOf, colorOf, runesSVG, plain, downloadAlphabet } from "./runes.js";
 import { unitNow, setUnit, per, nice, show as showKm, mapWidthKm, toSlide, fromSlide } from "./measure.js";
@@ -110,6 +110,7 @@ const PLACE_FIELDS = (p, P = null) => {
     <label class="ts-check ts-markeronly"><input type="checkbox" name="nameAll"> Use this name position and size for every place</label>
     <label>Shown <select name="zoom">${zooms}</select></label>
     <label class="ts-check"><input type="checkbox" name="revealed" ${p.revealed ? "checked" : ""}> Players can see it</label>
+    ${regionOf(canvas.scene) || p.near ? `<label class="ts-check"><input type="checkbox" name="onMain" ${p.near ? "" : "checked"}> Also on the main map</label>` : ""}
     <label>Linked to <input type="text" name="link" value="${esc(p.link)}" placeholder="Drop a journal, page or actor here"></label>
     <div class="ts-row2 ts-textonly">
       <label>Angle <input type="number" name="angle" value="${p.angle ?? 0}" min="-90" max="90" step="5"></label>
@@ -141,7 +142,7 @@ async function placeDialog(p, isNew) {
       const f = b.form.elements;
       return { ...(P ? { art: isText(f.type.value) ? null : f.art.value || null, artSize: Number(f.artSize.value) || 100 } : {}), name: f.name.value.trim(), type: f.type.value, size: Number(f.size.value), zoom: Number(f.zoom.value),
         nameSpot: f.nameSpot.value, nameSize: Number(f.nameSize.value) || 100, _nameAll: f.nameAll.checked && !isText(f.type.value),
-        revealed: f.revealed.checked, link: f.link.value.trim() || null, angle: Number(f.angle.value) || 0, curve: Number(f.curve.value) || 0,
+        revealed: f.revealed.checked, ...(f.onMain ? { near: !f.onMain.checked } : {}), link: f.link.value.trim() || null, angle: Number(f.angle.value) || 0, curve: Number(f.curve.value) || 0,
         ward: !!f.ward?.checked, wardKm: +((Number(f.wardKm?.value) || 0) * per()).toFixed(2) || startKm(), wardBroken: !!f.wardBroken?.checked,
         _journal: f.journal.checked && !f.journal.disabled };
     } }];

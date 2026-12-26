@@ -17,6 +17,7 @@ import { bannerURL } from "./map-icons.js";
 import { lookOf } from "./realm-card.js";
 import { sendOut, shipsOf, CRAFT } from "../ships.js";
 import { openMark } from "../marks.js";
+import { newRegion, regionsOf, enter, openRegion, dropRegion } from "../regions.js";
 import { fromUV, toArea } from "../atlas.js";
 
 /** Over to it, and open its card. */
@@ -61,6 +62,10 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       realmEye: (_e, el) => { const r = realmsOf(homeScene()).find(q => q.id === el.dataset.id); return r && saveRealm(homeScene(), r.id, { pub: !r.pub }); },
       realmMode: function (_e, el) { brush.erase = el.dataset.m === "erase"; this.render(); },
       shareOut: () => shareOut(),
+      newRegion: () => newRegion(brush.id),
+      regionGo: (_e, el) => enter(el.dataset.id),
+      regionEye: (_e, el) => { const r = regionsOf().find(q => q.id === el.dataset.id); return r && openRegion(r.id, !r.open); },
+      regionDel: (_e, el) => dropRegion(el.dataset.id),
       openMark: (_e, el) => fly(el.dataset.id),
       layer: (_e, el) => toggleLayer(el.dataset.layer),
       lock: (_e, el) => toggleLock(el.dataset.layer),
@@ -135,7 +140,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       isPlace: carto.tool === "place", isStroke: carto.tool === "river" || carto.tool === "road",
       isBrush: carto.tool === "heal" || carto.tool === "lords", isHeal: carto.tool === "heal",
       isRealm: carto.tool === "realm", isSea: carto.tool === "sea", crafts: Object.entries(CRAFT).map(([id, q]) => ({ id, label: q.label, icon: q.icon })),
-      realms: carto.tool === "realm" ? realmsOf(homeScene()).map(r => ({ id: r.id, name: r.name, pub: r.pub, on: r.id === brush.id, img: bannerURL(lookOf(r)), says: saysOf(homeScene(), r) })) : [], waiting: brush.waiting,
+      realms: carto.tool === "realm" ? realmsOf(homeScene()).map(r => ({ id: r.id, name: r.name, pub: r.pub, on: r.id === brush.id, img: bannerURL(lookOf(r)), says: saysOf(homeScene(), r) })) : [], waiting: brush.waiting, regions: carto.tool === "realm" ? regionsOf().map(r => ({ id: r.id, name: r.name, open: r.open, on: r.id === canvas.scene.id, says: r.realms.map(id => realmsOf(homeScene()).find(q => q.id === id)?.name).filter(Boolean).join(", ") })) : [],
       realm: carto.tool === "realm" && chosen() ? { erase: brush.erase, size: brush.size, take: brush.take, name: chosen().name, seed: chosen().seed, most: Math.round(mapWidthKm(homeScene()) * .4 / 10) * 10 } : null, ships: carto.tool === "sea" ? shipsOf(homeScene()).map(q => ({ ...q, icon: CRAFT[q.kind]?.icon, says: q.pub ? CRAFT[q.kind]?.ship ? "sails its route" : "comes up now and then" : "only you see it" })) : [],
       types: Object.entries(PLACE_TYPES).map(([id, t]) => ({ id, label: t.label, fa: t.fa, active: id === carto.placeType })),
       widths: [[1, "Thin"], [2, "Medium"], [3, "Wide"]].map(([w, label]) => ({ w, label, active: carto.width === w })),
@@ -197,4 +202,5 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
 onCartoChange(() => { if (carto.tool !== "realm") putAway(); Cartographer.refresh(); });
 onBrush(() => { if (carto.tool === "realm") Cartographer.refresh(); });
 // what the panel lists can also be changed from the map or the session bar
+for (const h of ["updateScene", "deleteScene", "createScene"]) Hooks.on(h, (_s, ch) => { if ((h !== "updateScene" || ch?.ownership || ch?.name) && carto.tool === "realm") setTimeout(() => Cartographer.refresh(), 0); });
 Hooks.on("updateScene", (_s, ch) => { const f = ch.flags?.[MODULE_ID]; if (f && ("realms" in f || "ships" in f) && ["realm", "sea"].includes(carto.tool)) Cartographer.refresh(); });

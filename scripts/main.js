@@ -30,7 +30,7 @@ import { MapSetup, registerMapSetup } from "./apps/map-setup.js";
 import { registerSmokeSetting, registerDarknessEye } from "./atlas-smoke.js";
 import { registerNightSetting, ownNight } from "./night.js";
 import { registerMomentSettings, momentIn, onMoment, teardownMoment, catchUp, tellMoment } from "./moments.js";
-import { atlasOf, today } from "./atlas.js";
+import { regionOf, atlasOf, today } from "./atlas.js";
 import { Atelier } from "./apps/atelier.js";
 import { registerPainter, stopPainter } from "./painter.js";
 import { adoptTowns, createPaintedScene, registerPaintedSetting } from "./painted.js";
@@ -231,6 +231,8 @@ Hooks.on("updateScene", async (scene, changes) => {
   const own = Object.keys(changes.flags?.[MODULE_ID] ?? {}); if (own.some(k => OVER.includes(k))) { if (own.includes("trail")) drawTrail(); if (own.includes("ships")) drawShips(); if (own.includes("realms")) drawRealms(); drawMarks(); }
   if (own.length && own.every(k => OVER.includes(k)) && !Object.keys(changes).some(k => !["_id", "flags", "_stats"].includes(k))) return;
   if (scene.id !== canvas.scene?.id) {
+    // a region and its world map are one land: whatever is built on one shows on the other
+    const mine = changes.flags?.[MODULE_ID] ?? {}; if (canvas.scene && (regionOf(canvas.scene)?.of === scene.id && ("painted" in mine || "atlas" in mine) || regionOf(scene)?.of === canvas.scene.id && "painted" in mine)) { applySeasons(); onAtlasChanged(); Cartographer.refresh(); Gazetteer.refresh(); return; }
     // the world map changed: an area map open right now follows its corruption
     if (!foundry.utils.hasProperty(changes, `flags.${MODULE_ID}.atlas`) || !canvas.scene) return;
     const links = scene.getFlag(MODULE_ID, "atlas")?.areas?.some(a => a.sceneId === canvas.scene.id);
@@ -427,3 +429,5 @@ Hooks.on("createCombatant", (c) => {
   if (!game.user.isGM || game.users.activeGM?.id !== game.user.id) return;
   if (store.activeEvent()) setTimeout(() => applyToCombat(false), 250);
 });
+
+import "./regions.js";

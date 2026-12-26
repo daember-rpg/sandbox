@@ -7,7 +7,7 @@
  * The log lets the Chronicle show how it stood on any day.
  */
 import { MODULE_ID } from "./constants.js";
-import { atlasOf, worldOf, mapRect, today, realDay, seesSecrets } from "./atlas.js";
+import { regionOf, atlasOf, worldOf, mapRect, today, realDay, seesSecrets } from "./atlas.js";
 import { homeScene } from "./chronicle.js";
 import { landMask } from "./seasons.js";
 import { askToShow, tellMoment, momentOver } from "./moments.js";
@@ -44,6 +44,8 @@ function standsAt(scene, r) {
   if (!r.cells) return r.path?.length ? [0, 1].map(k => r.path.reduce((a, p) => a + p[k], 0) / r.path.length) : null; const key = `${r.cells}|${r.capital ?? ""}|${(atlasOf(scene).places ?? []).length}`; let h = hearts.get(key); if (h) return h;
   const g = gridOf(scene), c = r.capital ? (atlasOf(scene).places ?? []).find(p => p.id === r.capital) : null; h = c ? [c.u, Math.max(.02, c.v - .042)] : heart(g.w, g.h, unpack(r.cells, g.w * g.h)); if (hearts.size > 80) hearts.clear(); if (h) hearts.set(key, h); return h;
 }
+/** The same on a region, `k` times closer: just over its capital there too. */
+export function bannerAt(scene, r, k) { const own = scene.getFlag(MODULE_ID, "realms")?.[r.id]?.at, c = !own && r.capital ? (atlasOf(scene).places ?? []).find(p => p.id === r.capital) : null; return c ? [c.u, c.v - .06 / k] : r.at; }
 /** Whose land is it here? */
 export function ownerAt(scene, u, v, list = visibleRealms(scene)) { const g = gridOf(scene), i = cellAt(g, u, v); return i < 0 ? null : list.find(r => r.cells && cellsOf(scene, r)[i]) ?? null; }
 
@@ -115,10 +117,10 @@ async function coast(scene, w, h) {
   const [, y] = sheet(w, h); y.drawImage(c, 0, 0, w, h); const q = y.getImageData(0, 0, w, h).data, a = new Uint8Array(w * h); for (let i = 0; i < a.length; i++) a[i] = q[i * 4 + 3]; coastKept = { key, a }; return a;
 }
 /** One picture of all kingdoms, and one of the lines where enemies meet. */
-async function picture(scene, all) {
+async function picture(scene, all, near = null) {      // near: a region, whose own finer coast cuts the borders
   const foes = []; all.forEach((r, i) => all.forEach((q, j) => { if (i < j && (r.foes.includes(q.id) || q.foes.includes(r.id))) foes.push([i, j]); }));
-  const key = JSON.stringify([scene.id, scene.getFlag(MODULE_ID, "painted")?.rev ?? 0, all.map(r => [r.cells, r.color, r.state, !!r.pub]), foes]); if (kept?.key === key && !kept.tex.baseTexture?.destroyed) return kept;
-  const w = 1400, h = Math.round(w * scene.height / scene.width) || 1050, T = await terrain(scene), shore = await coast(scene, w, h), n = T.w * T.h, { masks, front } = findBorders(T, all.map(r => unpack(r.cells, n)), foes, w, h, shore), [out, o] = sheet(w, h);
+  const key = JSON.stringify([scene.id, near ? [near.scene.id, near.scene.getFlag(MODULE_ID, "painted")?.rev] : 0, scene.getFlag(MODULE_ID, "painted")?.rev ?? 0, all.map(r => [r.cells, r.color, r.state, !!r.pub]), foes]); if (kept?.key === key && !kept.tex.baseTexture?.destroyed) return kept;
+  const w = 1400, h = Math.round(w * scene.height / scene.width) || 1050, T = await terrain(scene), shore = near ? await (await import("./regions.js")).shoreOf(near.scene, w, h) : await coast(scene, w, h), n = T.w * T.h, { masks, front } = findBorders(T, all.map(r => unpack(r.cells, n)), foes, w, h, shore, near?.area), [out, o] = sheet(w, h);
   for (let i = 0; i < all.length; i++) {
     if (!masks[i]) continue; const r = all[i], c = parseInt((r.state === "fallen" ? "#6f6a63" : r.color).slice(1), 16), [shape, s] = sheet(w, h), d = s.createImageData(w, h); for (let p = 0, m = masks[i]; p < m.length; p++) if (m[p]) { const k = p * 4; d.data[k] = c >> 16; d.data[k + 1] = c >> 8 & 255; d.data[k + 2] = c & 255; d.data[k + 3] = m[p]; } s.putImageData(d, 0, 0);
     // full at the border, thin inside, and one firm line right on the edge
@@ -139,7 +141,7 @@ export function teardownRealms() { if (tick) canvas?.app?.ticker?.remove(tick); 
 export function worldRect(scene) { const R = mapRect(), A = canvas.scene.id === scene.id ? { u0: 0, v0: 0, u1: 1, v1: 1 } : worldOf()?.area; if (!A) return null; const w = R.width / (A.u1 - A.u0), h = R.height / (A.v1 - A.v0); return { x: R.x - A.u0 * w, y: R.y - A.v0 * h, width: w, height: h, A, R }; }
 export async function drawRealms() {
   const my = ++seq, scene = canvas?.ready && canvas.scene ? homeScene() : null; if (!scene || !on()) return teardownRealms(); await modernise(scene); const all = visibleRealms(scene).filter(r => r.cells); if (!all.length) return my === seq ? teardownRealms() : null;
-  const pic = await picture(scene, all).catch(err => { console.warn(`${MODULE_ID} | kingdoms`, err); return null; }); if (my !== seq || !canvas?.ready || !pic) return; teardownRealms(); const q = worldRect(scene); if (!q) return; const { A, R } = q;
+  const near = regionOf(canvas.scene) ? { scene: canvas.scene, area: worldOf()?.area } : null, pic = await picture(scene, all, near).catch(err => { console.warn(`${MODULE_ID} | kingdoms`, err); return null; }); if (my !== seq || !canvas?.ready || !pic) return; teardownRealms(); const q = worldRect(scene); if (!q) return; const { R } = q, A = near ? { u0: 0, v0: 0, u1: 1, v1: 1 } : q.A;
   box = new PIXI.Container(); box.name = `${MODULE_ID}-realms`; box.eventMode = "none"; const land = (tex) => { const g = new PIXI.Geometry().addAttribute("aVertexPosition", [R.x, R.y, R.x + R.width, R.y, R.x + R.width, R.y + R.height, R.x, R.y + R.height], 2).addAttribute("aTextureCoord", [A.u0, A.v0, A.u1, A.v0, A.u1, A.v1, A.u0, A.v1], 2).addIndex([0, 1, 2, 0, 2, 3]); return box.addChild(new PIXI.Mesh(g, new PIXI.MeshMaterial(tex))); };
   land(pic.tex); const hot = pic.hot ? land(pic.hot) : null; tintRealms();
   const top = Math.max(-1, ...canvas.interface.children.map((c, i) => [`${MODULE_ID}-smoke`, `${MODULE_ID}-tide`].includes(c.name) ? i : -1)); canvas.interface.addChildAt(box, top + 1);

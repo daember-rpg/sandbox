@@ -11,7 +11,7 @@ import { refreshNight, teardownNight } from "./night.js";
 import { refreshClash, teardownClash } from "./clash.js";
 import { SCRIPTS, scriptOf, colorOf, inscriptionOf, canRead, layRunes, drawGlyph, drawRing } from "./runes.js";
 import { transformFor } from "./calibration.js";
-import { atlasOf, layerOn, fromUV, mapRect, maskSampler, corruptionPower, corruptionReach, worldOf, wardsOf, setBlightFn, lordLayers, kmToPx, eyes, visibleOn, wardRadius, blightAtCanvas } from "./atlas.js";
+import { regionOf, atlasOf, layerOn, fromUV, mapRect, maskSampler, corruptionPower, corruptionReach, worldOf, wardsOf, setBlightFn, lordLayers, kmToPx, eyes, visibleOn, wardRadius, blightAtCanvas } from "./atlas.js";
 
 /** icon: Font Awesome solid glyph. */
 export const PLACE_TYPES = {
@@ -109,7 +109,7 @@ export async function drawPlaces() {
   drawLords(a);
   drawWards(a);
   for (const p of a.places) {
-    if (!gmView() && !p.revealed) continue;
+    if (!gmView() && !p.revealed || p.near && !regionOf(canvas.scene)) continue;      // some things are only seen from close by
     putMarker(p, blight(p.u, p.v));
   }
   refreshZoom();

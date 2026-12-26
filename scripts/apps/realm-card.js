@@ -3,6 +3,7 @@ import { MODULE_ID } from "../constants.js";
 import { atlasOf, worldOf, toArea, fromUV } from "../atlas.js";
 import { PLACE_TYPES } from "../atlas-places.js";
 import { homeScene } from "../chronicle.js";
+import { regionsOf, enter } from "../regions.js";
 import { bannerURL, PATTERNS } from "./map-icons.js";
 import { realmsOf, saveRealm, setState, factsOf, saysOf, knownOf, foeName, STATES, strength, tintRealms, EMBLEMS, COLORS } from "../realms.js";
 
@@ -17,6 +18,7 @@ function reading(home, r) {
   const facts = row("Enemies", foes) + row("Allies", side(r.allies)) + row("Capital", f.capital ? town(f.capital) : "") + row("Ruler", r.ruler ? r.rulerId ? `<button type="button" class="ts-rc-town" data-ruler>${esc(r.ruler)}</button>` : `<span>${esc(r.ruler)}</span>` : "") + row("Cities", f.cities.slice(0, 8).map(town).join("") + (more > 0 ? `<span>and ${more} more</span>` : "")) + row("Deities", gods) + row("Temples", f.temples.map(town).join(""));
   return `<header><img class="ts-rc-arms" src="${bannerURL(lookOf(r))}" alt=""><div><h4>${esc(r.name)}</h4><small class="${r.state}">${esc(foes ? STATES[r.state] : saysOf(home, r))}${gm && !r.pub ? " · only you see it" : ""}</small></div><button type="button" class="ts-rc-x" data-close aria-label="Close"><i class="fa-solid fa-xmark"></i></button></header>
     ${r.text ? `<p>${esc(r.text)}</p>` : ""}${facts ? `<dl>${facts}</dl>` : ""}${r.link ? `<button type="button" class="ts-btn" data-link><i class="fa-solid fa-book-open"></i> Read more</button>` : ""}
+    ${regionsOf(home).filter(q => q.id !== canvas.scene.id && q.realms.includes(r.id)).map(q => `<button type="button" class="ts-btn" data-region="${esc(q.id)}"><i class="fa-solid fa-map"></i> See it up close</button>`).slice(0, 1).join("")}
     ${gm ? `<div class="ts-rc-acts"><button type="button" class="ts-btn" data-w="war"><i class="fa-solid fa-khanda"></i> ${r.state === "war" ? "Sides" : "War"}</button>${r.state === "peace" ? "" : `<button type="button" class="ts-btn" data-w="peace"><i class="fa-solid fa-dove"></i> ${r.state === "fallen" ? "Rises again" : "Peace"}</button>`}${r.state === "fallen" ? "" : `<button type="button" class="ts-btn" data-w="fallen"><i class="fa-solid fa-chess-king"></i> Falls</button>`}</div>
     <div class="ts-rc-acts"><button type="button" class="ts-btn" data-edit><i class="fa-solid fa-pen"></i> Edit</button><button type="button" class="ts-btn" data-land><i class="fa-solid fa-paintbrush"></i> Its land</button><button type="button" class="ts-btn" data-eye><i class="fa-solid ${r.pub ? "fa-eye" : "fa-eye-slash"}"></i> ${r.pub ? "Hide" : "Show"}</button></div>` : ""}
     <label class="ts-rc-tint">Colour on your map <input type="range" min="0" max="100" step="5" value="${Math.round(strength() * 100)}" name="tint" aria-label="Colour of the kingdoms on your map"></label>`;
@@ -48,6 +50,7 @@ export function realmCard(q, tools) {
     const b = e.target.closest("button"); if (!b) return; const d = b.dataset, pick = (s) => { for (const x of b.parentElement.querySelectorAll(s)) x.classList.toggle("on", x === b); show(); };
     if (d.c) { b.parentElement.querySelector("input").value = d.c; return pick("[data-c]"); } if (d.p) return pick("[data-p]"); if (d.e) return pick("[data-e]");
     if ("close" in d) return tools.shut(); if (d.go) { const p = atlasOf(home).places.find(x => x.id === d.go); tools.shut(); return p && goTo(p.u, p.v); }
+    if (d.region) { tools.shut(); return enter(d.region); }
     if (d.realm) { const q = realmsOf(home).find(x => x.id === d.realm); tools.shut(); if (q?.at) { goTo(...q.at); setTimeout(async () => (await import("../marks.js")).openMark(q.id), 520); } return; }
     if (d.god) return fromUuid(r.gods[d.god].uuid).then(x => x?.sheet?.render(true)).catch(() => null); if ("ruler" in d) return fromUuid(r.rulerId).then(x => x?.sheet?.render(true)).catch(() => null); if ("link" in d) return fromUuid(r.link).then(x => x?.documentName === "JournalEntryPage" ? x.parent.sheet.render(true, { pageId: x.id }) : x?.sheet?.render(true)).catch(() => null);
     if (d.w) { tools.shut(); return setState(home, r.id, d.w); } if ("edit" in d) { edit = true; fill(); return card.elements.name.focus(); } if ("eye" in d) { await saveRealm(home, r.id, { pub: !r.pub }); return fill(); }

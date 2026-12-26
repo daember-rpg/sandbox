@@ -30,8 +30,31 @@ export function liveOf(scene) { const l = lens; lens = null; try { return atlasO
 export function atlasOf(scene = canvas?.scene) {
   if (lens?.atlas && lens.sceneId === scene?.id) return { ...EMPTY(), ...lens.atlas, hidden: { ...(lens.atlas.hidden ?? {}) } };
   if (scene?.getFlag?.(MODULE_ID, "mapRole") === "none") return EMPTY();
-  const a = scene?.getFlag?.(MODULE_ID, FLAG);
-  return { ...EMPTY(), ...(a ?? {}), hidden: { ...(a?.hidden ?? {}) } };
+  const a = scene?.getFlag?.(MODULE_ID, FLAG), own = { ...EMPTY(), ...(a ?? {}), hidden: { ...(a?.hidden ?? {}) } }, w = regionOf(scene) ? worldOf(scene) : null;
+  return w ? { ...own, ...lowered(w) } : own;
+}
+/* A region (regions.js) is a closer look at its world map, not a copy: places, rivers, roads and cliffs are the world map's
+   own, in the region's coordinates. What was made in a region is `fine`: drawn that much larger there than on the world map. */
+export const regionOf = (scene) => scene?.getFlag?.(MODULE_ID, "region") ?? null;
+const CLOSE = 1.35;           // everything stands a little larger in a region
+const r6 = (n) => +n.toFixed(6), near = (q, m) => q.u > -m && q.v > -m && q.u < 1 + m && q.v < 1 + m;
+const line = (pts, fn) => pts.map((_n, i) => i % 2 ? null : fn(pts[i], pts[i + 1])).filter(Boolean).flatMap(q => [r6(q.u), r6(q.v)]);
+function lowered({ atlas, area }) {
+  const places = atlas.places.map(p => ({ ...p, ...toArea(area, p.u, p.v), artSize: Math.round((p.artSize ?? 100) * (p.fine ?? 1) * CLOSE), nameSize: Math.round((p.nameSize ?? 100) * (p.fine ?? 1) * CLOSE), ...(p.fine ? { zoom: p.zoomIn ?? 0 } : {}) })).filter(p => near(p, 0)).map(p => ({ ...p, u: r6(p.u), v: r6(p.v) }));
+  const strokes = atlas.strokes.map((s, i) => ({ ...s, ...(s.id ? {} : { _n: i }), pts: line(s.pts, (u, v) => toArea(area, u, v)) })).filter(s => s.pts.some((_n, i) => i % 2 === 0 && near({ u: s.pts[i], v: s.pts[i + 1] }, .05)));
+  return { places, strokes };
+}
+/** Whatever changed on the region is written where it lives: on the world map. The rest of it is not touched. */
+async function saveRegion(mutator, scene, w) {
+  if (lens?.sceneId === w.scene.id && !lens.save) return ui.notifications.warn("You are looking at another day. Close the Chronicle to change the map.");
+  const J = JSON.stringify, clone = foundry.utils.deepClone, was = atlasOf(scene), draft = clone(was), out = (await mutator(draft)) ?? draft, world = clone(w.atlas), A = w.area, F = regionOf(scene).fine ?? 2, key = (s) => s.id ?? (Number.isInteger(s._n) ? `#${s._n}` : null);
+  const lift = (p) => { const fresh = !world.places.some(q => q.id === p.id), fine = p.fine ?? (fresh ? F : null), q = toWorldUV(A, p.u, p.v), o = { ...p, u: r6(q.u), v: r6(q.v) }; const size = (n) => +((n ?? 100) / (fine ?? 1) / CLOSE).toFixed(1); return fine ? { ...o, fine, artSize: size(p.artSize), nameSize: size(p.nameSize), zoomIn: p.zoom ?? 0, zoom: fresh ? 2 : world.places.find(q => q.id === p.id).zoom ?? 2 } : { ...o, artSize: size(p.artSize), nameSize: size(p.nameSize) }; };
+  const had = new Map(was.places.map(p => [p.id, J(p)])), has = new Set(out.places.map(p => p.id)); world.places = world.places.filter(p => !had.has(p.id) || has.has(p.id));
+  for (const p of out.places) { if (had.get(p.id) === J(p)) continue; const q = lift(p), i = world.places.findIndex(x => x.id === p.id); if (i < 0) world.places.push(q); else world.places[i] = q; }
+  const old = new Map(was.strokes.map(s => [key(s), J(s)])), keep = new Set(out.strokes.map(key)), named = world.strokes.map((s, i) => ({ k: s.id ?? `#${i}`, s })).filter(q => !old.has(q.k) || keep.has(q.k));
+  for (const s of out.strokes) { const k = key(s); if (k && old.get(k) === J(s)) continue; const { _n, ...rest } = s, q = { ...rest, pts: line(s.pts, (u, v) => toWorldUV(A, u, v)) }, i = k ? named.findIndex(x => x.k === k) : -1; if (i < 0) named.push({ k, s: q }); else named[i] = { k, s: q }; } world.strokes = named.map(q => q.s);
+  const { places: _p, strokes: _s, ...own } = out, { places: _q, strokes: _t, ...before } = was; if (J(own) !== J(before)) await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { ...own, places: [], strokes: [] } });
+  if (J([world.places, world.strokes]) !== J([w.atlas.places, w.atlas.strokes])) { if (lens?.sceneId === w.scene.id) await lens.save(world); else await w.scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: world }); }
 }
 export const layerOn = (a, layer) => !a.hidden?.[layer];
 
@@ -45,6 +68,7 @@ export function saveAtlas(mutator, scene = canvas?.scene) {
       const draft = foundry.utils.deepClone(atlasOf(scene));
       return lens.save((await mutator(draft)) ?? draft);           // painting the future: the present stays as it is
     }
+    const w = regionOf(scene) ? worldOf(scene) : null; if (w) return saveRegion(mutator, scene, w);
     const a = atlasOf(scene);
     const out = (await mutator(a)) ?? a;
     await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: out });

@@ -7,7 +7,9 @@ import { mapRect, fromUV, atlasOf, saveAtlas, newId, simplify } from "./atlas.js
 import { hitName, previewPlace, nudge, setSelected, isText } from "./atlas-places.js";
 import { applySeasons } from "./seasons.js";
 import { setCartoTool } from "./atlas-tools.js";
-import { townsOf, FLAG, SCALE, paintedOf, paintedNow, loadPack, loadBase, piecesOf, cellOf, pack1, spriteOf, maskURL, cliffsOf, depthOf, byDepth, soilCanvas } from "./painted.js";
+import { madeHere } from "./region-base.js";
+import { regionOf } from "./atlas.js";
+import { unpack1, townsOf, FLAG, SCALE, paintedOf, paintedNow, loadPack, loadBase, piecesOf, cellOf, pack1, spriteOf, maskURL, cliffsOf, depthOf, byDepth, soilCanvas } from "./painted.js";
 
 export const painter = { tool: null, piece: "peak1", family: "mountain", trees: "mixed", soil: "meadow", size: 100, brush: 28, picked: null, line: null, names: [], layer: "auto",
   /** The chosen name: the first of them, when there are several. */
@@ -34,7 +36,7 @@ async function commit(list, mask = null, { remember = true } = {}) {
   for (const p of list) (now[cellOf(p)] ??= []).push(p);
   for (const k of new Set([...Object.keys(now), ...Object.keys(b.cells), ...Object.keys(own)])) {
     const s = line(now[k] ?? []), same = s === line((b.cells[k] ?? []).filter(p => !f.towns || P.pieces[P.names[p[0]]]?.f !== "town")), next = same ? null : s;
-    if ((own[k] ?? null) !== next) up[`flags.${MODULE_ID}.${FLAG}.cells.${k}`] = next;
+    if ((own[k] ?? null) !== next) { up[`flags.${MODULE_ID}.${FLAG}.cells.${k}`] = next; if (regionOf(scene)) up[`flags.${MODULE_ID}.${FLAG}.made.${k}`] = next ? pack1(madeHere(now[k] ?? [], b.cells[k] ?? [])) || null : null; }
   }
   if (mask) up[`flags.${MODULE_ID}.${FLAG}.land`] = maskURL(mask, paintedNow().mw, paintedNow().mh);
   if (!Object.keys(up).length) { setDraft(null); return repaint(); }
@@ -50,7 +52,7 @@ export async function undoPaint() {
   if (u && "soil" in u && u.scene === scene.id && f) { await scene.update({ [`flags.${MODULE_ID}.${FLAG}.soil`]: u.soil, [`flags.${MODULE_ID}.${FLAG}.rev`]: (f.rev ?? 0) + 1 }); return emit(); }
   if (!u || u.scene !== scene.id || !f) return ui.notifications.info("Nothing to undo.");
   const up = { [`flags.${MODULE_ID}.${FLAG}.land`]: u.land, [`flags.${MODULE_ID}.${FLAG}.rev`]: (f.rev ?? 0) + 1 };
-  for (const k of new Set([...Object.keys(f.cells ?? {}), ...Object.keys(u.cells)])) up[`flags.${MODULE_ID}.${FLAG}.cells.${k}`] = u.cells[k] ?? null;
+  const base = regionOf(scene) ? await loadBase(f.base) : null; for (const k of new Set([...Object.keys(f.cells ?? {}), ...Object.keys(u.cells)])) { up[`flags.${MODULE_ID}.${FLAG}.cells.${k}`] = u.cells[k] ?? null; if (base) up[`flags.${MODULE_ID}.${FLAG}.made.${k}`] = u.cells[k] ? pack1(madeHere(unpack1(u.cells[k]), base.cells[k] ?? [])) || null : null; }
   pick(null); await scene.update(up); emit();
 }
 
