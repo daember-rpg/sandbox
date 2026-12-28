@@ -69,27 +69,56 @@ function owners(T, list, what) {
   for (let r = 0; r < 4; r++) { const old = own.slice(); for (let i = 0; i < n; i++) if (old[i] < 0) { const x = i % T.w; for (const j of [i - 1, i + 1, i - T.w, i + T.w]) if (j >= 0 && j < n && old[j] >= 0 && Math.abs(j % T.w - x) < 2) { own[i] = old[j]; break; } } } return own;
 }
 /** Fewer points, straight lines between them: what strays less than `tol` cells from a line is on it. */
-function straighten(P, tol) {
-  const keep = new Uint8Array(P.length), todo = [[0, P.length - 1]]; keep[0] = keep[P.length - 1] = 1;
-  while (todo.length) { const [a, b] = todo.pop(), [ax, ay] = P[a], dx = P[b][0] - ax, dy = P[b][1] - ay, L = Math.hypot(dx, dy); let m = tol, k = -1; for (let i = a + 1; i < b; i++) { const x = P[i][0] - ax, y = P[i][1] - ay, d = L ? Math.abs(x * dy - y * dx) / L : Math.hypot(x, y); if (d > m) { m = d; k = i; } } if (k > 0) { keep[k] = 1; todo.push([a, k], [k, b]); } }
+function straighten(way, tol, pin = null) {
+  const P = pin ? way.map(p => pin.get(p.join()) ?? p) : way, keep = new Uint8Array(P.length), fixed = pin ? way.map((p, i) => pin.has(p.join()) ? i : -1).filter(i => i >= 0) : [], stops = [...new Set([0, ...fixed, P.length - 1])], todo = stops.slice(1).map((b, i) => [stops[i], b]), held = new Set(fixed), loose = tol; for (const i of stops) keep[i] = 1;
+  while (todo.length) { const [a, b] = todo.pop(), tol = held.has(a) && held.has(b) ? 3 : loose, [ax, ay] = P[a], dx = P[b][0] - ax, dy = P[b][1] - ay, L = Math.hypot(dx, dy); let m = tol, k = -1; for (let i = a + 1; i < b; i++) { const x = P[i][0] - ax, y = P[i][1] - ay, d = L ? Math.abs(x * dy - y * dx) / L : Math.hypot(x, y); if (d > m) { m = d; k = i; } } if (k > 0) { keep[k] = 1; todo.push([a, k], [k, b]); } }
   return P.filter((_p, i) => keep[i]);
 }
 /**
  * The borders as straight lines with sharp corners. Every stretch between two owners is drawn once and used by both, so
  * neighbours still fit without a gap. Answers [{ a, b: the owners on its sides, pts }].
  */
-function stretches(own, w, h, tol = 1.7) {
+function stretches(own, w, h, pins = null, tol = 1.7) {
   const W = w + 1, at = (x, y) => x < 0 || y < 0 || x >= w || y >= h ? -2 : own[y * w + x], ways = new Map(), add = (p, q, a, b) => { const e = { p, q, a, b, used: false }; for (const k of [p, q]) { if (!ways.has(k)) ways.set(k, []); ways.get(k).push(e); } };
   for (let y = 0; y <= h; y++) for (let x = 0; x <= w; x++) { if (y < h && at(x - 1, y) !== at(x, y)) add(y * W + x, (y + 1) * W + x, at(x - 1, y), at(x, y)); if (x < w && at(x, y - 1) !== at(x, y)) add(y * W + x, y * W + x + 1, at(x, y - 1), at(x, y)); }
   const out = [], xy = (k) => [k % W, Math.floor(k / W)], walk = (k, e) => { const P = [xy(k)], from = k; while (e) { e.used = true; k = e.p === k ? e.q : e.p; P.push(xy(k)); const n = ways.get(k); if (n.length !== 2 || k === from) break; e = n.find(q => !q.used); } return P; };
-  for (const [k, n] of ways) if (n.length !== 2) for (const e of n) if (!e.used) { const { a, b } = e, P = walk(k, e); out.push({ a, b, pts: P.length > 3 && P[0].join() === P.at(-1).join() ? ring(P, tol) : straighten(P, tol) }); }
-  for (const [k, n] of ways) for (const e of n) if (!e.used) { const { a, b } = e; out.push({ a, b, pts: ring(walk(k, e), tol) }); }
+  const pin = pins?.length ? pinned(ways, pins, xy) : null;
+  for (const [k, n] of ways) if (n.length !== 2) for (const e of n) if (!e.used) { const { a, b } = e, P = walk(k, e); out.push({ a, b, pts: P.length > 3 && P[0].join() === P.at(-1).join() ? ring(P, tol, pin) : straighten(P, tol, pin) }); }
+  for (const [k, n] of ways) for (const e of n) if (!e.used) { const { a, b } = e; out.push({ a, b, pts: ring(walk(k, e), tol, pin) }); }
   return out;
 }
+/**
+ * Points the GM set by hand. The grid is coarse, so each takes the nearest corner of its owner's border on land and the
+ * line then runs through the point itself. pins: [[owner, x, y]…]; answers corner → point.
+ */
+function pinned(ways, pins, xy) {
+  const near = new Map(), out = new Map(), done = new Set(); for (const [k, n] of ways) { const [x, y] = xy(k), c = `${x >> 2},${y >> 2}`; if (!near.has(c)) near.set(c, []); near.get(c).push([x, y, n]); }
+  for (const [k, x, y] of pins) {
+    const id = `${x.toFixed(2)},${y.toFixed(2)}`; if (done.has(id)) continue; let b = null, m = 3.6; const cx = Math.floor(x) >> 2, cy = Math.floor(y) >> 2;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (const [X, Y, n] of near.get(`${cx + i},${cy + j}`) ?? []) { if (!n.some(e => (e.a === k || e.b === k) && e.a >= 0 && e.b >= 0)) continue; const d = Math.hypot(X - x, Y - y) - (n.length !== 2 ? .8 : 0), t = `${X},${Y}`; if (d < m && !out.has(t)) { m = d; b = t; } }
+    if (b) { out.set(b, [x, y]); done.add(id); }
+  }
+  return out;
+}
+/** What a kingdom's own points are, ready for the borders. */
+const pinsOf = (T, list, pins, what) => (pins ?? []).flatMap((q, i) => i < list.length ? (q?.[what === LAND ? "l" : "w"] ?? []).map(([u, v]) => [i + 1, u * T.w, v * T.h]) : []);
+/** All borders of land or of water, to be pulled about. */
+export function network(T, list, what, pins) { const own = owners(T, list, what); return { own, what, arcs: stretches(own, T.w, T.h, pinsOf(T, list, pins, what)) }; }
+/** The cells inside one owner's lines. */
+export function inside(T, arcs, k) {
+  const out = new Uint8Array(T.w * T.h), E = []; for (const P of outline(arcs, k)) for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; if (a[1] !== b[1]) E.push(a[1] < b[1] ? [a, b] : [b, a]); }
+  for (let y = 0; y < T.h; y++) { const Y = y + .5, X = []; for (const [a, b] of E) if (a[1] <= Y && b[1] > Y) X.push(a[0] + (b[0] - a[0]) * (Y - a[1]) / (b[1] - a[1])); X.sort((p, q) => p - q); for (let i = 0; i + 1 < X.length; i += 2) for (let x = Math.max(0, Math.ceil(X[i] - .5)); x + .5 < X[i + 1] && x < T.w; x++) out[y * T.w + x] = 1; }
+  return out;
+}
+/** Points near land that has changed hands in another way are let go. */
+export function keepPins(T, pins, was, now) {
+  if (!pins) return null; const out = {}; for (const s of ["l", "w"]) out[s] = (pins[s] ?? []).filter(([u, v]) => { const X = Math.floor(u * T.w), Y = Math.floor(v * T.h); for (let y = Math.max(0, Y - 2); y <= Math.min(T.h - 1, Y + 2); y++) for (let x = Math.max(0, X - 2); x <= Math.min(T.w - 1, X + 2); x++) if (was[y * T.w + x] !== now[y * T.w + x]) return false; return true; }); return out;
+}
 /** A closed line is cut at two far corners first; at least a triangle is left of it. */
-function ring(P, tol) {
+function ring(P, tol, pin = null) {
+  if (pin) { const Q = P.slice(0, -1), i = Q.findIndex(p => pin.has(p.join())); if (i >= 0 && Q.filter(p => pin.has(p.join())).length > 2) return straighten([...Q.slice(i), ...Q.slice(0, i + 1)], tol, pin); }
   const Q = P.slice(0, -1), far = (o) => { let b = 0, m = -1; Q.forEach((p, i) => { const d = Math.hypot(p[0] - o[0], p[1] - o[1]); if (d > m) { m = d; b = i; } }); return b; }, a = far(Q[0]), R = [...Q.slice(a), ...Q.slice(0, a)]; let c = 0, m = -1; R.forEach((p, i) => { const d = Math.hypot(p[0] - R[0][0], p[1] - R[0][1]); if (d > m) { m = d; c = i; } });
-  const S = [...straighten(R.slice(0, c + 1), tol), ...straighten([...R.slice(c), R[0]], tol).slice(1)]; return S.length > 3 ? S : [R[0], R[c >> 1], R[c], R[c + R.length >> 1], R[0]];
+  const S = [...straighten(R.slice(0, c + 1), tol, pin), ...straighten([...R.slice(c), R[0]], tol, pin).slice(1)]; return S.length > 3 ? S : [R[0], R[c >> 1], R[c], R[c + R.length >> 1], R[0]];
 }
 /** The stretches around one owner, joined to closed lines. */
 function outline(arcs, k) {
@@ -100,11 +129,11 @@ function outline(arcs, k) {
  * list: the cells of every kingdom; foes: pairs of their numbers. Answers a mask for each (w × h, 0…255), and the front
  * line where enemies meet. `shore`: how much of each fine point is land, 0…255.
  */
-export function borders(T, list, foes, w, h, shore, A = { u0: 0, v0: 0, u1: 1, v1: 1 }) {
+export function borders(T, list, foes, w, h, shore, A = { u0: 0, v0: 0, u1: 1, v1: 1 }, pins = null) {
   const masks = list.map(() => null), enemy = new Set(foes.flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`])), c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d", { willReadFrequently: true }), kx = w / T.w / (A.u1 - A.u0), ky = h / T.h / (A.v1 - A.v0), ox = A.u0 * T.w, oy = A.v0 * T.h; let front = null;
   const trace = (P) => P.forEach(([a, b], i) => x[i ? "lineTo" : "moveTo"]((a - ox) * kx, (b - oy) * ky)), part = (what, p) => shore ? what === LAND ? shore[p] : 255 - shore[p] : 255, take = (into, what) => { const d = x.getImageData(0, 0, w, h).data; for (let p = 0; p < into.length; p++) { const v = d[p * 4 + 3]; if (v) into[p] = Math.min(255, into[p] + v * part(what, p) / 255); } x.clearRect(0, 0, w, h); };
   for (const what of [LAND, WATER]) {
-    if (!list.some(q => q.some(v => v & what))) continue; const own = owners(T, list, what), arcs = stretches(own, T.w, T.h);
+    if (!list.some(q => q.some(v => v & what))) continue; const own = owners(T, list, what), arcs = stretches(own, T.w, T.h, pinsOf(T, list, pins, what));
     for (const k of new Set(own)) if (k > 0) { x.beginPath(); for (const P of outline(arcs, k)) { trace(P); x.closePath(); } x.fill("evenodd"); take(masks[k - 1] ??= new Uint8ClampedArray(w * h), what); }
     const hot = arcs.filter(s => s.a > 0 && s.b > 0 && enemy.has(`${s.a - 1}|${s.b - 1}`)); if (hot.length) { x.lineJoin = "miter"; for (const [px, a] of [[15, .1], [10, .2], [6, .45], [2.6, .9]]) { x.lineWidth = px; x.strokeStyle = `rgba(0,0,0,${a})`; x.beginPath(); for (const s of hot) trace(s.pts); x.stroke(); } take(front ??= new Uint8ClampedArray(w * h), what); }
   }

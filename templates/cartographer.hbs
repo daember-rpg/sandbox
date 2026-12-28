@@ -42,8 +42,8 @@
   {{#if isRealm}}
   <button type="button" class="ts-carto-small {{#if waiting}}on{{/if}}" data-action="newRealm"><i class="fa-solid fa-plus"></i> {{#if waiting}}Click its capital on the map…{{else}}New kingdom{{/if}}</button>
   {{#if realm}}<div class="ts-carto-section"><h3>The land of {{realm.name}}</h3>
-    <div class="ts-carto-seg"><button type="button" class="{{#unless realm.erase}}active{{/unless}}" data-action="realmMode" data-m="paint">Paint</button><button type="button" class="{{#if realm.erase}}active{{/if}}" data-action="realmMode" data-m="erase">Rub out</button></div>
-    <label class="ts-carto-slider">Brush <input type="range" name="realmSize" min="12" max="160" step="2" value="{{realm.size}}"><span>{{realm.size}}</span></label>
+    <div class="ts-carto-seg"><button type="button" class="{{#if realm.points}}active{{/if}}" data-action="realmMode" data-m="points">Points</button><button type="button" class="{{#if realm.paint}}active{{/if}}" data-action="realmMode" data-m="paint">Paint</button><button type="button" class="{{#if realm.erase}}active{{/if}}" data-action="realmMode" data-m="erase">Rub out</button></div>
+    {{#if realm.points}}<p class="ts-carto-hint">Pull a point to move the border. Pull a small one to add a corner, double-click to take one away.</p>{{else}}<label class="ts-carto-slider">Brush <input type="range" name="realmSize" min="12" max="160" step="2" value="{{realm.size}}"><span>{{realm.size}}</span></label>{{/if}}
     {{#if realm.seed}}<label class="ts-carto-slider">Reaches <input type="range" name="realmReach" min="20" max="{{realm.most}}" step="10" value="{{realm.seed.km}}"><span>{{realm.seed.km}} km</span></label>{{/if}}
     <label class="ts-carto-check"><input type="checkbox" name="realmTake" {{#if realm.take}}checked{{/if}}> May take land from other kingdoms</label></div>{{/if}}
   {{#if realms.length}}<div class="ts-carto-realms">{{#each realms}}<div class="{{#if on}}on{{/if}}"><button type="button" data-action="realmPick" data-id="{{id}}"><img src="{{img}}" alt=""><span><b>{{name}}</b><small>{{says}}</small></span></button>

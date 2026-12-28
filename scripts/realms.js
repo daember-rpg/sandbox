@@ -1,6 +1,7 @@
 /**
  * The kingdoms: whose land it is, who rules there, and how they fare.
  * World map flag `realms.<id>`: { name, text, pub, color, color2, pattern, emblem, cells: its land (realm-land.js),
+ *   pins: { l, w: [[u, v]…] } points of its borders set by hand, on land and water,
  *   seed: { u, v, km } it grew from, capital: a place's id or null, at: [u, v] of a banner put there by hand,
  *   ruler, rulerId, gods: [{ name, uuid, img }], link: a journal,
  *   log: [[day, "peace" | "war" | "fallen", foes?, allies?]…] } — ids of other kingdoms, or "@" and a name.
@@ -98,7 +99,7 @@ export async function setState(scene, id, state) {
   else if (state === "peace") { const done = r.foes.length > 1 ? ask.foes : r.foes; if (!done.length && r.foes.length) return; W = makePeace(all, id, done, ask.together); const whom = names(done); line = r.state === "fallen" ? SAYS.risen : whom ? `makes peace with ${whom}` : SAYS.peace; over = "Peace"; }
   else {
     W = falls(all, id); const heir = others.find(q => q.id === ask.heir);
-    if (heir) { const a = cellsOf(scene, r), b = cellsOf(scene, heir).slice(); for (let i = 0; i < b.length; i++) b[i] |= a[i]; extra[heir.id] = { cells: pack(b) }; extra[id] = { cells: "", at: r.at }; line = `is no more${names([heir.id]) ? `: its land goes to ${heir.name}` : ""}`; }
+    if (heir) { const a = cellsOf(scene, r), b = cellsOf(scene, heir).slice(); for (let i = 0; i < b.length; i++) b[i] |= a[i]; extra[heir.id] = { cells: pack(b) }; extra[id] = { cells: "", pins: null, at: r.at }; line = `is no more${names([heir.id]) ? `: its land goes to ${heir.name}` : ""}`; }
   }
   const up = {}, key = (q) => JSON.stringify([q.state, [...q.foes].sort(), [...q.allies].sort()]);
   for (const q of all) { const n = W.get(q.id); if (key(n) === key(q)) continue; up[`flags.${MODULE_ID}.realms.${q.id}.log`] = [...(q.log ?? []).filter(x => x[0] < day), n.state === "war" ? [day, "war", [...n.foes], [...n.allies]] : [day, n.state]]; }
@@ -119,8 +120,8 @@ async function coast(scene, w, h) {
 /** One picture of all kingdoms, and one of the lines where enemies meet. */
 async function picture(scene, all, near = null) {      // near: a region, whose own finer coast cuts the borders
   const foes = []; all.forEach((r, i) => all.forEach((q, j) => { if (i < j && (r.foes.includes(q.id) || q.foes.includes(r.id))) foes.push([i, j]); }));
-  const key = JSON.stringify([scene.id, near ? [near.scene.id, near.scene.getFlag(MODULE_ID, "painted")?.rev] : 0, scene.getFlag(MODULE_ID, "painted")?.rev ?? 0, all.map(r => [r.cells, r.color, r.state, !!r.pub]), foes]); if (kept?.key === key && !kept.tex.baseTexture?.destroyed) return kept;
-  const w = 1400, h = Math.round(w * scene.height / scene.width) || 1050, T = await terrain(scene), shore = near ? await (await import("./regions.js")).shoreOf(near.scene, w, h) : await coast(scene, w, h), n = T.w * T.h, { masks, front } = findBorders(T, all.map(r => unpack(r.cells, n)), foes, w, h, shore, near?.area), [out, o] = sheet(w, h);
+  const key = JSON.stringify([scene.id, near ? [near.scene.id, near.scene.getFlag(MODULE_ID, "painted")?.rev] : 0, scene.getFlag(MODULE_ID, "painted")?.rev ?? 0, all.map(r => [r.cells, r.pins, r.color, r.state, !!r.pub]), foes]); if (kept?.key === key && !kept.tex.baseTexture?.destroyed) return kept;
+  const w = 1400, h = Math.round(w * scene.height / scene.width) || 1050, T = await terrain(scene), shore = near ? await (await import("./regions.js")).shoreOf(near.scene, w, h) : await coast(scene, w, h), n = T.w * T.h, { masks, front } = findBorders(T, all.map(r => unpack(r.cells, n)), foes, w, h, shore, near?.area, all.map(r => r.pins)), [out, o] = sheet(w, h);
   for (let i = 0; i < all.length; i++) {
     if (!masks[i]) continue; const r = all[i], c = parseInt((r.state === "fallen" ? "#6f6a63" : r.color).slice(1), 16), [shape, s] = sheet(w, h), d = s.createImageData(w, h); for (let p = 0, m = masks[i]; p < m.length; p++) if (m[p]) { const k = p * 4; d.data[k] = c >> 16; d.data[k + 1] = c >> 8 & 255; d.data[k + 2] = c & 255; d.data[k + 3] = m[p]; } s.putImageData(d, 0, 0);
     // full at the border, thin inside, and one firm line right on the edge
@@ -134,6 +135,9 @@ let box = null, tick = null, seq = 0;
 const setting = (k, d) => { try { return game.settings.get(MODULE_ID, k); } catch { return d; } };
 export const strength = () => Math.max(0, Math.min(100, setting("realmColor", 100))) / 100;
 const on = () => setting("borders", true);
+/** All kingdoms, banners and colour, off this screen or back on it. */
+export const showRealms = (v = !on()) => game.settings.set(MODULE_ID, "borders", v);
+export const realmsShown = on;
 /** How strong the colours are on this screen; at nothing only the banners are left. */
 export function tintRealms(v = strength()) { if (box && !box.destroyed) { box.alpha = v; box.visible = v > 0; } }
 export function teardownRealms() { if (tick) canvas?.app?.ticker?.remove(tick); tick = null; if (box && !box.destroyed) box.destroy({ children: true }); box = null; }
@@ -154,6 +158,7 @@ async function modernise(scene) {
   try { const T = await terrain(scene), taken = takenBy(T, raw), up = {}; for (const r of old) { const c = fromPath(T, r.path, taken); for (let i = 0; i < c.length; i++) taken[i] |= c[i]; const k = `flags.${MODULE_ID}.realms.${r.id}`; up[`${k}.cells`] = pack(c); up[`${k}.path`] = null; } await scene.update(up); } finally { busy = false; }
 }
 export function registerRealms() {
-  game.settings.register(MODULE_ID, "borders", { name: "Kingdoms on the map", hint: "Show the kingdoms' banners and land.", scope: "client", config: true, type: Boolean, default: true, onChange: () => { drawRealms(); drawMarks(); } });
+  game.settings.register(MODULE_ID, "borders", { name: "Kingdoms on the map", hint: "Show the kingdoms' banners and land.", scope: "client", config: true, type: Boolean, default: true, onChange: () => { drawRealms(); drawMarks(); import("./apps/realm-eye.js").then(E => E.realmsButton()); } });
+  game.keybindings.register(MODULE_ID, "borders", { name: "Show or hide the kingdoms (Tarlan Sandbox)", editable: [{ key: "KeyK", modifiers: ["Shift"] }], onDown: () => { if (!canvas?.ready || !homeScene() || !visibleRealms(homeScene()).length) return false; showRealms(); return true; } });
   game.settings.register(MODULE_ID, "realmColor", { name: "Colour of the kingdoms", hint: "How strongly the land is tinted on your screen. At 0 only the banners are left. Also on every kingdom's card.", scope: "client", config: true, type: Number, default: 100, range: { min: 0, max: 100, step: 5 }, onChange: () => tintRealms() });
 }

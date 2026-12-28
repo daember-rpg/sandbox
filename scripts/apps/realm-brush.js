@@ -10,16 +10,16 @@ import { carto } from "../atlas-tools.js";
 import { placeAt } from "./chronicle-pins.js";
 import { hint, openMark } from "../marks.js";
 import { realmsOf, cellsOf, ownerAt, worldRect, ARMS } from "../realms.js";
-import { terrain, takenBy, grown, spread, dab, pack, unpack, cellAt, area } from "../realm-land.js";
+import { terrain, takenBy, grown, spread, dab, pack, unpack, cellAt, area, keepPins } from "../realm-land.js";
 
-export const brush = { id: null, erase: false, size: 46, take: false, waiting: false, past: [] };
-let changed = () => {}; export const onBrush = (fn) => { changed = fn; };
+export const brush = { points: true, id: null, erase: false, size: 46, take: false, waiting: false, past: [] };
+const hears = []; const changed = () => { for (const fn of hears) fn(); }; export const onBrush = (fn) => { hears.push(fn); };
 const view = () => canvas?.app?.view ?? canvas?.app?.canvas, F = (id, k) => `flags.${MODULE_ID}.realms.${id}${k ? `.${k}` : ""}`;
 const perKm = (scene) => 256 / Math.max(1, mapWidthKm(scene));
 export const chosen = () => realmsOf(homeScene()).find(r => r.id === brush.id) ?? null;
 export function choose(id) { brush.id = id; brush.erase = false; brush.waiting = false; hint(null); changed(); }
 /** Everything that is about to change is remembered as it was. */
-function remember(scene, ids) { const all = scene.getFlag(MODULE_ID, "realms") ?? {}; brush.past.push(Object.fromEntries(ids.map(id => [id, all[id] ? structuredClone(all[id]) : null]))); if (brush.past.length > 30) brush.past.shift(); }
+export function remember(scene, ids) { const all = scene.getFlag(MODULE_ID, "realms") ?? {}; brush.past.push(Object.fromEntries(ids.map(id => [id, all[id] ? structuredClone(all[id]) : null]))); if (brush.past.length > 30) brush.past.shift(); }
 export async function undoLand() { const p = brush.past.pop(), scene = homeScene(); if (!p) return; await scene.update(Object.fromEntries(Object.entries(p).map(([id, r]) => [F(id), r]))); if (brush.id && !scene.getFlag(MODULE_ID, "realms")?.[brush.id]) brush.id = null; changed(); }
 export const forget = () => { brush.past = []; };
 
@@ -39,7 +39,7 @@ let live = null;
 export async function reach(km, done = false) {
   const scene = homeScene(), r = chosen(); if (!r?.seed) return; const T = await terrain(scene); live = live?.id === r.id ? live : (() => { const taken = takenBy(T, realmsOf(scene), r.id), now = cellsOf(scene, r), old = grown(T, r.seed.u, r.seed.v, r.seed.km * perKm(scene), taken); return { id: r.id, taken, now, old }; })();
   const next = grown(T, r.seed.u, r.seed.v, km * perKm(scene), live.taken); for (let i = 0; i < next.length; i++) { const was = live.old[i], is = live.now[i]; if (was && !is) next[i] = 0; else if (is & ~was) next[i] |= is & ~was; } sketch(scene, r, next, T); if (!done) return;
-  live = null; remember(scene, [r.id]); await scene.update({ [F(r.id, "cells")]: pack(next), [F(r.id, "seed")]: { ...r.seed, km } }); clearSketch();
+  live = null; remember(scene, [r.id]); await scene.update({ [F(r.id, "cells")]: pack(next), ...(r.pins ? { [F(r.id, "pins")]: keepPins(T, r.pins, cellsOf(scene, r), next) } : {}), [F(r.id, "seed")]: { ...r.seed, km } }); clearSketch();
 }
 /** All land that belongs to nobody goes to the nearest kingdom. */
 export async function shareOut() {
@@ -55,11 +55,12 @@ function sketch(scene, r, cells, T) {
   clearSketch(); const c = document.createElement("canvas"); c.width = T.w; c.height = T.h; const x = c.getContext("2d"), d = x.createImageData(T.w, T.h), n = parseInt(r.color.slice(1), 16); for (let i = 0; i < cells.length; i++) if (cells[i]) { d.data[i * 4] = n >> 16; d.data[i * 4 + 1] = n >> 8 & 255; d.data[i * 4 + 2] = n & 255; d.data[i * 4 + 3] = 150; } x.putImageData(d, 0, 0);
   const R = worldRect(scene); if (!R) return; draft = new PIXI.Sprite(new PIXI.Texture(new PIXI.BaseTexture(c))); draft.name = `${MODULE_ID}-realm-draft`; draft.eventMode = "none"; draft.position.set(R.x, R.y); draft.width = R.width; draft.height = R.height; canvas.interface.addChild(draft);
 }
-function halo(e) { if (!canvas?.ready) return; if (!ring || ring.destroyed || !ring.parent) { ring = new PIXI.Graphics(); ring.eventMode = "none"; ring.name = `${MODULE_ID}-realm-ring`; canvas.interface.addChild(ring); } const p = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY }), k = canvas.stage.scale.x; ring.clear(); if (brush.waiting || !brush.id) return; ring.lineStyle(2 / k, brush.erase || e.altKey ? 0xd8483c : 0xf3e6c8, .95).drawRect(p.x - brush.size / k, p.y - brush.size / k, 2 * brush.size / k, 2 * brush.size / k); }
+function halo(e) { if (!canvas?.ready) return; if (!ring || ring.destroyed || !ring.parent) { ring = new PIXI.Graphics(); ring.eventMode = "none"; ring.name = `${MODULE_ID}-realm-ring`; canvas.interface.addChild(ring); } const p = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY }), k = canvas.stage.scale.x; ring.clear(); if (brush.waiting || !brush.id || brush.points) return; ring.lineStyle(2 / k, brush.erase || e.altKey ? 0xd8483c : 0xf3e6c8, .95).drawRect(p.x - brush.size / k, p.y - brush.size / k, 2 * brush.size / k, 2 * brush.size / k); }
 const unhalo = () => { if (ring && !ring.destroyed) ring.destroy(); ring = null; };
 export function putAway() { brush.waiting = false; pen = null; live = null; clearSketch(); unhalo(); }
+let tap = null;                                          // by its points: a click only chooses whose
 async function down(e) {
-  if (carto.tool !== "realm" || e.button !== 0 || e.target !== view() || document.getElementById("tarlan-sandbox-line")) return; const scene = homeScene(), at = placeAt(e.clientX, e.clientY, scene); if (!at) return; e.preventDefault(); e.stopImmediatePropagation(); if (brush.waiting) return found(at.u, at.v);
+  if (carto.tool !== "realm" || e.button !== 0 || e.target !== view() || document.getElementById("tarlan-sandbox-line")) return; const scene = homeScene(), at = placeAt(e.clientX, e.clientY, scene); if (!at) return; if (!brush.waiting && brush.points) { tap = { x: e.clientX, y: e.clientY, at }; return; } e.preventDefault(); e.stopImmediatePropagation(); if (brush.waiting) return found(at.u, at.v);
   const mine = pen = { x: e.clientX, y: e.clientY, at, moved: false, up: false, alt: e.altKey, path: [at] }; const T = await terrain(scene); if (pen !== mine) return; mine.T = T; mine.scene = scene; mine.all = realmsOf(scene); if (mine.moved) begin(mine); if (mine.up) end(mine);
 }
 function begin(p) {
@@ -70,11 +71,11 @@ function lay(p, q) { const R = worldRect(p.scene), r = brush.size / canvas.stage
 function move(e) {
   if (carto.tool !== "realm") { if (ring) unhalo(); return; } if (e.target === view() || pen) halo(e); const p = pen; if (!p || !p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4) return; p.moved = true; e.stopImmediatePropagation(); const at = placeAt(e.clientX, e.clientY, p.scene); if (!at) return; if (p.path) { p.path.push(at); if (p.T) begin(p); return; } if (!p.cells) return; lay(p, at); if (!p.soon) p.soon = requestAnimationFrame(() => { p.soon = null; if (pen === p) sketch(p.scene, p.r, p.cells, p.T); });
 }
-function up(e) { const p = pen; if (!p) return; e.stopImmediatePropagation(); p.up = true; if (p.T) end(p); }
+function up(e) { const p = pen, t = tap; tap = null; if (t && carto.tool === "realm" && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 5) { const r = ownerAt(homeScene(), t.at.u, t.at.v, realmsOf(homeScene())); if (r && r.id !== brush.id) choose(r.id); } if (!p) return; e.stopImmediatePropagation(); p.up = true; if (p.T) end(p); }
 async function end(p) {
   pen = null; if (!p.moved) { const r = ownerAt(p.scene, p.at.u, p.at.v, p.all); if (r && r.id !== brush.id && !p.alt) return choose(r.id); if (!brush.id) return; begin(p); }
-  if (!p.hit) return clearSketch(); const up = { [F(p.r.id, "cells")]: pack(p.cells) }, ids = [p.r.id]; if (brush.take && !p.erase) for (const q of p.all) if (q.id !== p.r.id && q.cells) { const c = cellsOf(p.scene, q).slice(); let lost = false; for (let i = 0; i < c.length; i++) if (c[i] & p.cells[i]) { c[i] &= ~p.cells[i]; lost = true; } if (lost) { up[F(q.id, "cells")] = pack(c); ids.push(q.id); } }
-  remember(p.scene, ids); await p.scene.update(up); clearSketch(); changed();
+  if (!p.hit) return clearSketch(); const up = { [F(p.r.id, "cells")]: pack(p.cells) }, ids = [p.r.id]; if (brush.take && !p.erase) for (const q of p.all) if (q.id !== p.r.id && q.cells) { const c = cellsOf(p.scene, q).slice(); let lost = false; for (let i = 0; i < c.length; i++) if (c[i] & p.cells[i]) { c[i] &= ~p.cells[i]; lost = true; } if (lost) { up[F(q.id, "cells")] = pack(c); if (q.pins) up[F(q.id, "pins")] = keepPins(p.T, q.pins, cellsOf(p.scene, q), c); ids.push(q.id); } }
+  if (p.r.pins) up[F(p.r.id, "pins")] = keepPins(p.T, p.r.pins, cellsOf(p.scene, p.r), p.cells); remember(p.scene, ids); await p.scene.update(up); clearSketch(); changed();
 }
 window.addEventListener("pointerdown", down, true); window.addEventListener("pointermove", move, true); for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, up, true);
 window.addEventListener("keydown", (e) => { if (carto.tool !== "realm" || e.target?.matches?.("input, textarea, select")) return; const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z"; if (z && brush.past.length || e.key === "Escape" && brush.waiting) { e.preventDefault(); e.stopImmediatePropagation(); if (z) undoLand(); else { brush.waiting = false; hint(null); changed(); } } }, true);

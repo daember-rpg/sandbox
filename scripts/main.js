@@ -53,6 +53,7 @@ import { registerWorldPart } from "./apps/session-world.js";
 import { registerReport, report } from "./report.js";
 import { registerPartyParts } from "./apps/session-party.js";
 import * as SessionBar from "./apps/session-bar.js";
+import "./apps/realm-eye.js";
 
 /** Exploration & travel (fog, party, routes, journeys, ports, encounters) can be switched off as a whole. */
 const explore = () => { try { return game.settings.get(MODULE_ID, "exploration"); } catch { return false; } };

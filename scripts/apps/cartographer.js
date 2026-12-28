@@ -15,6 +15,7 @@ import { realmsOf, saveRealm, saysOf } from "../realms.js";
 import { brush, choose, chosen, newRealm, reach, shareOut, undoLand, onBrush, putAway } from "./realm-brush.js";
 import { bannerURL } from "./map-icons.js";
 import { lookOf } from "./realm-card.js";
+import { drawPoints } from "./realm-points.js";
 import { sendOut, shipsOf, CRAFT } from "../ships.js";
 import { openMark } from "../marks.js";
 import { unveil, newRegion, regionsOf, enter, openRegion, dropRegion } from "../regions.js";
@@ -35,7 +36,7 @@ const TOOLS = [
   { id: "lords",   group: 1, label: "Corruption", icon: "fa-solid fa-skull",        hint: "Paint the land that is lost. Click inside an area to name it, give it a lord and unleash it.", tips: "Start inside an area to grow it, outside for a new one. Alt rubs out. Only you see it until it is unleashed." },
   { id: "heal",    group: 1, label: "Heal",       icon: "fa-solid fa-seedling",     hint: "Paint the land back to life." },
   { id: "ward",    group: 1, label: "Wards",      icon: "fa-solid fa-shield-halved", hint: "Click the map to put a circle of protection. Click one to edit it, drag to move it.", tips: "It holds nothing back, and your players do not see it, until it is raised." },
-  { id: "realm",   group: 2, label: "Kingdoms",   icon: "fa-solid fa-flag",         hint: "A kingdom grows by itself around its capital. Paint to give it more, at sea too." , tips: "A stroke that begins on land takes land; one that begins at sea takes water. Alt rubs out. No kingdom reaches into another." },
+  { id: "realm",   group: 2, label: "Kingdoms",   icon: "fa-solid fa-flag",         hint: "A kingdom grows by itself around its capital. Then pull the points of its borders." , tips: "Click a kingdom to choose it. With Paint, a stroke that begins on land takes land; one that begins at sea takes water. Alt rubs out. No kingdom reaches into another." },
   { id: "sea",     group: 2, label: "Sea",        icon: "fa-solid fa-sailboat",     hint: "Choose what to put at sea. Click its buoy to change it, drag the buoy to move it." },
   { id: "area",    group: 2, label: "Area maps",  icon: "fa-solid fa-draw-polygon", hint: "Drag a rectangle over what a closer map shows, then choose that scene.", tips: "It will carry this map's corruption. Click a rectangle to change or unlink it." }
 ];
@@ -60,7 +61,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       realmPick: (_e, el) => choose(el.dataset.id),
       realmCard: (_e, el) => fly(el.dataset.id),
       realmEye: (_e, el) => { const r = realmsOf(homeScene()).find(q => q.id === el.dataset.id); return r && saveRealm(homeScene(), r.id, { pub: !r.pub }); },
-      realmMode: function (_e, el) { brush.erase = el.dataset.m === "erase"; this.render(); },
+      realmMode: function (_e, el) { brush.points = el.dataset.m === "points"; brush.erase = el.dataset.m === "erase"; this.render(); drawPoints(); },
       shareOut: () => shareOut(),
       unveil: () => unveil(),
       newRegion: () => newRegion(brush.id),
@@ -142,7 +143,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       isBrush: carto.tool === "heal" || carto.tool === "lords", isHeal: carto.tool === "heal",
       isRealm: carto.tool === "realm", isSea: carto.tool === "sea", crafts: Object.entries(CRAFT).map(([id, q]) => ({ id, label: q.label, icon: q.icon })),
       realms: carto.tool === "realm" ? realmsOf(homeScene()).map(r => ({ id: r.id, name: r.name, pub: r.pub, on: r.id === brush.id, img: bannerURL(lookOf(r)), says: saysOf(homeScene(), r) })) : [], waiting: brush.waiting, regions: carto.tool === "realm" ? regionsOf().map(r => ({ id: r.id, name: r.name, open: r.open, on: r.id === canvas.scene.id, says: r.realms.map(id => realmsOf(homeScene()).find(q => q.id === id)?.name).filter(Boolean).join(", ") })) : [],
-      realm: carto.tool === "realm" && chosen() ? { erase: brush.erase, size: brush.size, take: brush.take, name: chosen().name, seed: chosen().seed, most: Math.round(mapWidthKm(homeScene()) * .4 / 10) * 10 } : null, ships: carto.tool === "sea" ? shipsOf(homeScene()).map(q => ({ ...q, icon: CRAFT[q.kind]?.icon, says: q.pub ? CRAFT[q.kind]?.ship ? "sails its route" : "comes up now and then" : "only you see it" })) : [],
+      realm: carto.tool === "realm" && chosen() ? { points: brush.points, paint: !brush.points && !brush.erase, erase: !brush.points && brush.erase, size: brush.size, take: brush.take, name: chosen().name, seed: chosen().seed, most: Math.round(mapWidthKm(homeScene()) * .4 / 10) * 10 } : null, ships: carto.tool === "sea" ? shipsOf(homeScene()).map(q => ({ ...q, icon: CRAFT[q.kind]?.icon, says: q.pub ? CRAFT[q.kind]?.ship ? "sails its route" : "comes up now and then" : "only you see it" })) : [],
       types: Object.entries(PLACE_TYPES).map(([id, t]) => ({ id, label: t.label, fa: t.fa, active: id === carto.placeType })),
       widths: [[1, "Thin"], [2, "Medium"], [3, "Wide"]].map(([w, label]) => ({ w, label, active: carto.width === w })),
       brush: Math.round(carto.brush), strength: Math.round(carto.strength * 100), power: Math.round(corruptionPower(a) * 100),
@@ -200,7 +201,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onClose(options) { super._onClose?.(options); setCartoTool(null); }
 }
-onCartoChange(() => { if (carto.tool !== "realm") putAway(); Cartographer.refresh(); });
+onCartoChange(() => { if (carto.tool !== "realm") putAway(); drawPoints(); Cartographer.refresh(); });
 onBrush(() => { if (carto.tool === "realm") Cartographer.refresh(); });
 // what the panel lists can also be changed from the map or the session bar
 for (const h of ["updateScene", "deleteScene", "createScene"]) Hooks.on(h, (_s, ch) => { if ((h !== "updateScene" || ch?.ownership || ch?.name) && carto.tool === "realm") setTimeout(() => Cartographer.refresh(), 0); });
