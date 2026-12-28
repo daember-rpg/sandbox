@@ -807,7 +807,8 @@ body.ts-moment-on #tarlan-sandbox-marks, body.ts-moment-on .ts-mark-card { displ
 /* ---------------------------------------------------------------- drawing a line on the map */
 #tarlan-sandbox-line { position: fixed; inset: 0; z-index: 6; pointer-events: none; background: none; }
 #tarlan-sandbox-line svg { position: absolute; inset: 0; } #tarlan-sandbox-line svg * { stroke-linejoin: round; stroke-linecap: round; fill: rgba(243,230,200,.12); }
-#tarlan-sandbox-line svg .open { fill: none; } #tarlan-sandbox-line svg .under { stroke: rgba(28,21,18,.55); stroke-width: 6; } #tarlan-sandbox-line svg .over { stroke: #f3e6c8; stroke-width: 2.5; fill: none; }
+#tarlan-sandbox-line svg .open { fill: none; } #tarlan-sandbox-line svg .reach { fill: none; stroke: #f3e6c8; stroke-width: 1.6; stroke-dasharray: 6 6; opacity: .75; } #tarlan-sandbox-line .ts-line-dots b.first { width: 22px; height: 22px; margin: -11px 0 0 -11px; background: #4f8a4a; cursor: pointer; }
+.tarlan-sandbox.ts-carto .ts-carto-two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } #tarlan-sandbox-line svg .under { stroke: rgba(28,21,18,.55); stroke-width: 6; } #tarlan-sandbox-line svg .over { stroke: #f3e6c8; stroke-width: 2.5; fill: none; }
 #tarlan-sandbox-line .ts-line-dots b { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #b3402a; border: 2px solid #f3e6c8; box-sizing: border-box; box-shadow: 0 1px 4px rgba(0,0,0,.5); pointer-events: auto; cursor: grab; touch-action: none; }
 #tarlan-sandbox-line .ts-line-dots b.mid { width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; background: #3a332d; opacity: .85; }
 #tarlan-sandbox-borders { position: fixed; inset: 0; z-index: 6; pointer-events: none; } #tarlan-sandbox-borders svg { position: absolute; inset: 0; } #tarlan-sandbox-borders svg polyline { fill: none; stroke-linejoin: miter; stroke-linecap: round; }

@@ -82,9 +82,10 @@ function stretches(own, w, h, pins = null, tol = 1.7) {
   const W = w + 1, at = (x, y) => x < 0 || y < 0 || x >= w || y >= h ? -2 : own[y * w + x], ways = new Map(), add = (p, q, a, b) => { const e = { p, q, a, b, used: false }; for (const k of [p, q]) { if (!ways.has(k)) ways.set(k, []); ways.get(k).push(e); } };
   for (let y = 0; y <= h; y++) for (let x = 0; x <= w; x++) { if (y < h && at(x - 1, y) !== at(x, y)) add(y * W + x, (y + 1) * W + x, at(x - 1, y), at(x, y)); if (x < w && at(x, y - 1) !== at(x, y)) add(y * W + x, y * W + x + 1, at(x, y - 1), at(x, y)); }
   const out = [], xy = (k) => [k % W, Math.floor(k / W)], walk = (k, e) => { const P = [xy(k)], from = k; while (e) { e.used = true; k = e.p === k ? e.q : e.p; P.push(xy(k)); const n = ways.get(k); if (n.length !== 2 || k === from) break; e = n.find(q => !q.used); } return P; };
-  const pin = pins?.length ? pinned(ways, pins, xy) : null;
-  for (const [k, n] of ways) if (n.length !== 2) for (const e of n) if (!e.used) { const { a, b } = e, P = walk(k, e); out.push({ a, b, pts: P.length > 3 && P[0].join() === P.at(-1).join() ? ring(P, tol, pin) : straighten(P, tol, pin) }); }
-  for (const [k, n] of ways) for (const e of n) if (!e.used) { const { a, b } = e; out.push({ a, b, pts: ring(walk(k, e), tol, pin) }); }
+  // whose points were set by hand gets no new ones for every small bend
+  const pin = pins?.length ? pinned(ways, pins, xy) : null, set = new Set((pins ?? []).map(q => q[0])), tolOf = (a, b) => set.has(a) || set.has(b) ? 3.5 : tol;
+  for (const [k, n] of ways) if (n.length !== 2) for (const e of n) if (!e.used) { const { a, b } = e, P = walk(k, e); out.push({ a, b, pts: P.length > 3 && P[0].join() === P.at(-1).join() ? ring(P, tolOf(a, b), pin) : straighten(P, tolOf(a, b), pin) }); }
+  for (const [k, n] of ways) for (const e of n) if (!e.used) { const { a, b } = e; out.push({ a, b, pts: ring(walk(k, e), tolOf(a, b), pin) }); }
   return out;
 }
 /**
@@ -109,6 +110,30 @@ export function inside(T, arcs, k) {
   const out = new Uint8Array(T.w * T.h), E = []; for (const P of outline(arcs, k)) for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; if (a[1] !== b[1]) E.push(a[1] < b[1] ? [a, b] : [b, a]); }
   for (let y = 0; y < T.h; y++) { const Y = y + .5, X = []; for (const [a, b] of E) if (a[1] <= Y && b[1] > Y) X.push(a[0] + (b[0] - a[0]) * (Y - a[1]) / (b[1] - a[1])); X.sort((p, q) => p - q); for (let i = 0; i + 1 < X.length; i += 2) for (let x = Math.max(0, Math.ceil(X[i] - .5)); x + .5 < X[i + 1] && x < T.w; x++) out[y * T.w + x] = 1; }
   return out;
+}
+/**
+ * The borders `base` become `next`. Answers owner → its new cells for everyone on `sides`, first come first served, and the
+ * number of a kingdom that would not give way. `cells(o)`: what an owner holds now.
+ */
+export function redraw(T, { own, what: bit }, base, next, sides, cells, take = false) {
+  const n = T.w * T.h, was = sides.map(o => inside(T, base, o)), will = sides.map(o => inside(T, next, o)), land = new Map(), of = (o) => { if (!land.has(o)) land.set(o, cells(o).slice()); return land.get(o); }, here = (i) => bit === LAND ? T.land[i] > .05 : T.land[i] < .95; let wall = 0;
+  // the cells the line went over, and those right beside them: none is left behind on the wrong side
+  const swept = new Uint8Array(n); for (let i = 0; i < n; i++) if (sides.some((_o, q) => was[q][i] !== will[q][i])) for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) { const X = i % T.w + x, j = i + y * T.w + x; if (X >= 0 && X < T.w && j >= 0 && j < n) swept[j] = 1; }
+  for (let i = 0; i < n; i++) {
+    if (!here(i) || !swept[i]) continue; const lord = Math.max(0, own[i]), q = will.findIndex(m => m[i]), o = q < 0 ? 0 : sides[q]; if (o === lord) { if (lord) of(lord)[i] |= bit; continue; }
+    if (lord && !sides.includes(lord) && !take) { if (o) wall = lord; continue; } if (lord) of(lord)[i] &= ~bit; if (o) of(o)[i] |= bit;
+  }
+  return { land, wall };
+}
+/** The same borders of one kingdom with fewer corners; `free`: only where no other kingdom begins. */
+export const fewer = (arcs, k, tol, free = false) => arcs.map(s => { if (s.a !== k && s.b !== k || s.a < 0 || s.b < 0 || free && s.a > 0 && s.b > 0) return s; const round = Math.hypot(s.pts[0][0] - s.pts.at(-1)[0], s.pts[0][1] - s.pts.at(-1)[1]) < .05, pts = round ? ring(s.pts, tol) : straighten(s.pts, tol); return pts.length < s.pts.length ? { ...s, pts } : s; });
+/** The points of a kingdom's borders on dry land (or on open water), as they are kept: [[u, v]…]. */
+export function pointsOf(T, arcs, k) { const m = new Map(); for (const s of arcs) if ((s.a === k || s.b === k) && s.a >= 0 && s.b >= 0) for (const p of s.pts) m.set(p.map(x => x.toFixed(2)).join(), [+(p[0] / T.w).toFixed(6), +(p[1] / T.h).toFixed(6)]); return [...m.values()]; }
+/** What lies inside a line drawn by hand, as far as nobody else holds it: its land, and its water too if wanted. */
+export function drawn(T, path, taken, { sea = false, take = false } = {}) {
+  const P = path.map(([u, v]) => [u * T.w, v * T.h]), m = inside(T, [{ a: 1, b: 0, pts: [...P, P[0]] }], 1), out = new Uint8Array(T.w * T.h); let dry = false;
+  for (let i = 0; i < m.length; i++) if (m[i] && T.land[i] > .05 && (take || !(taken[i] & LAND))) { out[i] |= LAND; dry = true; }
+  if (sea || !dry) for (let i = 0; i < m.length; i++) if (m[i] && T.land[i] < .95 && (take || !(taken[i] & WATER))) out[i] |= WATER; return out;
 }
 /** Points near land that has changed hands in another way are let go. */
 export function keepPins(T, pins, was, now) {

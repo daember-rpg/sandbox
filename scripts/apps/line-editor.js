@@ -30,23 +30,26 @@ function next() {
   armPin("line", (at) => { if (!edit) return; const p = [at.u, at.v], last = edit.path.at(-1), why = edit.bad?.(last, p); if (why) ui.notifications.warn(why); else { keep(); edit.path.push(p); } next(); show(); }, edit.scene);
 }
 function finish() { if (edit.path.length < edit.min) return ui.notifications.warn(edit.closed ? "Click at least three corners around the land." : "Click at least two points at sea."); const { path, done } = edit; stopLine(); done(path.map(p => p.map(n => +n.toFixed(4)))); }
-export function stopLine() { if (!edit) return; armPin(null); edit.el.remove(); edit.bar.remove(); edit = null; }
+export function stopLine() { if (!edit) return; const { stopped } = edit; armPin(null); edit.el.remove(); edit.bar.remove(); edit = null; stopped?.(); }
 function show() {
   if (!edit) return; const P = edit.path.map(screenOf), n = P.length, f = (x) => x.toFixed(1), loop = edit.closed && n > 2;
-  edit.el.querySelector("svg").innerHTML = n > 1 ? ["under", "over"].map(c => `<${loop ? "polygon" : "polyline"} class="${c} ${loop ? "" : "open"}" points="${P.map(p => `${f(p.x)},${f(p.y)}`).join(" ")}"/>`).join("") : "";
-  const mids = P.slice(0, loop ? n : n - 1).map((a, i) => { const b = P[(i + 1) % n]; return Math.hypot(a.x - b.x, a.y - b.y) > 46 ? `<b class="mid" data-m="${i}" style="left:${f((a.x + b.x) / 2)}px;top:${f((a.y + b.y) / 2)}px"></b>` : ""; });
-  edit.el.querySelector(".ts-line-dots").innerHTML = mids.join("") + P.map((p, i) => `<b data-i="${i}" style="left:${f(p.x)}px;top:${f(p.y)}px"></b>`).join("");
-  edit.bar.querySelector("small").textContent = n < edit.min ? edit.closed ? "Click around the land, corner by corner." : "Click along the way, on the water." : edit.grows ? "Click to go on, or pull a point to move it." : "Pull a point to move it. Double-click takes it away.";
+  edit.el.querySelector("svg").innerHTML = `<polyline class="reach open"/>` + (n > 1 ? ["under", "over"].map(c => `<${loop ? "polygon" : "polyline"} class="${c} ${loop ? "" : "open"}" points="${P.map(p => `${f(p.x)},${f(p.y)}`).join(" ")}"/>`).join("") : "");
+  aim(); const mids = P.slice(0, loop ? n : n - 1).map((a, i) => { const b = P[(i + 1) % n]; return Math.hypot(a.x - b.x, a.y - b.y) > 46 ? `<b class="mid" data-m="${i}" style="left:${f((a.x + b.x) / 2)}px;top:${f((a.y + b.y) / 2)}px"></b>` : ""; });
+  edit.el.querySelector(".ts-line-dots").innerHTML = mids.join("") + P.map((p, i) => `<b data-i="${i}" class="${edit.grows && edit.closed && !i && n >= edit.min ? "first" : ""}" style="left:${f(p.x)}px;top:${f(p.y)}px"></b>`).join("");
+  edit.bar.querySelector("small").textContent = n < edit.min ? edit.closed ? "Click around the land, corner by corner." : "Click along the way, on the water." : edit.grows ? edit.closed ? "Click the first point, or Done, to close it." : "Click to go on, or pull a point to move it." : "Pull a point to move it. Double-click takes it away.";
   edit.bar.querySelector("[data-l=undo]").disabled = !edit.past.length; edit.bar.querySelector("[data-l=done]").disabled = n < edit.min;
 }
 function grab(e) {
   const t = e.target.closest(".ts-line-dots b"); if (!t || !edit || e.button !== 0) return; e.preventDefault(); e.stopPropagation(); const add = t.dataset.m !== undefined, x0 = e.clientX, y0 = e.clientY; let i = Number(add ? t.dataset.m : t.dataset.i), put = false;
   const move = (ev) => { if (!put && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return; const at = placeAt(ev.clientX, ev.clientY, edit.scene); if (!at) return; if (!put) { keep(); if (add) edit.path.splice(++i, 0, [at.u, at.v]); put = true; } edit.path[i] = [at.u, at.v]; show(); };
-  const up = () => { removeEventListener("pointermove", move, true); for (const k of ["pointerup", "pointercancel"]) removeEventListener(k, up, true); if (!put || !edit?.bad) return; const n = edit.path.length, w = (i > 0 && edit.bad(edit.path[i - 1], edit.path[i])) || (i < n - 1 && edit.bad(edit.path[i], edit.path[i + 1])) || edit.bad(null, edit.path[i]); if (w) { ui.notifications.warn(w); back(); } };
+  const up = () => { removeEventListener("pointermove", move, true); for (const k of ["pointerup", "pointercancel"]) removeEventListener(k, up, true); if (!put && edit?.grows && edit.closed && i === 0 && !add && edit.path.length >= edit.min) return finish(); if (!put || !edit?.bad) return; const n = edit.path.length, w = (i > 0 && edit.bad(edit.path[i - 1], edit.path[i])) || (i < n - 1 && edit.bad(edit.path[i], edit.path[i + 1])) || edit.bad(null, edit.path[i]); if (w) { ui.notifications.warn(w); back(); } };
   addEventListener("pointermove", move, true); for (const k of ["pointerup", "pointercancel"]) addEventListener(k, up, true);
 }
 onCamera(() => show());
+window.addEventListener("pointermove", (e) => { if (!edit?.grows || e.buttons) return; edit.mouse = e.target.closest?.(".ts-line-bar, .application") ? null : { x: e.clientX, y: e.clientY }; aim(); });
+/** From the last point to the hand, and back to the first: how it would close. */
+function aim() { const l = edit?.el.querySelector(".reach"), P = edit?.path; if (!l) return; l.setAttribute("points", edit.grows && P.length && edit.mouse ? [screenOf(P.at(-1)), edit.mouse, ...(edit.closed && P.length > 1 ? [screenOf(P[0])] : [])].map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ") : ""); }
 window.addEventListener("keydown", (e) => {
-  if (!edit || e.target?.matches?.("input, textarea, select")) return; const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z"; if (!z && !["Escape", "Enter"].includes(e.key)) return;
-  e.preventDefault(); e.stopImmediatePropagation(); if (z) back(); else if (e.key === "Enter") finish(); else stopLine();
+  if (!edit || e.target?.matches?.("input, textarea, select")) return; const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z"; if (!z && !["Escape", "Enter", "Backspace"].includes(e.key)) return;
+  e.preventDefault(); e.stopImmediatePropagation(); if (z || e.key === "Backspace") back(); else if (e.key === "Enter") finish(); else stopLine();
 }, true);

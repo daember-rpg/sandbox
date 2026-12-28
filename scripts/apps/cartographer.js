@@ -12,10 +12,10 @@ import { previewBrush, carto, setCartoTool, onCartoChange, undoLast, canUndo, cl
 
 import { homeScene } from "../chronicle.js";
 import { realmsOf, saveRealm, saysOf } from "../realms.js";
-import { brush, choose, chosen, newRealm, reach, shareOut, undoLand, onBrush, putAway } from "./realm-brush.js";
+import { brush, choose, chosen, newRealm, penRealm, reach, shareOut, undoLand, onBrush, putAway } from "./realm-brush.js";
 import { bannerURL } from "./map-icons.js";
 import { lookOf } from "./realm-card.js";
-import { drawPoints } from "./realm-points.js";
+import { drawPoints, fewerPoints } from "./realm-points.js";
 import { sendOut, shipsOf, CRAFT } from "../ships.js";
 import { openMark } from "../marks.js";
 import { unveil, newRegion, regionsOf, enter, openRegion, dropRegion } from "../regions.js";
@@ -36,7 +36,7 @@ const TOOLS = [
   { id: "lords",   group: 1, label: "Corruption", icon: "fa-solid fa-skull",        hint: "Paint the land that is lost. Click inside an area to name it, give it a lord and unleash it.", tips: "Start inside an area to grow it, outside for a new one. Alt rubs out. Only you see it until it is unleashed." },
   { id: "heal",    group: 1, label: "Heal",       icon: "fa-solid fa-seedling",     hint: "Paint the land back to life." },
   { id: "ward",    group: 1, label: "Wards",      icon: "fa-solid fa-shield-halved", hint: "Click the map to put a circle of protection. Click one to edit it, drag to move it.", tips: "It holds nothing back, and your players do not see it, until it is raised." },
-  { id: "realm",   group: 2, label: "Kingdoms",   icon: "fa-solid fa-flag",         hint: "A kingdom grows by itself around its capital. Then pull the points of its borders." , tips: "Click a kingdom to choose it. With Paint, a stroke that begins on land takes land; one that begins at sea takes water. Alt rubs out. No kingdom reaches into another." },
+  { id: "realm",   group: 2, label: "Kingdoms",   icon: "fa-solid fa-flag",         hint: "Draw a kingdom corner by corner, or let one grow around its capital. Then pull the points of its borders." , tips: "Click a kingdom to choose it. With Paint, a stroke that begins on land takes land; one that begins at sea takes water. Alt rubs out. No kingdom reaches into another." },
   { id: "sea",     group: 2, label: "Sea",        icon: "fa-solid fa-sailboat",     hint: "Choose what to put at sea. Click its buoy to change it, drag the buoy to move it." },
   { id: "area",    group: 2, label: "Area maps",  icon: "fa-solid fa-draw-polygon", hint: "Drag a rectangle over what a closer map shows, then choose that scene.", tips: "It will carry this map's corruption. Click a rectangle to change or unlink it." }
 ];
@@ -58,6 +58,9 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       allNames: () => selectNames(),
       evenNames: () => changeNames({ even: true }),
       newRealm: () => newRealm(),
+      penRealm: () => penRealm(),
+      penAgain: () => penRealm(brush.id),
+      fewerPoints: () => fewerPoints(),
       realmPick: (_e, el) => choose(el.dataset.id),
       realmCard: (_e, el) => fly(el.dataset.id),
       realmEye: (_e, el) => { const r = realmsOf(homeScene()).find(q => q.id === el.dataset.id); return r && saveRealm(homeScene(), r.id, { pub: !r.pub }); },
@@ -142,7 +145,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       isPlace: carto.tool === "place", isStroke: carto.tool === "river" || carto.tool === "road",
       isBrush: carto.tool === "heal" || carto.tool === "lords", isHeal: carto.tool === "heal",
       isRealm: carto.tool === "realm", isSea: carto.tool === "sea", crafts: Object.entries(CRAFT).map(([id, q]) => ({ id, label: q.label, icon: q.icon })),
-      realms: carto.tool === "realm" ? realmsOf(homeScene()).map(r => ({ id: r.id, name: r.name, pub: r.pub, on: r.id === brush.id, img: bannerURL(lookOf(r)), says: saysOf(homeScene(), r) })) : [], waiting: brush.waiting, regions: carto.tool === "realm" ? regionsOf().map(r => ({ id: r.id, name: r.name, open: r.open, on: r.id === canvas.scene.id, says: r.realms.map(id => realmsOf(homeScene()).find(q => q.id === id)?.name).filter(Boolean).join(", ") })) : [],
+      realms: carto.tool === "realm" ? realmsOf(homeScene()).map(r => ({ id: r.id, name: r.name, pub: r.pub, on: r.id === brush.id, img: bannerURL(lookOf(r)), says: saysOf(homeScene(), r) })) : [], waiting: brush.waiting, penSea: brush.sea, regions: carto.tool === "realm" ? regionsOf().map(r => ({ id: r.id, name: r.name, open: r.open, on: r.id === canvas.scene.id, says: r.realms.map(id => realmsOf(homeScene()).find(q => q.id === id)?.name).filter(Boolean).join(", ") })) : [],
       realm: carto.tool === "realm" && chosen() ? { points: brush.points, paint: !brush.points && !brush.erase, erase: !brush.points && brush.erase, size: brush.size, take: brush.take, name: chosen().name, seed: chosen().seed, most: Math.round(mapWidthKm(homeScene()) * .4 / 10) * 10 } : null, ships: carto.tool === "sea" ? shipsOf(homeScene()).map(q => ({ ...q, icon: CRAFT[q.kind]?.icon, says: q.pub ? CRAFT[q.kind]?.ship ? "sails its route" : "comes up now and then" : "only you see it" })) : [],
       types: Object.entries(PLACE_TYPES).map(([id, t]) => ({ id, label: t.label, fa: t.fa, active: id === carto.placeType })),
       widths: [[1, "Thin"], [2, "Medium"], [3, "Wide"]].map(([w, label]) => ({ w, label, active: carto.width === w })),
@@ -174,7 +177,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
     const ns = el.querySelector('[name="namesScale"]'); ns?.addEventListener("input", () => { ns.nextElementSibling.textContent = `${ns.value}%`; tryNames(Number(ns.value)); }); ns?.addEventListener("change", () => changeNames({ scale: Number(ns.value) }));
     el.querySelector('[name="namesZoom"]')?.addEventListener("change", (e) => { if (e.target.value !== "") changeNames({ zoom: Number(e.target.value) }); });
     const on = (n, t, f) => el.querySelector(`[name="${n}"]`)?.addEventListener(t, f), says = (e, u = "") => { e.target.nextElementSibling.textContent = `${e.target.value}${u}`; };
-    on("realmSize", "input", (e) => { brush.size = Number(e.target.value); says(e); }); on("realmTake", "change", (e) => { brush.take = e.target.checked; });
+    on("realmSize", "input", (e) => { brush.size = Number(e.target.value); says(e); }); on("realmSea", "change", (e) => { brush.sea = e.target.checked; }); on("realmTake", "change", (e) => { brush.take = e.target.checked; });
     on("realmReach", "input", (e) => { says(e, " km"); reach(Number(e.target.value)); }); on("realmReach", "change", (e) => reach(Number(e.target.value), true));
     const pw = el.querySelector('[name="power"]');
     pw?.addEventListener("input", (e) => { e.target.nextElementSibling.textContent = e.target.value + "%"; });
