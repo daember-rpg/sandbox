@@ -16,7 +16,7 @@ import { ART, ART_OF, loadPack, paintedOf } from "./painted.js";
 import { seaTool, drawMarks } from "./marks.js";
 import { stopLine } from "./apps/line-editor.js";
 import { tellMoment, askToShow, turnOf } from "./moments.js";
-import { placeAt, hitPlace, previewPlace, NAME_SPOTS, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, previewWard, wardEdgeAt, WARD_KINDS } from "./atlas-places.js";
+import { closeness, placeAt, hitPlace, previewPlace, NAME_SPOTS, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, previewWard, wardEdgeAt, WARD_KINDS } from "./atlas-places.js";
 
 export const carto = {
   tool: null,            // place | river | road | corrupt | heal | erase | area | lords | ward
@@ -91,7 +91,7 @@ function clearPreview() { if (preview && !preview.destroyed) preview.destroy(); 
 /* ---------------------------------------------------------------- places */
 const ART_NAME = { spiretown: "With a spire", gatetown: "With a gate", highcity: "City of towers", sandtown: "Desert town", desertcity: "Desert city", harbor: "Harbour town", blackfort: "Black fortress", khaledin: "Khaledin", walled: "Walled town", tieredcity: "City of tiered roofs", rivertown: "River trade town", caravanserai: "Caravanserai", stiltvillage: "Village on stilts", cliffmonastery: "Cliff monastery", jungletemple: "Jungle temple", pyramid: "Overgrown pyramid", steppecamp: "Steppe camp", yurts: "Yurts", whitetents: "White tents", redtents: "Red tents" };
 const artGrid = (p, P) => `<div class="ts-markeronly ts-art"><span>How it looks</span><input type="hidden" name="art" value="${p.art ?? ""}"><div class="ts-art-grid"><button type="button" data-art="" class="${p.art ? "" : "on"}" title="A round seal" aria-label="A round seal"><i class="fa-solid fa-location-dot"></i></button>${ART.map(n => `<button type="button" data-art="${n}" class="${p.art === n ? "on" : ""}" title="${ART_NAME[n] ?? n.replace(/^./, c => c.toUpperCase())}" aria-label="${ART_NAME[n] ?? n}"><span class="ts-atelier-thumb" style="background-image:url('${P.thumbs}');background-position:-${P.pieces[n].t[0] * 48}px -${P.pieces[n].t[1] * 48}px"></span></button>`).join("")}</div>
-    <label class="ts-artonly">Size of the drawing <span class="ts-namesize"><input type="range" name="artSize" value="${p.artSize ?? 100}" min="30" max="250" step="5"><output>${p.artSize ?? 100}%</output></span></label></div>`;
+    <label class="ts-artonly">Size of the drawing <span class="ts-namesize"><input type="range" name="artSize" value="${p.artSize ?? 100}" min="8" max="250" step="1"><output>${p.artSize ?? 100}%</output></span></label></div>`;
 const PLACE_FIELDS = (p, P = null) => {
   const types = Object.entries(PLACE_TYPES).map(([k, t]) => `<option value="${k}" ${k === p.type ? "selected" : ""}>${t.label}</option>`).join("");
   const zooms = Object.entries(ZOOMS).map(([k, l]) => `<option value="${k}" ${Number(k) === (p.zoom ?? PLACE_TYPES[p.type]?.zoom ?? 0) ? "selected" : ""}>${l}</option>`).join("");
@@ -110,7 +110,7 @@ const PLACE_FIELDS = (p, P = null) => {
     <label class="ts-check ts-markeronly"><input type="checkbox" name="nameAll"> Use this name position and size for every place</label>
     <label>Shown <select name="zoom">${zooms}</select></label>
     <label class="ts-check"><input type="checkbox" name="revealed" ${p.revealed ? "checked" : ""}> Players can see it</label>
-    ${regionOf(canvas.scene) || p.near ? `<label class="ts-check"><input type="checkbox" name="onMain" ${p.near ? "" : "checked"}> Also on the main map</label>` : ""}
+    ${regionOf(canvas.scene) ? `<label class="ts-check"><input type="checkbox" name="onMain" ${p.near ? "" : "checked"}> Also on the main map</label>` : ""}
     <label>Linked to <input type="text" name="link" value="${esc(p.link)}" placeholder="Drop a journal, page or actor here"></label>
     <div class="ts-row2 ts-textonly">
       <label>Angle <input type="number" name="angle" value="${p.angle ?? 0}" min="-90" max="90" step="5"></label>
@@ -184,7 +184,7 @@ function nameSettings(res) {
 async function createPlace(pt) {
   const { u, v } = toUV(pt);
   if (u < 0 || v < 0 || u > 1 || v > 1) return;
-  const painted = !!paintedOf(), draft = { type: carto.placeType, size: 2, revealed: false, ...(painted ? { nameSize: 60, art: isText(carto.placeType) ? null : ART_OF[carto.placeType] ?? null } : {}), ...lastName };
+  const painted = !!paintedOf(), near = closeness(), draft = { type: carto.placeType, size: 2, revealed: false, ...(painted ? { nameSize: near > 1 ? 40 : 60, ...(near > 1.8 ? { zoom: 3 } : {}), artSize: Math.max(10, Math.round(100 / near)), art: isText(carto.placeType) ? null : ART_OF[carto.placeType] ?? null } : {}), ...lastName };
   const res = await placeDialog(draft, true);
   if (!res || res === "delete") return;
   if (!res.name && isText(res.type)) return;
@@ -455,11 +455,13 @@ function drawStrokePreview() {
   const p = drawing.pts; g.moveTo(p[0], p[1]);
   for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
 }
+/** A road or river made up close is as thin as it looks there. */
+const slim = () => { const k = closeness(); return k > 1.3 ? { k: +Math.max(.15, 1 / k).toFixed(2) } : {}; };
 /** A click, not a stroke: it chooses the line it falls on, puts a chosen one down, or begins a new line point by point. */
 async function clickStroke({ kind, hit, at }) {
   const S = await import("./apps/stroke-points.js"); if (hit) return S.pickStroke(hit); if (S.chosenStroke()) return S.pickStroke(null);
   const { editLine } = await import("./apps/line-editor.js"), { u, v } = toUV(at); if (u < 0 || v < 0 || u > 1 || v > 1) return;
-  editLine({ here: true, path: [[u, v]], grows: true, min: 2, title: kind === "river" ? "Draw a river" : "Draw a road", ask: "Click along the way, point by point.", done: (path) => save(a => { a.strokes.push({ id: newId(), kind, w: carto.width, ...S.throughPoints(path) }); }) });
+  editLine({ here: true, path: [[u, v]], grows: true, min: 2, title: kind === "river" ? "Draw a river" : "Draw a road", ask: "Click along the way, point by point.", done: (path) => save(a => { a.strokes.push({ id: newId(), kind, w: carto.width, ...slim(), ...S.throughPoints(path) }); }) });
 }
 /** What changes on a line that is there already. */
 export async function setStroke(id, ch) { await save(a => { a.strokes = a.strokes.map(s => s.id === id ? { ...s, ...ch } : s); }); }
@@ -473,7 +475,7 @@ async function commitStroke() {
   for (let i = 0; i < d.pts.length; i += 2) uv.push((d.pts[i] - r.x) / r.width, (d.pts[i + 1] - r.y) / r.height);
   const pts = simplify(uv, px(1.5) / r.width).map(n => +n.toFixed(5));
   if (pts.length < 4) return;
-  await save(a => { a.strokes.push({ id: newId(), kind: d.kind, w: carto.width, pts }); });
+  await save(a => { a.strokes.push({ id: newId(), kind: d.kind, w: carto.width, ...slim(), pts }); });
 }
 function nearestStroke(pt, kinds) {
   let best = null, bd = px(14);

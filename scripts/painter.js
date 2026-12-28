@@ -4,7 +4,7 @@
  */
 import { MODULE_ID } from "./constants.js";
 import { mapRect, fromUV, atlasOf, saveAtlas, newId, simplify } from "./atlas.js";
-import { hitName, previewPlace, nudge, setSelected, isText } from "./atlas-places.js";
+import { closeness, hitName, previewPlace, nudge, setSelected, isText } from "./atlas-places.js";
 import { applySeasons } from "./seasons.js";
 import { setCartoTool } from "./atlas-tools.js";
 import { madeHere } from "./region-base.js";
@@ -21,6 +21,8 @@ export const canUndoPaint = () => undo.length > 0;
 
 const el = () => canvas?.app?.view ?? canvas?.app?.canvas;
 const at = (e) => { const p = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY }), r = mapRect(); return { x: (p.x - r.x) / r.width * units[0], y: (p.y - r.y) / r.height * units[1] }; };
+/** The brush as it lies on the map: the same size on the screen at every zoom. */
+const brushNow = () => painter.brush / closeness();
 const unitPx = () => mapRect().width / units[0];
 const family = (p) => P.pieces[P.names[p[0]]]?.f;
 const setDraft = (d, coastMoved = false) => { if (d?.mask && coastMoved) maskStamp = ++stamp; draft = d ? { ...d, sceneId: canvas.scene.id, stamp: ++stamp, maskStamp } : null; };
@@ -60,13 +62,13 @@ export async function undoPaint() {
 export const SOILS = { meadow: ["Meadow", 140, 160, 78], dry: ["Dry grass", 170, 160, 96], desert: ["Desert", 228, 196, 134], snow: ["Snow", 205, 214, 224], swamp: ["Swamp", 92, 106, 70], rock: ["Bare rock", 142, 132, 118], burnt: ["Scorched", 86, 74, 64], original: ["As it was", 0, 0, 0] };
 /** One touch of the brush: a cluster of soft, slightly different patches, so an edge is never a circle. */
 function dab(s, q) {
-  const k = s.c.width / units[0], R = painter.brush * k, x = s.c.getContext("2d"), [, r, g, b] = SOILS[painter.soil], old = s.alt || painter.soil === "original";
+  const k = s.c.width / units[0], R = brushNow() * k, x = s.c.getContext("2d"), [, r, g, b] = SOILS[painter.soil], old = s.alt || painter.soil === "original";
   for (let i = 0; i < 7; i++) {
     const a = Math.random() * 6.283, d = i ? R * (.25 + Math.random() * .42) : 0, cx = q.x * k + Math.cos(a) * d, cy = q.y * k + Math.sin(a) * d, rr = R * (i ? .30 + Math.random() * .28 : .72), n = (Math.random() - .5) * 13, f = x.createRadialGradient(cx, cy, 0, cx, cy, rr);
     if (old) { x.save(); x.globalAlpha = .5; x.beginPath(); x.arc(cx, cy, rr, 0, 7); x.clip(); x.drawImage(s.base, 0, 0); x.restore(); continue; }
     const col = `${r + n},${g + n},${b + n * .7}`; f.addColorStop(0, `rgba(${col},.55)`); f.addColorStop(.6, `rgba(${col},.32)`); f.addColorStop(1, `rgba(${col},0)`); x.fillStyle = f; x.beginPath(); x.arc(cx, cy, rr, 0, 7); x.fill();
   }
-  const m = painter.brush + 6, bx = [q.x - m, q.y - m, q.x + m, q.y + m]; s.box = s.box ? [Math.min(s.box[0], bx[0]), Math.min(s.box[1], bx[1]), Math.max(s.box[2], bx[2]), Math.max(s.box[3], bx[3])] : bx; s.last = bx;
+  const m = brushNow() + 6, bx = [q.x - m, q.y - m, q.x + m, q.y + m]; s.box = s.box ? [Math.min(s.box[0], bx[0]), Math.min(s.box[1], bx[1]), Math.max(s.box[2], bx[2]), Math.max(s.box[3], bx[3])] : bx; s.last = bx;
 }
 async function commitSoil(s) {
   const scene = canvas.scene, f = paintedOf(scene); let url = s.c.toDataURL("image/webp", .92); if (!url.startsWith("data:image/webp")) url = s.c.toDataURL("image/jpeg", .92);
@@ -78,11 +80,11 @@ async function commitSoil(s) {
 const rememberLines = () => { undo.push({ scene: canvas.scene.id, strokes: structuredClone(atlasOf().strokes), gone: [...(paintedOf().gone ?? [])] }); if (undo.length > 40) undo.shift(); };
 async function addCliff(path, flip) {
   const uv = simplify(path.flatMap(p => [p.x / units[0], p.y / units[1]]), .7 / units[0]).map(n => +n.toFixed(5)); if (uv.length < 6) return ui.notifications.info("Draw a longer line for the cliff to follow.");
-  const id = newId(); rememberLines(); await saveAtlas(a => { a.strokes.push({ id, kind: "cliff", h: Math.round(16 * painter.size / 100), flip, pts: uv }); }, canvas.scene); pickLine(id);       // it stays chosen: its shape can be put right at once
+  const id = newId(); rememberLines(); await saveAtlas(a => { a.strokes.push({ id, kind: "cliff", h: Math.max(3, Math.round(16 * painter.size / 100 / closeness())), flip, pts: uv }); }, canvas.scene); pickLine(id);       // it stays chosen: its shape can be put right at once
 }
 /** Cliffs the eraser passed over. Those the map came with are only marked as gone, so undo can bring them back. */
 async function rubCliffs(path) {
-  const scene = canvas.scene, b = await loadBase(paintedOf(scene).base), R = painter.brush, hits = cliffsOf(scene, b).filter(s => { for (let i = 0; i < s.pts.length; i += 2) { const x = s.pts[i] * units[0], y = s.pts[i + 1] * units[1]; if (path.some(q => Math.hypot(q.x - x, q.y - y - (s.h ?? 16) * .4) < R)) return true; } return false; });
+  const scene = canvas.scene, b = await loadBase(paintedOf(scene).base), R = brushNow(), hits = cliffsOf(scene, b).filter(s => { for (let i = 0; i < s.pts.length; i += 2) { const x = s.pts[i] * units[0], y = s.pts[i + 1] * units[1]; if (path.some(q => Math.hypot(q.x - x, q.y - y - (s.h ?? 16) * .4) < R)) return true; } return false; });
   if (!hits.length) return 0; rememberLines(); await dropLines(hits.map(s => s.id)); return hits.length;
 }
 /** A line leaves the map. Cliffs the map came with are only marked as gone. */
@@ -200,10 +202,10 @@ function showGhost(p, alpha = 1) {
 function drawRing(q, color = 0xf3c27a) {
   if (!ring || ring.destroyed) { ring = new PIXI.Graphics(); ring.eventMode = "none"; ring.zIndex = 1002; canvas.interface.addChild(ring); }
   const r = mapRect(), k = unitPx(), z = 1 / canvas.stage.scale.x; ring.clear(); if (!q) return;
-  ring.lineStyle({ width: 3.5 * z, color: 0x1c1512, alpha: .5 }).drawCircle(r.x + q.x * k, r.y + q.y * k, painter.brush * k); ring.lineStyle({ width: 1.8 * z, color }).drawCircle(r.x + q.x * k, r.y + q.y * k, painter.brush * k);
+  ring.lineStyle({ width: 3.5 * z, color: 0x1c1512, alpha: .5 }).drawCircle(r.x + q.x * k, r.y + q.y * k, brushNow() * k); ring.lineStyle({ width: 1.8 * z, color }).drawCircle(r.x + q.x * k, r.y + q.y * k, brushNow() * k);
 }
 const newPiece = (n, x, y, w) => [P.names.indexOf(n), Math.round(x * 10), Math.round(y * 10), Math.round(w * 10), 0];
-const width = (n) => P.pieces[n].w * painter.size / 100;
+const width = (n) => P.pieces[n].w * painter.size / 100 / closeness();
 const onLand = (x, y) => { const l = paintedNow(), m = draft?.mask ?? l?.mask, i = l ? Math.floor(y * l.mk) * l.mw + Math.floor(x * l.mk) : 0; return x >= 0 && y >= 0 && x < units[0] && y < units[1] && (!m || m[i] > 0.5); };
 const any = (a) => a[Math.floor(Math.random() * a.length)];
 
@@ -211,23 +213,23 @@ const TREES = { pine: ["pine1", "pine2", "pine2", "pine3"], broad: ["oak1", "oak
 const JUNGLE = ["jungle1", "jungle2", "jungle3", "jungle5", "jungle7", "jungle8", "jungle9", "jungle10", "jungle12"], SAVANNA = ["acacia1", "acacia2", "acacia3", "acacia1", "acacia3", "baobab1", "baobab2", "baobab3", "thorntree", "thornbush1", "thornbush2"];
 /** Trees come up under the brush, as close as a forest allows, never in the sea or on a town. */
 function grow(list, q) {
-  const R = painter.brush, near = [...list, ...townsOf()].filter(p => Math.abs(p[1] / 10 - q.x) < R + 60 && Math.abs(p[2] / 10 - q.y) < R + 60), towns = near.filter(p => family(p) === "town"), trees = near.filter(p => ["tree", "wood"].includes(family(p)));
-  const free = (x, y, dx, dy) => onLand(x, y) && !towns.some(t => Math.abs(t[1] / 10 - x) < t[3] / 20 + 3 && t[2] / 10 - y < t[3] / 14 && t[2] / 10 - y > -5)
+  const R = brushNow(), c = 1 / closeness(), near = [...list, ...townsOf()].filter(p => Math.abs(p[1] / 10 - q.x) < R + 60 && Math.abs(p[2] / 10 - q.y) < R + 60), towns = near.filter(p => family(p) === "town"), trees = near.filter(p => ["tree", "wood"].includes(family(p)));
+  const free = (x, y, dx, dy, _a = dx *= c, _b = dy *= c) => onLand(x, y) && !towns.some(t => Math.abs(t[1] / 10 - x) < t[3] / 20 + 3 * c && t[2] / 10 - y < t[3] / 14 && t[2] / 10 - y > -5 * c)
     && !trees.some(t => { const big = family(t) === "wood", w = t[3] / 10; const ex = big ? w * .46 + dx * .5 : dx, ey = big ? w * .24 + dy * .5 : dy, cy = t[2] / 10 - (big ? w * .2 : 0); return ((t[1] / 10 - x) / ex) ** 2 + ((cy - y) / ey) ** 2 < 1; });
   let n = 0; const spot = () => { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * R; return [q.x + Math.cos(a) * r, q.y + Math.sin(a) * r]; };
   // a jungle is nothing but thickets, a savanna lone trees with room between them
   if (painter.trees === "jungle" || painter.trees === "savanna") {
-    const wide = painter.trees === "savanna"; for (let i = 0; i < 8 + R * .3; i++) { const [x, y] = spot(); if (!free(x, y, wide ? 27 : 20, wide ? 19 : 11)) continue; const k = any(wide ? SAVANNA : JUNGLE), p = newPiece(k, x, y, P.pieces[k].w * (.84 + Math.random() * .28)); list.push(p); trees.push(p); n++; if (!wide && R < 24) break; }
+    const wide = painter.trees === "savanna"; for (let i = 0; i < 8 + R / c * .3; i++) { const [x, y] = spot(); if (!free(x, y, wide ? 27 : 20, wide ? 19 : 11)) continue; const k = any(wide ? SAVANNA : JUNGLE), p = newPiece(k, x, y, P.pieces[k].w * c * (.84 + Math.random() * .28)); list.push(p); trees.push(p); n++; if (!wide && R < 24 * c) break; }
     return n;
   }
-  if (R >= 24) for (let i = 0; i < 6; i++) { const [x, y] = spot(); if (Math.hypot(x - q.x, y - q.y) > R - 14 || !free(x, y, 24, 12)) continue; const p = newPiece(any(WOODS[painter.trees]), x, y + 9, 40 + Math.random() * 9); list.push(p); trees.push(p); n++; }
-  for (let i = 0; i < 6 + R * .5; i++) { const [x, y] = spot(); if (!free(x, y, 7.6, 5.2)) continue; const k = any(TREES[painter.trees]), p = newPiece(k, x, y, P.pieces[k].w * (.88 + Math.random() * .24)); list.push(p); trees.push(p); n++; }
+  if (R >= 24 * c) for (let i = 0; i < 6; i++) { const [x, y] = spot(); if (Math.hypot(x - q.x, y - q.y) > R - 14 * c || !free(x, y, 24, 12)) continue; const p = newPiece(any(WOODS[painter.trees]), x, y + 9 * c, (40 + Math.random() * 9) * c); list.push(p); trees.push(p); n++; }
+  for (let i = 0; i < 6 + R / c * .5; i++) { const [x, y] = spot(); if (!free(x, y, 7.6, 5.2)) continue; const k = any(TREES[painter.trees]), p = newPiece(k, x, y, P.pieces[k].w * c * (.88 + Math.random() * .24)); list.push(p); trees.push(p); n++; }
   return n;
 }
-function rub(list, q) { const R = painter.brush, keep = list.filter(p => { const w = p[3] / 10, m = P.pieces[P.names[p[0]]], h = m ? w * m.r[3] / m.r[2] : w; return Math.hypot(p[1] / 10 - q.x, p[2] / 10 - h * .3 - q.y) > R; }); const n = list.length - keep.length; if (n) { list.length = 0; list.push(...keep); } return n; }
+function rub(list, q) { const R = brushNow(), keep = list.filter(p => { const w = p[3] / 10, m = P.pieces[P.names[p[0]]], h = m ? w * m.r[3] / m.r[2] : w; return Math.hypot(p[1] / 10 - q.x, p[2] / 10 - h * .3 - q.y) > R; }); const n = list.length - keep.length; if (n) { list.length = 0; list.push(...keep); } return n; }
 /** A stroke becomes a chain of mountains: peaks along the line, ridges filling in behind them. */
 function range(path) {
-  const out = [], S = painter.size / 100, gap = 30 * S; let left = 0, last = null, i = 0;
+  const out = [], S = painter.size / 100 / closeness(), gap = 30 * S; let left = 0, last = null, i = 0;
   for (let k = 1; k < path.length; k++) {
     let [a, b] = [path[k - 1], path[k]], d = Math.hypot(b.x - a.x, b.y - a.y), t = 0;
     while (d - t >= left) { t += left; left = gap; const x = a.x + (b.x - a.x) * t / d, y = a.y + (b.y - a.y) * t / d; let n; do n = any(["peak1", "peak2", "peak3", "peak4", "peak5", "peak6"]); while (n === last); last = n;
@@ -238,7 +240,7 @@ function range(path) {
   return out;
 }
 function coast(mask, q, add) {
-  const { mk, mw: W, mh: H } = paintedNow(), R = painter.brush * mk; q = { x: q.x * mk, y: q.y * mk }; const x0 = Math.max(0, Math.floor(q.x - R)), x1 = Math.min(W - 1, Math.ceil(q.x + R)), y0 = Math.max(0, Math.floor(q.y - R)), y1 = Math.min(H - 1, Math.ceil(q.y + R));
+  const { mk, mw: W, mh: H } = paintedNow(), R = brushNow() * mk; q = { x: q.x * mk, y: q.y * mk }; const x0 = Math.max(0, Math.floor(q.x - R)), x1 = Math.min(W - 1, Math.ceil(q.x + R)), y0 = Math.max(0, Math.floor(q.y - R)), y1 = Math.min(H - 1, Math.ceil(q.y + R));
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const a = Math.atan2(y - q.y, x - q.x), r = R * (.93 + .05 * Math.sin(a * 5 + q.x * .11 / mk) + .035 * Math.sin(a * 9 + q.y * .13 / mk)); if (Math.hypot(x - q.x, y - q.y) < r) mask[y * W + x] = add ? 1 : 0; }
 }
 
@@ -286,7 +288,7 @@ export function registerPainter() {
     }
     if (me.up) finish(me);
   }, { capture: true });
-  const rubTrees = (list, q) => { const R = painter.brush, keep = list.filter(p => !["tree", "wood"].includes(family(p)) || Math.hypot(p[1] / 10 - q.x, p[2] / 10 - 5 - q.y) > R), n = list.length - keep.length; list.length = 0; list.push(...keep); return n; };
+  const rubTrees = (list, q) => { const R = brushNow(), keep = list.filter(p => !["tree", "wood"].includes(family(p)) || Math.hypot(p[1] / 10 - q.x, p[2] / 10 - 5 - q.y) > R), n = list.length - keep.length; list.length = 0; list.push(...keep); return n; };
   window.addEventListener("pointermove", (e) => {
     if (!painter.tool || !canvas?.ready || !P) return; const q = at(e), over = e.target === el(), b = busy;
     if (["forest", "erase", "land", "sea", "soil"].includes(painter.tool)) drawRing(over || b ? q : null, painter.tool === "erase" ? 0xe0634c : painter.tool === "sea" ? 0x7fc0d6 : 0xf3c27a); else if (ring && !ring.destroyed) ring.clear();
@@ -306,11 +308,11 @@ export function registerPainter() {
       if (!b.moved) { b.moved = true; b.from = [...b.piece]; if (!b.alt) { setDraft({ pieces: b.list.filter(p => p !== b.piece) }); repaint(); } }
       b.next = [b.from[0], Math.round(b.from[1] + (q.x - b.q.x) * 10), Math.round(b.from[2] + (q.y - b.q.y) * 10), ...b.from.slice(3, 5)]; b.next = tuck(b.list.filter(p => p !== b.piece), b.next, e.shiftKey ? "behind" : stance(b.from)); showGhost(b.next); painter.picked = b.next; drawFrame(); return;
     }
-    const last = b.path.at(-1), step = b.tool === "range" || b.tool === "cliff" ? 3 : painter.brush * .3; if (Math.hypot(q.x - last.x, q.y - last.y) < step) return; b.path.push(q);
+    const last = b.path.at(-1), step = b.tool === "range" || b.tool === "cliff" ? 3 / closeness() : brushNow() * .3; if (Math.hypot(q.x - last.x, q.y - last.y) < step) return; b.path.push(q);
     if (b.tool === "forest") { b.n += b.alt ? rubTrees(b.list, q) : grow(b.list, q); setDraft({ pieces: b.list }); repaint(); }
-    if (b.tool === "soil" && b.soil) { const d = Math.hypot(q.x - last.x, q.y - last.y), n = Math.ceil(d / (painter.brush * .35)); for (let i = 1; i <= n; i++) dab(b.soil, { x: last.x + (q.x - last.x) * i / n, y: last.y + (q.y - last.y) * i / n }); setDraft({ pieces: b.list, soil: { canvas: b.soil.c, box: b.soil.box, stamp: ++stamp } }); repaint(); }
+    if (b.tool === "soil" && b.soil) { const d = Math.hypot(q.x - last.x, q.y - last.y), n = Math.ceil(d / (brushNow() * .35)); for (let i = 1; i <= n; i++) dab(b.soil, { x: last.x + (q.x - last.x) * i / n, y: last.y + (q.y - last.y) * i / n }); setDraft({ pieces: b.list, soil: { canvas: b.soil.c, box: b.soil.box, stamp: ++stamp } }); repaint(); }
     if (b.tool === "erase") { const n = rub(b.list, q); b.n += n; if (n) { setDraft({ pieces: b.list }); repaint(); } }
-    if (b.tool === "land" || b.tool === "sea") { const d = Math.hypot(q.x - last.x, q.y - last.y), n = Math.ceil(d / (painter.brush * .3)); for (let i = 1; i <= n; i++) coast(b.mask, { x: last.x + (q.x - last.x) * i / n, y: last.y + (q.y - last.y) * i / n }, (b.tool === "land") !== b.alt); setDraft({ pieces: b.list, mask: b.mask }, true); repaint(); }
+    if (b.tool === "land" || b.tool === "sea") { const d = Math.hypot(q.x - last.x, q.y - last.y), n = Math.ceil(d / (brushNow() * .3)); for (let i = 1; i <= n; i++) coast(b.mask, { x: last.x + (q.x - last.x) * i / n, y: last.y + (q.y - last.y) * i / n }, (b.tool === "land") !== b.alt); setDraft({ pieces: b.list, mask: b.mask }, true); repaint(); }
     if (b.tool === "range" || b.tool === "cliff") { const r = mapRect(), k = unitPx(); if (!ring || ring.destroyed) drawRing(null); ring.clear(); ring.lineStyle({ width: 5 / canvas.stage.scale.x, color: 0xf3c27a, alpha: .9 }); b.path.forEach((p, i) => ring[i ? "lineTo" : "moveTo"](r.x + p.x * k, r.y + p.y * k)); }
   }, { capture: true });
   async function finish(b) {

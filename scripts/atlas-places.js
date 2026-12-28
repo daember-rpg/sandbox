@@ -46,7 +46,10 @@ const TEXT_STYLE = {
 /** Where a place's name sits around its seal ("free": wherever the GM dragged it). */
 export const NAME_SPOTS = { below: "Below", above: "Above", right: "Right", left: "Left", free: "Where I drag it", none: "No name" };
 export const nameScale = (p) => Math.max(0.3, Math.min(4, (p.nameSize ?? 100) / 100));
-export const ZOOMS = { 0: "Always", 1: "From medium zoom", 2: "Only up close" };
+export const ZOOMS = { 0: "Always", 1: "From medium zoom", 2: "Only up close", 3: "Only very close" };
+/** New things are made for the zoom they are made at: small up close. One switch for the Cartographer and the Atelier. */
+export const fit = { on: true };
+export const closeness = () => { if (!fit.on || !canvas?.ready || !paintedOf(canvas.scene) || regionOf(canvas.scene)) return 1; const s = screens(); return s > 3.4 ? s / 3 : 1; };
 
 const INK = 0x2e2018, PARCHMENT = 0xf2e4c4;
 const FA = ["Font Awesome 6 Pro", "Font Awesome 6 Free", "FontAwesome"];
@@ -109,7 +112,7 @@ export async function drawPlaces() {
   drawLords(a);
   drawWards(a);
   for (const p of a.places) {
-    if (!gmView() && !p.revealed || p.near && !regionOf(canvas.scene)) continue;      // some things are only seen from close by
+    if (!gmView() && !p.revealed) continue;
     putMarker(p, blight(p.u, p.v));
   }
   refreshZoom();
@@ -149,7 +152,7 @@ function buildMarker(p, blighted = false) {
     const spot = p.nameSpot ?? "below";
     if (p.name && spot !== "none") {
       const t = curvedText(String(p.name).toUpperCase(), { fontFamily: SERIF, fontWeight: st.weight, fontSize: fs, fill: st.fill, letterSpacing: base * st.spacing * k, lineJoin: "round", stroke: st.edge, strokeThickness: base * st.edgeWidth * k }, 0); t.alpha = st.alpha; t.angle = p.angle ?? 0;
-      const nw = t.width / 2, nh = t.height / 2, at = { below: [0, nh * 1.1], above: [0, -h - nh], right: [w * .5 + nw + base * .3, -h * .3], left: [-w * .5 - nw - base * .3, -h * .3], free: [(p.nameX ?? 0) * unit(), (p.nameY ?? 1) * unit()] }[spot] ?? [0, nh * 1.1]; t.position.set(...at); c.addChild(t);
+      const nw = t.width / 2, nh = t.height / 2, at = { below: [0, nh * 1.1], above: [0, -h - nh], right: [w * .5 + nw + base * .3, -h * .3], left: [-w * .5 - nw - base * .3, -h * .3], free: [(p.nameX ?? 0) * unit(), (p.nameY ?? 1) * unit()] }[spot] ?? [0, nh * 1.1]; t.position.set(...at); c.addChild(t); const spotAt = (s) => ({ below: [0, nh * 1.1 * s], above: [0, -h - nh * s], right: [w * .5 + (nw + base * .3) * s, -h * .3], left: [-w * .5 - (nw + base * .3) * s, -h * .3] }[spot] ?? at); c.letters = { t, nw, nh, fs, most: 30, spotAt };
       c.nameBounds = new PIXI.Rectangle(at[0] - nw, at[1] - nh, nw * 2, nh * 2); c.nameUnit = unit();
     }
     c.coreBounds = c.nameBounds ? c.sealBounds.clone().enlarge(c.nameBounds) : c.sealBounds.clone();
@@ -162,7 +165,7 @@ function buildMarker(p, blighted = false) {
     const text = st.upper ? String(p.name ?? "").toUpperCase() : String(p.name ?? "");
     const t = curvedText(text, style, (p.curve ?? 0) / 100);
     t.alpha = st.alpha; t.angle = p.angle ?? 0;
-    c.addChild(t);
+    c.addChild(t); c.letters = { t, fs: u * st.size * nameScale(p), most: p.type === "note" ? 26 : 64 };
   } else {
     const r = u * 0.62;
     // swallowed by the corruption: the marker turns to ash and charcoal
@@ -195,6 +198,7 @@ function buildMarker(p, blighted = false) {
       c.nameBounds = new PIXI.Rectangle(at[0] - w, at[1] - h, w * 2, h * 2); c.nameUnit = u;
     }
   }
+  if (!c.letters) c.most = 30 / (u * 0.62);                         // a seal: never more than this many times itself, in screen pixels
   c.coreBounds ??= c.getLocalBounds().clone();   // clicks and the selection ring use the marker, not its ward
   if (p.ward && p.wardKm > 0) {
     // a ward: a ring of light the corruption cannot cross (broken wards show cracked and dim)
@@ -223,13 +227,15 @@ function buildMarker(p, blighted = false) {
 /** How many screen-widths the whole map spans right now. */
 function screens() { return (canvas.stage.scale.x * mapRect().width) / window.innerWidth; }
 function shownAt(p, s) {
-  const z = p.zoom ?? PLACE_TYPES[p.type]?.zoom ?? 0;
-  return z === 0 || (z === 1 && s >= 1.6) || (z === 2 && s >= 3);
+  const z = p.near && !regionOf(canvas.scene) ? 3 : p.zoom ?? PLACE_TYPES[p.type]?.zoom ?? 0;
+  return z === 0 || (z === 3 && s >= 5.5) || (z === 1 && s >= 1.6) || (z === 2 && s >= 3);
 }
 export function refreshZoom() {
   if (!root) return;
-  const s = screens();
+  const s = screens(), now = canvas.stage.scale.x;
   for (const { c, place } of sprites.values()) {
+    // lettering and seals grow with the map only so far: up close the land is what gets bigger
+    const l = c.letters; if (l) { const k = Math.min(1, l.most / (l.fs * now)); if (Math.abs(l.t.scale.x - k) > .004) { l.t.scale.set(k); if (l.spotAt) { const at = l.spotAt(k); l.t.position.set(...at); c.nameBounds = new PIXI.Rectangle(at[0] - l.nw * k, at[1] - l.nh * k, l.nw * 2 * k, l.nh * 2 * k); } } } else if (c.most) { const k = Math.min(1, c.most / now); if (Math.abs(c.scale.x - k) > .004) c.scale.set(k); }
     const show = shownAt(place, s);
     c.visible = show || (editing.on && gmView());
     if (!show && c.visible) c.alpha = 0.3; else if (c.visible) c.alpha = (gmView() && !place.revealed) ? 0.55 : 1;
@@ -243,7 +249,7 @@ export function hitPlace(pt) {
   let best = null, bd = Infinity;
   for (const { c, place } of sprites.values()) {
     if (!c.visible) continue;
-    const lx = pt.x - c.x, ly = pt.y - c.y;
+    const lx = (pt.x - c.x) / c.scale.x, ly = (pt.y - c.y) / c.scale.y;
     for (const [b, name] of c.sealBounds ? [[c.sealBounds, false], [c.nameBounds, true]] : [[c.coreBounds ?? c.getLocalBounds(), false]]) {
       if (!b || lx < b.x || lx > b.x + b.width || ly < b.y || ly > b.y + b.height) continue;
       const cx = b.x + b.width / 2, cy = b.y + b.height / 2, d = Math.hypot(lx - cx, ly - cy) * (name ? 1 : 0.5);   // where they overlap, the seal wins

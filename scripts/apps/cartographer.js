@@ -1,6 +1,6 @@
 import { MODULE_ID } from "../constants.js";
 import { staging, practising, atlasOf, visibleOn, homeOf, LAYERS, worldOf, corruptionPower, today, lordFade, lordDaysLeft } from "../atlas.js";
-import { PLACE_TYPES, ZOOMS, view } from "../atlas-places.js";
+import { fit, PLACE_TYPES, ZOOMS, view } from "../atlas-places.js";
 import { Gazetteer } from "./gazetteer.js";
 import { isMapScene, profileOf } from "../calibration.js";
 import { show as showKm, mapWidthKm } from "../measure.js";
@@ -143,7 +143,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
     if (a.spread && a.spread.r1 === undefined) a.spread = null;   // an old 0.8.0 spread
     const tool = TOOLS.find(t => t.id === carto.tool);
     return {
-      staging: staging(), painted: !!paintedOf(),
+      staging: staging(), painted: !!paintedOf(), fitted: !!paintedOf() && ["place", "river", "road"].includes(carto.tool), fitOn: fit.on,
       groups: GROUPS.map((label, g) => ({ label, tools: TOOLS.filter(t => t.group === g && (!staging() || ["lords", "heal", "ward"].includes(t.id)) && !(practising() && t.group === 2)).map(t => ({ ...t, active: t.id === carto.tool })) })).filter(g => g.tools.length),
       tool, hint: tool?.hint ?? "Choose what you want to work on.", tips: tool?.tips ?? null,
       width: showKm(mapWidthKm()), sizeable: !!profileOf(canvas.scene) && !worldOf(),
@@ -182,7 +182,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
     const ns = el.querySelector('[name="namesScale"]'); ns?.addEventListener("input", () => { ns.nextElementSibling.textContent = `${ns.value}%`; tryNames(Number(ns.value)); }); ns?.addEventListener("change", () => changeNames({ scale: Number(ns.value) }));
     el.querySelector('[name="namesZoom"]')?.addEventListener("change", (e) => { if (e.target.value !== "") changeNames({ zoom: Number(e.target.value) }); });
     const on = (n, t, f) => el.querySelector(`[name="${n}"]`)?.addEventListener(t, f), says = (e, u = "") => { e.target.nextElementSibling.textContent = `${e.target.value}${u}`; };
-    on("realmSize", "input", (e) => { brush.size = Number(e.target.value); says(e); }); on("realmSea", "change", (e) => { brush.sea = e.target.checked; }); on("realmTake", "change", (e) => { brush.take = e.target.checked; });
+    on("realmSize", "input", (e) => { brush.size = Number(e.target.value); says(e); }); on("fitZoom", "change", (e) => { fit.on = e.target.checked; }); on("realmSea", "change", (e) => { brush.sea = e.target.checked; }); on("realmTake", "change", (e) => { brush.take = e.target.checked; });
     on("realmReach", "input", (e) => { says(e, " km"); reach(Number(e.target.value)); }); on("realmReach", "change", (e) => reach(Number(e.target.value), true));
     const pw = el.querySelector('[name="power"]');
     pw?.addEventListener("input", (e) => { e.target.nextElementSibling.textContent = e.target.value + "%"; });

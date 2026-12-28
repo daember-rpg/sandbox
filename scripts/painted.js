@@ -77,9 +77,9 @@ let kit = null;
 export const townKit = (scene = canvas?.scene) => kit?.id === scene?.id ? kit : null;
 export async function readyTowns(scene = canvas?.scene) { const f = paintedOf(scene); if (!f?.base) { kit = null; return null; } const [P, b] = await Promise.all([loadPack(), loadBase(f.base)]); return kit = { id: scene.id, P, units: b.units }; }
 /** A place as the piece it is painted as. */
-export function townPiece(p, k = kit) { const i = k?.P.names.indexOf(p.art) ?? -1; return i < 0 ? null : [i, Math.round(p.u * k.units[0] * 10), Math.round(p.v * k.units[1] * 10), Math.max(20, Math.round(k.P.pieces[p.art].w * (p.artSize ?? 100) / 10)), 0, ...(p.artPush ? [p.artPush] : [])]; }
+export function townPiece(p, k = kit) { const i = k?.P.names.indexOf(p.art) ?? -1; return i < 0 ? null : [i, Math.round(p.u * k.units[0] * 10), Math.round(p.v * k.units[1] * 10), Math.max(10, Math.round(k.P.pieces[p.art].w * (p.artSize ?? 100) / 10)), 0, ...(p.artPush ? [p.artPush] : [])]; }
 /** The towns of this map, as whoever sits here may see them. */
-export function townsOf(scene = canvas?.scene, a = atlasOf(scene)) { const k = townKit(scene), all = seesSecrets(); return k && layerOn(a, "places") ? (a.places ?? []).filter(p => p.art && (all || p.revealed) && !(p.near && !regionOf(scene))).map(p => townPiece(p, k)).filter(Boolean) : []; }
+export function townsOf(scene = canvas?.scene, a = atlasOf(scene)) { const k = townKit(scene), all = seesSecrets(); return k && layerOn(a, "places") ? (a.places ?? []).filter(p => p.art && (all || p.revealed)).map(p => townPiece(p, k)).filter(Boolean) : []; }
 /**
  * Once for each map: the towns that were loose pieces, and the names that lay beside them, become places. A seal
  * with the same name that was put there by hand is the same town, and gives it its kind, its link and its ward.
@@ -227,7 +227,7 @@ void main() {
 }`;
 let live = null;     // { id, key, rt, shadeRT, ground, units, … } for the scene on screen
 export const paintedNow = () => live;
-export function dropPainted() { if (!live) return; const l = live; live = null; l.vec?.destroy({ children: true }); for (const t of [l.rt, l.shadeRT, l.shore, l.soilOwn]) if (t && !t.baseTexture?.destroyed) t.destroy(true); }
+export function dropPainted() { if (!live) return; const l = live; live = null; l.vec?.destroy({ children: true }); l.fine?.destroy({ children: true }); for (const t of [l.rt, l.shadeRT, l.shore, l.soilOwn]) if (t && !t.baseTexture?.destroyed) t.destroy(true); }
 
 function strokePath(pts, W, H) {                      // corners rounded twice, like every line on these maps
   let P = []; for (let i = 0; i < pts.length; i += 2) P.push([pts[i] * W, pts[i + 1] * H]);
@@ -285,11 +285,11 @@ function linesOf(strokes, W, H, dry) {
   const g = new PIXI.Graphics(), S = SCALE, style = (width, color, alpha) => g.lineStyle({ width, color, alpha, cap: PIXI.LINE_CAP.ROUND, join: PIXI.LINE_JOIN.ROUND });
   const run = (P, dx = 0, dy = 0) => { g.moveTo(P[0][0] + dx, P[0][1] + dy); for (const q of P) g.lineTo(q[0] + dx, q[1] + dy); };
   for (const s of strokes.filter(s => s.kind === "river")) {
-    const P = strokePath(s.pts, W, H), w = [2.6, 4, 6][Math.max(0, Math.min(2, (s.w ?? 2) - 1))] * S;
+    const P = strokePath(s.pts, W, H), w = [2.6, 4, 6][Math.max(0, Math.min(2, (s.w ?? 2) - 1))] * S * (s.k ?? 1);
     style(w * 1.9, 0x2a3a20, .10); run(P, 1, S * .5); style(w * 1.5, 0x2a3a20, .16); run(P, 1, S * .4); style(w * 1.35, 0x968c60, .5); run(P); style(w, 0x4a7a88, 1); run(P); style(w * .34, 0x86b4be, .45); run(P, -S * .3, -S * .3);
   }
   for (const s of strokes.filter(s => s.kind === "road")) {
-    const P = strokePath(s.pts, W, H), w = [1.1, 1.6, 2.3][Math.max(0, Math.min(2, (s.w ?? 2) - 1))] * S; style(w * 2.3, 0xb0966c, .26); g.moveTo(...P[0]); for (const q of P) dry(...q) ? g.lineTo(...q) : g.moveTo(...q);
+    const P = strokePath(s.pts, W, H), w = [1.1, 1.6, 2.3][Math.max(0, Math.min(2, (s.w ?? 2) - 1))] * S * (s.k ?? 1); style(w * 2.3, 0xb0966c, .26); g.moveTo(...P[0]); for (const q of P) dry(...q) ? g.lineTo(...q) : g.moveTo(...q);
     style(w, 0xeee2c6, .85); let on = true, left = w * 3.2; g.moveTo(...P[0]);
     for (let i = 0; i < P.length - 1; i++) { let [x, y] = P[i]; const [x1, y1] = P[i + 1]; let seg = Math.hypot(x1 - x, y1 - y); while (seg > 1e-6) { const st = Math.min(seg, left), t = st / seg; x += (x1 - x) * t; y += (y1 - y) * t; seg -= st; left -= st; on && dry(x, y) ? g.lineTo(x, y) : g.moveTo(x, y); if (left <= 1e-6) { on = !on; left = w * (on ? 3.2 : 3.4); } } }
   }
@@ -333,6 +333,8 @@ function reachOf(P, p) { const m = P.pieces[P.names[p[0]]], w = p[3] / 10, h = m
 const touches = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 /** What the season's layer still has to repaint: "all", nothing (null) or a rectangle in map units. Asking clears it. */
 export function takeDirty() { const d = live?.dirty ?? null; if (live) live.dirty = null; return d; }
+/** Too small to be more than a speck from afar: it is drawn only on the close-up (closeup.js). */
+const speck = (P, p) => { const f = P.pieces[P.names[p[0]]]?.f; return p[3] < (f === "tree" ? 62 : f === "wood" ? 170 : f === "town" || f === "rot" ? 190 : f === "mountain" ? 150 : 60); };
 /** A container that draws only inside a rectangle of its target: the graphics card never touches the rest. */
 export function onlyWithin(box, x, y, w, h) { const g = new PIXI.Graphics(); g.beginFill(0xffffff).drawRect(x, y, w, h).endFill(); box.addChild(g); box.mask = g; return box; }
 /**
@@ -344,7 +346,7 @@ export async function paintedTexture(scene, draft = null) {
   const [P, b] = await Promise.all([loadPack(), loadBase(f.base)]), r = canvas.app.renderer, [uw, uh] = b.units;
   const max = r.gl?.getParameter(r.gl.MAX_TEXTURE_SIZE) ?? 8192, W = Math.min(max, Math.round(uw * (b.tex ?? SCALE) * quality() / 4) * 4), H = Math.round(W * uh / uw), z = W / (uw * SCALE);
   if (live?.id !== scene.id || live.rt.baseTexture?.destroyed || live.rt.width !== W) { dropPainted(); live = { id: scene.id, rt: PIXI.RenderTexture.create({ width: W, height: H }), shadeRT: PIXI.RenderTexture.create({ width: Math.ceil(W / 2), height: Math.ceil(H / 2) }), units: b.units, mask: null, mw: Math.round(uw * (b.mask ?? 1)), mh: Math.round(uh * (b.mask ?? 1)), mk: b.mask ?? 1, landKey: null, soilKey: null, key: null, stamp: 0, dirty: "all" }; }
-  kit = { id: scene.id, P, units: b.units }; const L = live, a = atlasOf(scene), towns = f.towns ? townsOf(scene, a) : [], strokes = a.strokes.filter(s => s.kind === "cliff" || layerOn(a, s.kind === "road" ? "roads" : "rivers"));
+  kit = { id: scene.id, P, units: b.units }; live.sands = !!b.sands; const L = live, a = atlasOf(scene), towns = f.towns ? townsOf(scene, a) : [], strokes = a.strokes.filter(s => s.kind === "cliff" || layerOn(a, s.kind === "road" ? "roads" : "rivers"));
   const landKey = draft?.mask ? `d${draft.maskStamp ?? draft.stamp}` : `${(f.land ?? b.land).length}${(f.land ?? b.land).slice(-40)}`, vecKey = `${JSON.stringify(strokes)}|${(f.gone ?? []).join()}|${b.vid ?? ""}`, soilKey = draft?.soil ? `d${draft.soil.stamp}` : f.soil ? `${f.soil.length}${f.soil.slice(-40)}` : `base${b.vid ?? ""}`, up = await risen(scene), blight = await blightOn(scene, a), key = `${landKey}|${soilKey}|${draft ? `d${draft.stamp}` : f.rev ?? 0}|${blight?.id ?? ""}|${vecKey}|${towns.map(p => p.join()).join(";")}|${up.map(p => p.join()).join(";")}`;
   if (live !== L) return null;
   if (key === L.key) return L.rt;
@@ -376,14 +378,14 @@ export async function paintedTexture(scene, draft = null) {
   if (vecKey !== L.vecKey) {
     if (L.vecKey !== null && L.vecText !== vecKey) all = true; L.vec?.destroy({ children: true });
     const v = L.vec = new PIXI.Container(), dry = (x, y) => (L.mask?.[Math.max(0, Math.min(L.mh - 1, Math.floor(y / SCALE * L.mk))) * L.mw + Math.max(0, Math.min(L.mw - 1, Math.floor(x / SCALE * L.mk)))] ?? 1) > 0.5;
-    v.addChild(linesOf(strokes, uw * SCALE, uh * SCALE, dry)); for (const s of cliffsOf(scene, b, f)) { const m = cliffMesh(P, s, uw, uh); if (m) v.addChild(m); }
+    const fine = strokes.filter(s => (s.k ?? 1) < .6), n = new PIXI.Container(); v.addChild(linesOf(strokes.filter(s => !fine.includes(s)), uw * SCALE, uh * SCALE, dry)); if (fine.length) n.addChild(linesOf(fine, uw * SCALE, uh * SCALE, dry)); L.fine?.destroy({ children: true }); L.fine = n; for (const s of cliffsOf(scene, b, f)) { const m = cliffMesh(P, s, uw, uh); if (m) v.addChild(m); }
     v.scale.set(z); if (L.vecText !== undefined && L.vecText !== vecKey) all = true; L.vecKey = L.vecText = vecKey;
   }
   if (all) box = [0, 0, uw, uh];
   if (!box) { L.key = key; L.list = list; L.seen = seen; return L.rt; }
   box = [Math.max(0, Math.floor(box[0]) - 1), Math.max(0, Math.floor(box[1]) - 1), Math.min(uw, Math.ceil(box[2]) + 1), Math.min(uh, Math.ceil(box[3]) + 1)];
   if (box[2] > box[0] && box[3] > box[1]) {
-    const k = W / uw, near = all ? seen : seen.filter(p => touches(reachOf(P, p), box)), px = (q) => [Math.floor(box[0] * k * q), Math.floor(box[1] * k * q), Math.ceil((box[2] - box[0]) * k * q) + 1, Math.ceil((box[3] - box[1]) * k * q) + 1];
+    const k = W / uw, near = (all ? seen : seen.filter(p => touches(reachOf(P, p), box))).filter(p => !speck(P, p)), px = (q) => [Math.floor(box[0] * k * q), Math.floor(box[1] * k * q), Math.ceil((box[2] - box[0]) * k * q) + 1, Math.ceil((box[3] - box[1]) * k * q) + 1];
     const wipe = new PIXI.Container(), shades = new PIXI.Container(), clear = new PIXI.Graphics(), hb = px(.5); shades.scale.set(z / 2); for (const p of near) { const s = spriteOf(P, p, true); if (s) shades.addChild(s); }
     clear.blendMode = PIXI.BLEND_MODES.ERASE; clear.beginFill(0xffffff).drawRect(...hb).endFill(); wipe.addChild(clear, shades); if (!all) onlyWithin(wipe, ...hb);
     r.render(wipe, { renderTexture: L.shadeRT, clear: all }); wipe.destroy({ children: true });
@@ -396,6 +398,19 @@ export async function paintedTexture(scene, draft = null) {
   L.key = key; L.list = list; L.seen = seen;
   const lit = seen.filter(p => /^(town|rot)$/.test(P.pieces[P.names[p[0]]]?.f)).map(p => p.join()).join(";"); if (lit !== L.towns || L.shoreTold !== L.shore) { L.towns = lit; L.shoreTold = L.shore; setTimeout(() => Hooks.callAll("tarlanSandbox.painted", scene), 0); }
   return L.rt;
+}
+/**
+ * One part of the map, as finely as it is asked for: [x0, y0, x1, y1] in map units, `k` pixels to a unit. What is on
+ * screen up close is painted anew from its pieces, which hold far more than the picture of the whole map can show.
+ */
+export function paintedPart([x0, y0, x1, y1], k, into = null) {
+  const L = live; if (!L?.seen || !L.vec || !L.soil || !L.shore) return null; const r = canvas.app.renderer, P = kit?.P, [uw, uh] = L.units, W = Math.round((x1 - x0) * k), H = Math.round((y1 - y0) * k); if (!P || W < 2 || H < 2) return null;
+  const rt = into && !into.baseTexture?.destroyed && into.width === W && into.height === H ? into : PIXI.RenderTexture.create({ width: W, height: H }), dim = PIXI.RenderTexture.create({ width: Math.ceil(W / 2), height: Math.ceil(H / 2) }), z = k / SCALE, near = L.seen.filter(p => touches(reachOf(P, p), [x0, y0, x1, y1]));
+  const shades = new PIXI.Container(); shades.scale.set(z / 2); shades.position.set(-x0 * k / 2, -y0 * k / 2); for (const p of near) { const s = spriteOf(P, p, true); if (s) shades.addChild(s); } const under = new PIXI.Container(); under.addChild(shades); r.render(under, { renderTexture: dim, clear: true }); under.destroy({ children: true });
+  const top = new PIXI.Container(), geom = new PIXI.Geometry().addAttribute("aVertexPosition", [0, 0, W, 0, W, H, 0, H], 2).addAttribute("aUv", [x0 / uw, y0 / uh, x1 / uw, y0 / uh, x1 / uw, y1 / uh, x0 / uw, y1 / uh], 2).addIndex([0, 1, 2, 0, 2, 3]),
+    ground = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uShore: L.shore, uGround: L.soil, uGrass: P.grass, uSand: P.sand, uNoise: P.noise, uSands: L.sands ? 1 : 0, uUnits: [uw, uh] })), lines = new PIXI.Container(), sh = new PIXI.Sprite(dim), body = new PIXI.Container();
+  lines.position.set(-x0 * k, -y0 * k); const old = L.vec.scale.x; L.vec.scale.set(z); L.fine.scale.set(z); lines.addChild(L.vec, L.fine); sh.scale.set(2); sh.alpha = 0.42; body.scale.set(z); body.position.set(-x0 * k, -y0 * k); for (const p of near) { const s = spriteOf(P, p); if (s) body.addChild(s); }
+  top.addChild(ground, lines, sh, body); r.render(top, { renderTexture: rt, clear: true }); lines.removeChildren(); L.vec.scale.set(old); top.destroy({ children: true }); geom.destroy(); dim.destroy(true); return rt;
 }
 /** The painted map as a small canvas, for whatever needs to read its colours (what is sea, forest, rock). */
 export function paintedPixels(width = 1200) {

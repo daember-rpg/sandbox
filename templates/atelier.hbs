@@ -41,6 +41,7 @@
   {{#if isForest}}<div class="ts-carto-seg">{{#each trees}}<button type="button" class="{{#if active}}active{{/if}}" data-action="trees" data-trees="{{id}}">{{label}}</button>{{/each}}</div>{{/if}}
   {{#if isSize}}<label class="ts-carto-slider">Size <input type="range" name="size" min="40" max="200" step="5" value="{{size}}"><span>{{size}}%</span></label>{{/if}}
   {{#if isBrush}}<label class="ts-carto-slider">Brush size <input type="range" name="brush" min="6" max="90" step="2" value="{{brush}}"><span>{{brush}}</span></label>{{/if}}
+  <label class="ts-carto-check"><input type="checkbox" name="fitZoom" {{#if fitOn}}checked{{/if}}> New things fit the zoom: small up close</label>
   <div class="ts-carto-foot">
     <button type="button" class="ts-carto-small" data-action="undo" {{#unless canUndo}}disabled{{/unless}}><i class="fa-solid fa-rotate-left"></i> Undo</button>
     <button type="button" class="ts-carto-small" data-action="cartographer" data-tooltip="Towns and names, rivers, roads, corruption and circles"><i class="fa-solid fa-feather-pointed"></i> Cartographer</button>

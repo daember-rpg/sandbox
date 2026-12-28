@@ -1,5 +1,5 @@
 import { MODULE_ID } from "../constants.js";
-import { ZOOMS } from "../atlas-places.js";
+import { ZOOMS, fit } from "../atlas-places.js";
 import { paintedOf, loadPack } from "../painted.js";
 import { painter, onPainter, setPainter, undoPaint, canUndoPaint, changePicked, shiftPicked, pickedNames, pickNames, changeName, tryName, pickedLine, changeLine, SOILS } from "../painter.js";
 
@@ -63,12 +63,12 @@ export class Atelier extends HandlebarsApplicationMixin(ApplicationV2) {
       name: one ? { text: one.name, size: Math.round(one.nameSize ?? 100), angle: Math.round(one.angle ?? 0) } : null, names: some.length > 1 ? some.length : 0, anyName: some.length > 0, offerNames: false,
       line: line ? { name: "Cliff", cliff: line.kind === "cliff", height: Math.round((line.h ?? 16) / 16 * 100) } : null,
       zooms: Object.entries(ZOOMS).map(([id, l]) => ({ id, label: l, on: some.length > 0 && some.every(q => String(q.zoom ?? 0) === id) })), mixed: !some.every(q => (q.zoom ?? 0) === (some[0].zoom ?? 0)),
-      size: painter.size, brush: painter.brush, canUndo: canUndoPaint()
+      size: painter.size, brush: painter.brush, fitOn: fit.on, canUndo: canUndoPaint()
     };
   }
   _onRender() {
     const el = this.element, slide = (n, live, done) => { const i = el.querySelector(`[name="${n}"]`); i?.addEventListener("input", () => { i.nextElementSibling.textContent = n === "brush" ? i.value : n === "nameAngle" ? `${i.value}°` : `${i.value}%`; live?.(Number(i.value)); }); if (done) i?.addEventListener("change", () => done(Number(i.value))); };
-    slide("size", v => { painter.size = v; }); slide("brush", v => { painter.brush = v; });
+    slide("size", v => { painter.size = v; }); slide("brush", v => { painter.brush = v; }); el.querySelector('[name="fitZoom"]')?.addEventListener("change", e => { fit.on = e.target.checked; });
     slide("nameSize", v => tryName({ nameSize: v }), v => changeName({ nameSize: v })); slide("nameAngle", v => tryName({ angle: v }), v => changeName({ angle: v }));
     const by = (v) => (q) => ({ nameSize: Math.max(30, Math.min(300, Math.round((q.nameSize ?? 100) * v / 100))) });
     slide("namesScale", v => tryName(by(v)), v => changeName(by(v)));

@@ -341,6 +341,7 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D uMap, uA, uB, uDecor, uCorrupt, uCorruptW;
 uniform float uCorruptPower, uCorruptPowerW, uShow;
+uniform vec4 uCrop;                 // which part of the map uMap holds: corner and size
 uniform vec4 uAreaRect;
 uniform vec3 uLayerA;   // opacity of rivers, roads, corruption
 uniform vec2 uOrigin, uSpan;
@@ -355,7 +356,7 @@ float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 
 float fbm(vec2 p, float seed) { float t = 0.0, a = 0.5, n = 0.0; p += vec2(mod(seed * 17.13, 512.0), mod(seed * 7.31, 512.0));
   for (int o = 0; o < 5; o++) { t += vnoise(p) * a; n += a; p *= 2.03; a *= 0.5; } return t / n; }
 void main() {
-  vec3 c = texture2D(uMap, vUv).rgb;
+  vec3 c = texture2D(uMap, (vUv - uCrop.xy) / uCrop.zw).rgb;
   vec4 A = texture2D(uA, vUv), B = texture2D(uB, vUv);
   float water = A.r, veg = A.g, forest = A.b, rock = A.a, protect = B.r, coast = B.g, blurL = B.b, land = B.a;
   float L = dot(c, vec3(0.299, 0.587, 0.114));
@@ -516,6 +517,14 @@ export function mapTexture() {
   if (current?.rt && !current.rt.destroyed) return current.rt;
   return findBackground(sceneImageSrc(canvas?.scene))?.texture ?? null;
 }
+/** What the close-up (closeup.js) needs to dress a part of the map like the whole; null while it is changing. */
+export const dressing = () => current?.uniforms && current.scene === canvas.scene?.id && !melting && hung(current.mesh) && !current.original?.baseTexture?.destroyed ? current : null;
+/** A part of the painted map ([u0, v0, u1, v1]) with its season and corruption, into a texture of its own. */
+export function dressPart(tex, [u0, v0, u1, v1], into) {
+  const W = tex.width, H = tex.height, geom = new PIXI.Geometry().addAttribute("aVertexPosition", [0, 0, W, 0, W, H, 0, H], 2).addAttribute("aUv", [u0, v0, u1, v0, u1, v1, u0, v1], 2).addIndex([0, 1, 2, 0, 2, 3]);
+  const quad = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { ...current.uniforms, uMap: tex, uCrop: new Float32Array([u0, v0, u1 - u0, v1 - v0]) })), rt = into && !into.baseTexture?.destroyed && into.width === W && into.height === H ? into : PIXI.RenderTexture.create({ width: W, height: H });
+  canvas.app.renderer.render(quad, { renderTexture: rt, clear: true }); quad.destroy(); geom.destroy(); return rt;
+}
 /** The map as it was painted, before seasons and corruption. */
 export function firstTexture() { const t = current?.original ?? null; return t && !t.baseTexture?.destroyed ? t : null; }
 /**
@@ -558,7 +567,7 @@ function dissolve(mesh, from, to, ms) {
     over.alpha = (s - shown) / (1 - shown); shown = s;
     canvas.app.renderer.render(over, { renderTexture: from, clear: false });
   };
-  const stop = (show) => { melting = null; canvas?.app?.ticker?.remove(step); over.destroy(); if (show && !mesh.destroyed) wear(mesh, to); if (from.baseTexture && !from.baseTexture.destroyed) from.destroy(true); };
+  const stop = (show) => { melting = null; canvas?.app?.ticker?.remove(step); over.destroy(); if (show && !mesh.destroyed) wear(mesh, to); if (from.baseTexture && !from.baseTexture.destroyed) from.destroy(true); if (show) Hooks.callAll("tarlanSandbox.dressed"); };
   melting = { stop }; canvas.app.ticker.add(step);
 }
 let busy = false, again = false;
@@ -568,7 +577,7 @@ export async function applySeasons() {
   if (busy) { again = true; return; }
   busy = true;
   try { await paint(); } catch (err) { console.warn(`${MODULE_ID} | seasons`, err); }
-  finally { busy = false; if (again) { again = false; applySeasons(); } }
+  finally { busy = false; Hooks.callAll("tarlanSandbox.dressed"); if (again) { again = false; applySeasons(); } }
 }
 
 async function paint() {
@@ -632,7 +641,7 @@ async function paint() {
     .addAttribute("aUv", [0, 0, 1, 0, 1, 1, 0, 1], 2)
     .addIndex([0, 1, 2, 0, 2, 3]);
   const uniforms = {
-    uMap: original, uA: m.A, uB: m.B,
+    uMap: original, uCrop: new Float32Array([0, 0, 1, 1]), uA: m.A, uB: m.B,
     uOrigin: [p0.x, p0.y], uSpan: [p1.x - p0.x, p1.y - p0.y], uWorldTop: worldTop, uWorldH: worldH,
     uSpring: w.spring, uSummer: w.summer, uAutumn: w.autumn, uDepth: w.depth, uMelt: w.melt,
     uDay: (state?.day ?? 0) % 10000, uSnow: setting("snow") / 100, uReach: setting("reach") / 100,
@@ -646,7 +655,7 @@ async function paint() {
   const sig = Object.entries(uniforms).map(([k, v]) => `${k}:${v?.baseTexture ? v.baseTexture.uid : ArrayBuffer.isView(v) ? [...v].join() : v}`).join("|"), dirty = painted ? takeDirty() : "all";
   const keep = painted && !(fade > 0) && !melting && current?.mesh === mesh && current.rt && !current.rt.baseTexture?.destroyed && current.rt.width === W && current.rt.height === H;
   const part = keep && sig === current.sig && dirty !== "all" ? dirty : "all";
-  if (keep && part === null) { if (mesh.texture !== current.rt) wear(mesh, current.rt); geom.destroy(); decor?.destroy(true); return; }
+  if (keep && part === null) { current.uniforms = uniforms; if (mesh.texture !== current.rt) wear(mesh, current.rt); geom.destroy(); decor?.destroy(true); return; }
   const quad = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, uniforms)), whole = new PIXI.Container(); whole.addChild(quad);
   if (part !== "all") { const [uw, uh] = paintedNow().units; onlyWithin(whole, Math.floor(part[0] / uw * W), Math.floor(part[1] / uh * H), Math.ceil((part[2] - part[0]) / uw * W) + 1, Math.ceil((part[3] - part[1]) / uh * H) + 1); }
   const rt = keep ? current.rt : PIXI.RenderTexture.create({ width: W, height: H });
@@ -658,6 +667,6 @@ async function paint() {
   const old = current?.rt;
   const melt = fade > 0 && !!old && mesh.texture === old; if (melt) dissolve(mesh, old, rt, fade); else if (mesh.texture !== rt) wear(mesh, rt);
   fade = 0;
-  current = { mesh, original, real, rt, src, sig, scene: scene.id };
+  current = { mesh, original, real, rt, src, sig, scene: scene.id, uniforms: painted ? uniforms : null };
   if (old && old !== rt && !melt) old.destroy(true);
 }
