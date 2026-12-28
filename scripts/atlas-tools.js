@@ -455,9 +455,19 @@ function drawStrokePreview() {
   const p = drawing.pts; g.moveTo(p[0], p[1]);
   for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
 }
+/** A click, not a stroke: it chooses the line it falls on, puts a chosen one down, or begins a new line point by point. */
+async function clickStroke({ kind, hit, at }) {
+  const S = await import("./apps/stroke-points.js"); if (hit) return S.pickStroke(hit); if (S.chosenStroke()) return S.pickStroke(null);
+  const { editLine } = await import("./apps/line-editor.js"), { u, v } = toUV(at); if (u < 0 || v < 0 || u > 1 || v > 1) return;
+  editLine({ here: true, path: [[u, v]], grows: true, min: 2, title: kind === "river" ? "Draw a river" : "Draw a road", ask: "Click along the way, point by point.", done: (path) => save(a => { a.strokes.push({ id: newId(), kind, w: carto.width, ...S.throughPoints(path) }); }) });
+}
+/** What changes on a line that is there already. */
+export async function setStroke(id, ch) { await save(a => { a.strokes = a.strokes.map(s => s.id === id ? { ...s, ...ch } : s); }); }
+export async function dropStroke(id) { await removeStroke({ id }); }
 async function commitStroke() {
   const d = drawing; drawing = null; clearPreview();
-  if (!d || d.pts.length < 4) return;
+  if (d && d.pts.length < 4) return clickStroke(d);
+  if (!d) return; (await import("./apps/stroke-points.js")).pickStroke(null);
   const r = mapRect();
   const uv = [];
   for (let i = 0; i < d.pts.length; i += 2) uv.push((d.pts[i] - r.x) / r.width, (d.pts[i + 1] - r.y) / r.height);
@@ -520,7 +530,7 @@ export function registerCartoInput() {
       case "river": case "road": {
         if (locked(carto.tool === "river" ? "rivers" : "roads")) break;
         if (e.altKey) { const s = nearestStroke(pt, [carto.tool]); if (s) removeStroke(s); break; }
-        drawing = { kind: carto.tool, pts: [pt.x, pt.y] };
+        { let s = nearestStroke(pt, [carto.tool]); if (s && !s.id) { const id = newId(), i = atlasOf().strokes.indexOf(s); s = { id }; save(a => { const q = a.strokes.filter(x => x.kind === carto.tool); for (const x of q) if (!x.id) x.id = x === a.strokes[i] ? id : newId(); }); } drawing = { kind: carto.tool, pts: [pt.x, pt.y], at: pt, hit: s?.id ?? null }; }
         drawStrokePreview();
         break;
       }

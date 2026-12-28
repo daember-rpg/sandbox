@@ -5,7 +5,7 @@ import { painter, onPainter, setPainter, undoPaint, canUndoPaint, changePicked, 
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 const TOOLS = [
-  { id: "move", label: "Move", icon: "fa-solid fa-hand", hint: "Click a piece, a cliff, a river or a road to choose it, and drag it anywhere; lines have handles to reshape them. Hold Shift while dragging to slip it behind the town; click again to reach what lies beneath. Alt copies, Delete removes." },
+  { id: "move", label: "Move", icon: "fa-solid fa-hand", hint: "Click a piece or a cliff to choose it, and drag it anywhere; cliffs have handles to reshape them. Hold Shift while dragging to slip it behind the town; click again to reach what lies beneath. Alt copies, Delete removes." },
   { id: "place", label: "Place", icon: "fa-solid fa-stamp", hint: "Choose a piece below, then click the map. Hold Shift to slip it behind the town there." },
   { id: "range", label: "Range", icon: "fa-solid fa-mountain", hint: "Draw a line: a chain of mountains rises along it." },
   { id: "cliff", label: "Cliff", icon: "fa-solid fa-stairs", hint: "Draw the edge: the ground drops along it. The wall faces you where it can; hold Alt when you start to drop the other side instead. Click a cliff to change it." },
@@ -61,7 +61,7 @@ export class Atelier extends HandlebarsApplicationMixin(ApplicationV2) {
       picked: m ? { name: label(P.names[p[0]]), thumb: thumb(P.names[p[0]]), size: Math.round(p[3] / 10 / m.w * 100) } : null,
       layers: [["auto", "By position"], ["behind", "Behind towns"], ["front", "In front"]].map(([id, l]) => ({ id, label: l, active: id === painter.layer })),
       name: one ? { text: one.name, size: Math.round(one.nameSize ?? 100), angle: Math.round(one.angle ?? 0) } : null, names: some.length > 1 ? some.length : 0, anyName: some.length > 0, offerNames: false,
-      line: line ? { name: { cliff: "Cliff", river: "River", road: "Road" }[line.kind], cliff: line.kind === "cliff", height: Math.round((line.h ?? 16) / 16 * 100), widths: ["Thin", "Medium", "Wide"].map((l, i) => ({ id: i + 1, label: l, on: (line.w ?? 2) === i + 1 })) } : null,
+      line: line ? { name: "Cliff", cliff: line.kind === "cliff", height: Math.round((line.h ?? 16) / 16 * 100) } : null,
       zooms: Object.entries(ZOOMS).map(([id, l]) => ({ id, label: l, on: some.length > 0 && some.every(q => String(q.zoom ?? 0) === id) })), mixed: !some.every(q => (q.zoom ?? 0) === (some[0].zoom ?? 0)),
       size: painter.size, brush: painter.brush, canUndo: canUndoPaint()
     };
@@ -75,7 +75,6 @@ export class Atelier extends HandlebarsApplicationMixin(ApplicationV2) {
     el.querySelector('[name="nameZoom"]')?.addEventListener("change", e => { if (e.target.value !== "") changeName({ zoom: Number(e.target.value) }); });
     el.querySelector('[name="nameText"]')?.addEventListener("change", e => { const t = e.target.value.trim(); if (t) changeName({ name: t }); });
     slide("lineHeight", null, v => changeLine({ h: Math.max(4, Math.round(16 * v / 100)) }));
-    el.querySelector('[name="lineWidth"]')?.addEventListener("change", e => changeLine({ w: Number(e.target.value) }));
     slide("pickedSize", null, async v => { const P = await loadPack(); changePicked(p => { p[3] = Math.round(P.pieces[P.names[p[0]]].w * v / 100 * 10); return p; }); });
   }
   _onClose(o) { super._onClose?.(o); setPainter(null); }

@@ -32,11 +32,14 @@
   {{/if}}
 
   {{#if isStroke}}
+  {{#if stroke}}<h3>{{stroke.name}}</h3>{{/if}}
   <div class="ts-carto-seg">
     {{#each widths}}
     <button type="button" class="{{#if active}}active{{/if}}" data-action="width" data-w="{{w}}">{{label}}</button>
     {{/each}}
   </div>
+  {{#if stroke}}<div class="ts-carto-two"><button type="button" class="ts-carto-small" data-action="strokeFewer" data-tooltip="Takes away the points that matter least"><i class="fa-solid fa-broom"></i> Fewer points</button><button type="button" class="ts-carto-small" data-action="strokeDrop"><i class="fa-solid fa-trash"></i> Remove</button></div>
+  <button type="button" class="ts-carto-small" data-action="strokeDone" data-tooltip="Enter, Escape or a click beside it do the same"><i class="fa-solid fa-check"></i> Done</button>{{/if}}
   {{/if}}
 
   {{#if isRealm}}

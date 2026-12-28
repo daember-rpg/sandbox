@@ -92,8 +92,8 @@ async function dropLines(ids, instead = null) {
   if (base.length) await scene.update({ [`flags.${MODULE_ID}.${FLAG}.gone`]: [...gone, ...base] });
 }
 
-/* ---------------------------------------------------------------- cliffs, rivers and roads that are already there */
-const linesNow = () => [...cliffsOf(canvas.scene, B ?? {}).map(s => ({ ...s, kind: "cliff" })), ...atlasOf().strokes.filter(s => s.kind === "river" || s.kind === "road")];
+/* ---------------------------------------------------------------- cliffs that are already there (roads and rivers: apps/stroke-points.js) */
+const linesNow = () => [...cliffsOf(canvas.scene, B ?? {}).map(s => ({ ...s, kind: "cliff" }))];
 export const pickedLine = () => painter.line && B ? linesNow().find(s => s.id === painter.line) ?? null : null;
 export function pickLine(id) { painter.picked = null; painter.names = []; painter.line = id; shape = null; drawFrame(); emit(); }
 const spots = (s) => { const out = []; for (let i = 0; i < s.pts.length; i += 2) out.push([s.pts[i] * units[0], s.pts[i + 1] * units[1]]); return out; };

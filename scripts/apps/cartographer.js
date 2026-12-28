@@ -16,6 +16,8 @@ import { brush, choose, chosen, newRealm, penRealm, reach, shareOut, undoLand, o
 import { bannerURL } from "./map-icons.js";
 import { lookOf } from "./realm-card.js";
 import { drawPoints, fewerPoints } from "./realm-points.js";
+import { chosenStroke, pickStroke, fewerKnots, drawStroke, onStroke } from "./stroke-points.js";
+import { setStroke, dropStroke } from "../atlas-tools.js";
 import { sendOut, shipsOf, CRAFT } from "../ships.js";
 import { openMark } from "../marks.js";
 import { unveil, newRegion, regionsOf, enter, openRegion, dropRegion } from "../regions.js";
@@ -30,8 +32,8 @@ const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
 const TOOLS = [
   { id: "place",   group: 0, label: "Places",     icon: "fa-solid fa-location-dot", hint: "Click the map to add a place. Click one to edit it, drag to move it or its name.", tips: "Shift-click selects several. Alt-drag copies. Delete removes." },
-  { id: "river",   group: 0, label: "Rivers",     icon: "fa-solid fa-water",        hint: "Draw from the source to the mouth.", tips: "Alt-click removes a river." },
-  { id: "road",    group: 0, label: "Roads",      icon: "fa-solid fa-road",         hint: "Draw a road from town to town.", tips: "Alt-click removes a road." },
+  { id: "river",   group: 0, label: "Rivers",     icon: "fa-solid fa-water",        hint: "Draw a river with one stroke, or click along its course point by point. Click a river to change it.", tips: "Pull a point to bend it, or pull anywhere along the river for a new point. Right-click, double-click or Delete takes a point away. Alt-click removes a river." },
+  { id: "road",    group: 0, label: "Roads",      icon: "fa-solid fa-road",         hint: "Draw a road with one stroke, or click along the way point by point. Click a road to change it.", tips: "Pull a point to bend it, or pull anywhere along the road for a new point. Right-click, double-click or Delete takes a point away. Alt-click removes a road." },
   { id: "erase",   group: 0, label: "Eraser",     icon: "fa-solid fa-eraser",       hint: "Click a place, a river or a road to remove it." },
   { id: "lords",   group: 1, label: "Corruption", icon: "fa-solid fa-skull",        hint: "Paint the land that is lost. Click inside an area to name it, give it a lord and unleash it.", tips: "Start inside an area to grow it, outside for a new one. Alt rubs out. Only you see it until it is unleashed." },
   { id: "heal",    group: 1, label: "Heal",       icon: "fa-solid fa-seedling",     hint: "Paint the land back to life." },
@@ -53,7 +55,10 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
     actions: {
       tool: function (_e, el) { const t = el.dataset.tool; setCartoTool(carto.tool === t ? null : t); },
       ptype: function (_e, el) { carto.placeType = el.dataset.type; if (carto.tool !== "place") setCartoTool("place"); this.render(); },
-      width: function (_e, el) { carto.width = Number(el.dataset.w); this.render(); },
+      width: function (_e, el) { carto.width = Number(el.dataset.w); const s = chosenStroke(); if (s) setStroke(s.id, { w: carto.width }); this.render(); },
+      strokeFewer: () => fewerKnots(),
+      strokeDrop: () => { const s = chosenStroke(); if (s) dropStroke(s.id); },
+      strokeDone: () => pickStroke(null),
       craft: (_e, el) => sendOut(homeScene(), el.dataset.kind),
       allNames: () => selectNames(),
       evenNames: () => changeNames({ even: true }),
@@ -148,7 +153,7 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
       realms: carto.tool === "realm" ? realmsOf(homeScene()).map(r => ({ id: r.id, name: r.name, pub: r.pub, on: r.id === brush.id, img: bannerURL(lookOf(r)), says: saysOf(homeScene(), r) })) : [], waiting: brush.waiting, penSea: brush.sea, regions: carto.tool === "realm" ? regionsOf().map(r => ({ id: r.id, name: r.name, open: r.open, on: r.id === canvas.scene.id, says: r.realms.map(id => realmsOf(homeScene()).find(q => q.id === id)?.name).filter(Boolean).join(", ") })) : [],
       realm: carto.tool === "realm" && chosen() ? { points: brush.points, paint: !brush.points && !brush.erase, erase: !brush.points && brush.erase, size: brush.size, take: brush.take, name: chosen().name, seed: chosen().seed, most: Math.round(mapWidthKm(homeScene()) * .4 / 10) * 10 } : null, ships: carto.tool === "sea" ? shipsOf(homeScene()).map(q => ({ ...q, icon: CRAFT[q.kind]?.icon, says: q.pub ? CRAFT[q.kind]?.ship ? "sails its route" : "comes up now and then" : "only you see it" })) : [],
       types: Object.entries(PLACE_TYPES).map(([id, t]) => ({ id, label: t.label, fa: t.fa, active: id === carto.placeType })),
-      widths: [[1, "Thin"], [2, "Medium"], [3, "Wide"]].map(([w, label]) => ({ w, label, active: carto.width === w })),
+      widths: [[1, "Thin"], [2, "Medium"], [3, "Wide"]].map(([w, label]) => ({ w, label, active: (chosenStroke()?.w ?? carto.width) === w })), stroke: chosenStroke() ? { name: carto.tool === "river" ? "This river" : "This road" } : null,
       brush: Math.round(carto.brush), strength: Math.round(carto.strength * 100), power: Math.round(corruptionPower(a) * 100),
       spread: null,
       acts: actsOf().map(x => ({ id: x.id, name: x.name })),
@@ -204,8 +209,8 @@ export class Cartographer extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onClose(options) { super._onClose?.(options); setCartoTool(null); }
 }
-onCartoChange(() => { if (carto.tool !== "realm") putAway(); drawPoints(); Cartographer.refresh(); });
-onBrush(() => { if (carto.tool === "realm") Cartographer.refresh(); });
+onCartoChange(() => { if (carto.tool !== "realm") putAway(); drawPoints(); drawStroke(); Cartographer.refresh(); });
+onStroke(() => Cartographer.refresh()); onBrush(() => { if (carto.tool === "realm") Cartographer.refresh(); });
 // what the panel lists can also be changed from the map or the session bar
 for (const h of ["updateScene", "deleteScene", "createScene"]) Hooks.on(h, (_s, ch) => { if ((h !== "updateScene" || ch?.ownership || ch?.name) && carto.tool === "realm") setTimeout(() => Cartographer.refresh(), 0); });
 Hooks.on("updateScene", (_s, ch) => { const f = ch.flags?.[MODULE_ID]; if (f && ("realms" in f || "ships" in f) && ["realm", "sea"].includes(carto.tool)) Cartographer.refresh(); });
