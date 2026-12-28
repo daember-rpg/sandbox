@@ -60,11 +60,13 @@ const SHAPES = {
     if (q.state === "war") { x.beginPath(); x.arc(15, -19, 9, 0, 7); x.fillStyle = "#a92f20"; x.fill(); letter(x, "fa-khanda", 10, [15, -19], "#fff3dc"); }
   })
 };
+/** What lies behind a banner: embers under one at war, ash under one that is no more. */
+const aura = (state) => sheet(`aura|${state}`, 116, 116, [58, 58], (x) => { const g = x.createRadialGradient(0, -4, 8, 0, -4, 54), c = state === "war" ? ["rgba(214,44,18,1)", "rgba(160,22,10,.62)", "rgba(110,14,8,0)"] : ["rgba(34,32,32,.85)", "rgba(40,38,38,.5)", "rgba(40,38,38,0)"]; c.forEach((q, i) => g.addColorStop([0, .5, 1][i], q)); x.fillStyle = g; x.fillRect(-58, -58, 116, 116); });
 /** The words beside it: { b, small, side: "right" or "up", from: how far off }. */
 function plate(l) {
   const x = document.createElement("canvas").getContext("2d"), F = [`700 14px ${TITLE}`, `italic 13px ${TEXT}`], cut = (s, f, max) => { x.font = f; s = String(s ?? ""); if (x.measureText(s).width <= max) return s; while (s && x.measureText(`${s}…`).width > max) s = s.slice(0, -1); return `${s}…`; };
   const b = cut(l.b, F[0], 380), s = l.small ? cut(l.small, F[1], 380) : ""; x.font = F[0]; let w = x.measureText(b).width; if (s) { x.font = F[1]; w = Math.max(w, x.measureText(s).width); } w = Math.ceil(w) + 24; const h = s ? 46 : 32, up = l.side === "up", at = up ? [w / 2 + 6, h + 6 + l.from] : [6 - l.from, h / 2 + 6];
-  return sheet(`plate|${b}|${s}|${l.side}|${l.from}`, w + 12, h + 12, at, (c) => { const X = up ? -w / 2 : l.from, Y = up ? -h - l.from : -h / 2; shade(c, 5, 2, .4); c.beginPath(); c.roundRect(X, Y, w, h, 6); c.fillStyle = "rgba(27,21,18,.95)"; c.fill(); bare(c); c.textAlign = up ? "center" : "left"; c.textBaseline = "alphabetic"; const tx = up ? 0 : X + 12; c.font = F[0]; c.fillStyle = "#f1e4c3"; c.fillText(b, tx, Y + (s ? 20 : 21)); if (s) { c.font = F[1]; c.fillStyle = "#d9c8a2"; c.fillText(s, tx, Y + 37); } });
+  return sheet(`plate|${l.state ?? ""}|${b}|${s}|${l.side}|${l.from}`, w + 12, h + 12, at, (c) => { const X = up ? -w / 2 : l.from, Y = up ? -h - l.from : -h / 2; shade(c, 5, 2, .4); c.beginPath(); c.roundRect(X, Y, w, h, 6); c.fillStyle = "rgba(27,21,18,.95)"; c.fill(); bare(c); c.textAlign = up ? "center" : "left"; c.textBaseline = "alphabetic"; const tx = up ? 0 : X + 12; c.font = F[0]; c.fillStyle = "#f1e4c3"; c.fillText(b, tx, Y + (s ? 20 : 21)); if (s) { c.font = F[1]; c.fillStyle = { war: "#f08a6c", peace: "#b9d3c0", fallen: "#a7a29a" }[l.state] ?? "#d9c8a2"; c.fillText(s, tx, Y + 37); } });
 }
 
 function stand() {
@@ -73,7 +75,7 @@ function stand() {
   // the last moment before the picture is drawn: the camera is where it will be seen
   root.updateTransform = function () {
     lookAgain(); const z = canvas.stage.scale.x || 1, quiet = document.body.classList.contains("ts-moment-on"), now = performance.now(), pulse = .675 + .325 * Math.cos(now / 541);
-    for (const [name, g] of groups) { g.box.visible = !quiet || name === "pins"; const k = (g.size?.() ?? 1) / z; for (const c of g.box.children) { c.scale.set(k); if (c.sway) c.children[0].alpha = c.sway * (still?.matches ? 1 : pulse); } }
+    for (const [name, g] of groups) { g.box.visible = !quiet || name === "pins"; const k = (g.size?.() ?? 1) / z; for (const c of g.box.children) { c.scale.set(k); if (c.sway) c.children[0].alpha = c.sway * (still?.matches ? 1 : pulse); if (c.burns) c.glow.alpha = c.burns * (still?.matches ? .75 : .62 + .22 * Math.sin(now / 210 + c.x) * Math.sin(now / 137) + .16 * Math.sin(now / 620)); } }
     PIXI.Container.prototype.updateTransform.call(this);
   };
   canvas.stage.addChild(root); for (const g of groups.values()) root.addChild(g.box); return root;
@@ -82,7 +84,7 @@ function stand() {
 export function drawIcons(name, items, size = null) {
   fonts(); if (!stand()) return; let g = groups.get(name); if (!g || g.box.destroyed) { g = { box: new PIXI.Container(), hot: null }; g.box.sortableChildren = true; groups.set(name, g); root.addChild(g.box); }
   g.items = items; g.size = size; g.box.removeChildren().forEach(c => c.destroy({ children: true }));
-  for (const q of items) { const c = new PIXI.Container(); c.name = q.id; c.item = q; c.position.set(q.x, q.y); c.visible = q.on !== false; c.addChild(SHAPES[q.shape](q)); c.children[0].alpha = q.alpha ?? 1; if (q.sway) c.sway = q.alpha ?? 1; g.box.addChild(c); }
+  for (const q of items) { const c = new PIXI.Container(); c.name = q.id; c.item = q; c.position.set(q.x, q.y); c.visible = q.on !== false; c.addChild(SHAPES[q.shape](q)); c.children[0].alpha = q.alpha ?? 1; if (q.sway) c.sway = q.alpha ?? 1; if (q.shape === "banner" && ["war", "fallen"].includes(q.state)) { c.glow = c.addChildAt(aura(q.state), 0); c.glow.alpha = (q.alpha ?? 1) * .8; if (q.state === "war") c.burns = q.alpha ?? 1; } g.box.addChild(c); }
   words(g);
 }
 function words(g) { for (const c of g.box.children) { const on = !!c.item.label && (c.item.open || g.hot === c.name); if (on && !c.said) c.addChild(c.said = plate(c.item.label)); if (c.said) c.said.visible = on; c.zIndex = g.hot === c.name ? 3 : c.item.ring ? 2 : c.item.open ? 1 : 0; } }

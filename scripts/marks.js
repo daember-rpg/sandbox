@@ -71,7 +71,7 @@ export function bannerOf(e) { return list.find(q => q.kind === "realm" && (e.rea
 /** How it is drawn, and its words. */
 function lookOf(q) {
   const up = (b, small, from = 42) => ({ b, small, side: "up", from }), hid = q.kind === "mark" ? q.hide : !q.pub, base = { hid, alpha: hid ? .6 : 1 };
-  if (q.kind === "realm") { const n = news.get(q.id); return { ...base, shape: "banner", icon: `fa-${q.emblem ?? "crown"}`, color: q.color, color2: q.color2, pattern: q.pattern, state: q.state, ring: n?.sel, open: n?.open, label: { b: q.name, small: `${n?.open && n.sub ? n.sub : saysOf(homeScene(), q)}${q.pub ? "" : " · only you see it"}`, side: "right", from: 26 } }; }
+  if (q.kind === "realm") { const n = news.get(q.id); return { ...base, shape: "banner", icon: `fa-${q.emblem ?? "crown"}`, color: q.color, color2: q.color2, pattern: q.pattern, state: q.state, ring: n?.sel, open: n?.open, label: { b: q.name, small: `${n?.open && n.sub ? n.sub : saysOf(homeScene(), q)}${q.pub ? "" : " · only you see it"}`, side: "right", from: 26, state: q.state } }; }
   if (q.kind === "buoy") return { ...base, shape: "mark", icon: CRAFT[q.craft]?.icon, color: "#9fd0dc", label: up(q.name, q.pub ? "Click to change it" : "Only you see it") };
   if (q.kind === "mark") return { ...base, shape: "mark", icon: `fa-${ICONS[q.icon] ? q.icon : "location-dot"}`, color: q.tint, label: up(q.text || ICONS[q.icon] || "Here", q.who) };
   return { ...base, shape: "mark", icon: "fa-question", color: "#e8d9b5", sway: true, label: up(q.name, q.pub ? "They say…" : "Only you know") };

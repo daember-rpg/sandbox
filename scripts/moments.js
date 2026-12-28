@@ -11,6 +11,7 @@ import { lens, practising, atlasOf, lordLayers, fromUV, mapRect, worldOf, toArea
 import { SCRIPTS, scriptOf, colorOf, inscriptionOf, layRunes, drawGlyph } from "./runes.js";
 import { landMask } from "./seasons.js";
 import { transformFor } from "./calibration.js";
+import { bannerURL } from "./apps/map-icons.js";
 
 const FLAG = "moment";
 const KINDS = {
@@ -22,8 +23,16 @@ const KINDS = {
   wardfall: { id: 3, secs: 5.6, fit: 2.9, min: 0.02, tone: "blood" },
   rise:     { id: 4, secs: 6.6, fit: 2.7, min: 0.06, tone: "blood" },   // a lord takes (or takes back) his land
   emerge:   { id: 5, secs: 6.6, fit: 2.7, min: 0.06, tone: "blood" },   // corruption breaks out, with or without a lord
-  tide:     { id: 5, secs: 7.2, fit: 2.1, min: 0.2, tone: "blood" }     // a stage of the plague arrives: all of it moves at once
+  tide:     { id: 5, secs: 7.2, fit: 2.1, min: 0.2, tone: "blood" },    // a stage of the plague arrives: all of it moves at once
+  // what befalls a kingdom, each with a face of its own
+  war:      { id: 0, secs: 6.8, fit: 3.4, min: 0.045, tone: "war", fate: true },
+  peace:    { id: 1, secs: 7.0, fit: 3.4, min: 0.045, tone: "peace", fate: true },
+  ruin:     { id: 2, secs: 7.2, fit: 3.4, min: 0.045, tone: "ash", fate: true },
+  dawn:     { id: 3, secs: 6.8, fit: 3.4, min: 0.045, tone: "dawn", fate: true }
 };
+/** How the news of a kingdom is shown: from its state, or from the words of an older entry. */
+export function fateOf(e) { if (!e?.realm) return "note"; const s = e.sub ?? ""; return { war: "war", peace: "peace", fallen: "ruin", risen: "dawn" }[e.state] ?? (/^goes to war/.test(s) ? "war" : /^(makes|is at) peace/.test(s) ? "peace" : /^is no more/.test(s) ? "ruin" : /^rises from/.test(s) ? "dawn" : "note"); }
+const wordy = (k) => k === "note" || !!KINDS[k]?.fate;         // told even where it has no place on this map
 const setting = (k, d) => { try { return game.settings.get(MODULE_ID, k); } catch { return d; } };
 
 export function registerMomentSettings() {
@@ -57,7 +66,7 @@ export async function tellMoment(m, scene = canvas.scene) {
   if (practising()) return onMoment(scene, { over: null, sub: null, ...m, id: newId() });      // a lesson: on this screen only
   if (!game.user.isGM || !scene || lens) return;
   await (await import("./gather.js")).assemble(scene, m);         // everyone to the map, and only when it is fully there
-  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, img: null, grow: false, lord: null, far: null, stage: null, day: null, beats: null, ...m, id: newId() } });
+  await scene.update({ [`flags.${MODULE_ID}.${FLAG}`]: { over: null, sub: null, r: null, km: null, script: null, inscription: null, color: null, img: null, grow: false, lord: null, far: null, stage: null, day: null, beats: null, arms: null, ...m, id: newId() } });
   Hooks.callAll("tarlanSandbox.moment", m, scene);
 }
 /** When, after a moment is told, the map itself should change: under the flash, never before it (ms). */
@@ -96,13 +105,13 @@ export function onMoment(scene, m = scene.getFlag(MODULE_ID, FLAG)) {
   let { u, v } = m, frac = m.r;
   // an entry with no place, or one beyond the edge of this area map: the words alone, the view stays where it is
   const still = () => { if (scene.id === canvas.scene.id || worldOf()?.scene.id === scene.id) play({ ...m, spread: null, still: true, u: 0.5, v: 0.5, R: 0.1 * mapRect().width, exact: null }); };
-  if (m.kind === "note" && !(Number.isFinite(u) && Number.isFinite(v))) return still();
+  if (wordy(m.kind) && !(Number.isFinite(u) && Number.isFinite(v))) return still();
   const spread = m.grow ? { scene, id: m.lord, stage: m.stage, u: m.u, v: m.v, far: m.far, area: scene.id === canvas.scene.id ? null : worldOf()?.area ?? null } : null;
   if (m.km && scene.id !== canvas.scene.id) { const T = transformFor(scene); frac = m.km / (T ? T.kmPerPx * T.rect.width : 1500); }
   if (scene.id !== canvas.scene.id) {
     const w = worldOf(); if (w?.scene.id !== scene.id) return;
     ({ u, v } = toArea(w.area, u, v));
-    if (u < 0 || v < 0 || u > 1 || v > 1) return m.kind === "note" ? still() : undefined;
+    if (u < 0 || v < 0 || u > 1 || v > 1) return wordy(m.kind) ? still() : undefined;
     if (frac) frac = Math.min(0.5, frac / (w.area.u1 - w.area.u0));
   } else if (m.km) frac = kmToPx(m.km) / mapRect().width;
   play({ ...m, spread, u, v, R: Math.max(kind.min, frac ?? 0) * mapRect().width, exact: !!m.km && frac ? frac * mapRect().width : null });
@@ -206,6 +215,56 @@ void main() {
   gl_FragColor = vec4(vec3(0.02, 0.013, 0.022) * dark + add * 0.92, max(dark, cover));
 }`;
 
+
+/* ---------------------------------------------------------------- what befalls a kingdom: war, peace, its end, its return */
+const FATES = FRAG.slice(0, FRAG.indexOf("void main()")) + `
+// one stroke of a blade, along the angle A, struck at the moment T
+float blade(vec2 p, float A, float T, float t) {
+  float c = cos(A), s = sin(A); vec2 q = vec2(p.x * c + p.y * s, -p.x * s + p.y * c); float b = t - T; if (b < 0.0) return 0.0;
+  float head = mix(-1.5, 1.5, ss(0.0, 0.26, b)), thin = max(0.0, 1.0 - pow(abs(q.x) / 1.45, 2.0)), w = 0.004 + 0.030 * thin * (1.0 + b * 0.8);
+  return exp(-q.y * q.y / (w * w)) * thin * step(q.x, head) * (0.35 + 0.65 * exp(-abs(head - q.x) * 1.6)) * exp(-max(0.0, b - 0.22) * 1.9);
+}
+void main() {
+  float r = length(vP), t = uT; if (r > 2.0) discard; vec2 dir = vP / max(r, 0.001);
+  vec3 add = vec3(0.0), veil = vec3(0.0); float cov = 0.0, fade = ss(2.0, 1.45, r);
+  if (uKind < 0.5) {                                  // war: two blades meet, and the map itself begins to burn there
+    vec3 steel = vec3(0.92, 0.95, 1.0), fire = vec3(1.0, 0.34, 0.08), red = vec3(0.72, 0.06, 0.04); float hit = t - 0.95;
+    float cut = blade(vP, 0.62, 0.55, t) + blade(vP, 2.52, 0.80, t); add += mix(red, steel, clamp(cut * 1.6, 0.0, 1.0)) * cut * 1.5;
+    if (hit > 0.0) {
+      add += vec3(1.0, 0.80, 0.62) * exp(-hit * 6.0) * exp(-r * r * 14.0) * 1.8;
+      for (int i = 0; i < 26; i++) { float k = float(i), g = h(vec2(k, uSeed)), a = g * TAU, sp = 0.5 + 1.1 * h(vec2(k, 3.1)); float life = 0.6 + 0.8 * h(vec2(k, 7.7)); if (hit > life) continue;
+        vec2 at = vec2(cos(a), sin(a)) * sp * (1.0 - exp(-hit * 2.2)) * 0.62 + vec2(0.0, hit * hit * 0.32), d = vP - at; add += mix(fire, steel, exp(-hit * 4.0)) * exp(-dot(d, d) * 5200.0) * (1.0 - hit / life) * 1.6; }
+      float f = fbm(vP * 4.2 + uSeed), g2 = fbm(vP * 11.0 - uSeed), front = 1.02 * (1.0 - exp(-hit * 0.62)), e = r + (f - 0.5) * 0.75 + (g2 - 0.5) * 0.18, off = 1.0 - ss(4.3, 6.1, t);
+      float burnt = ss(front + 0.02, front - 0.14, e), lip = ring(e, front, 0.030), glow = ring(e, front, 0.13);
+      cov = burnt * 0.62 * off; veil = vec3(0.075, 0.045, 0.040);
+      float cracks = pow(1.0 - abs(2.0 * fbm(vP * 7.0 + 3.0) - 1.0), 14.0), flick = 0.7 + 0.3 * n(vec2(t * 7.0, uSeed));
+      add += (fire * lip * 1.25 + red * glow * 0.75) * flick * off * ss(0.0, 0.25, hit) + fire * cracks * burnt * 0.55 * flick * off * exp(-max(0.0, front - e) * 1.4);
+      add += mix(fire, red, 0.35) * (sparks(vP, t * 2.2, 10.0, 0.34) + sparks(vP * 1.6 + 5.0, t * 2.6, 9.0, 0.28)) * ss(1.35, 0.3, r) * ss(0.1, 0.8, hit) * off * 1.25;
+      float smoke = ss(0.48, 0.78, fbm(vP * 2.1 + vec2(uSeed, t * 0.42))) * ss(1.5, 0.5, r) * ss(0.4, 1.8, hit) * off * 0.42; veil = mix(veil, vec3(0.13, 0.11, 0.11), smoke / max(0.001, cov + smoke)); cov = max(cov, smoke);
+    }
+  } else if (uKind < 1.5) {                           // peace: still water, morning haze, white petals coming down
+    vec3 dawn = vec3(0.74, 0.88, 0.84), white = vec3(0.98, 1.0, 0.97); float on = ss(0.1, 1.6, t) * (1.0 - ss(4.8, 6.6, t));
+    cov = ss(1.5, 0.0, r) * 0.30 * on * (0.75 + 0.25 * fbm(vP * 1.6 + vec2(t * 0.10, uSeed))); veil = dawn;
+    for (int i = 0; i < 4; i++) { float b = t - 0.5 - float(i) * 1.05; if (b < 0.0) continue; float at = 1.45 * (1.0 - exp(-b * 0.42)); add += white * (ring(r, at, 0.012 + b * 0.006) * 0.55 + ring(r, at - 0.03, 0.07) * 0.14) * exp(-b * 0.62) * ss(0.0, 0.35, b); }
+    for (int j = 0; j < 2; j++) { float z = 3.6 + float(j) * 1.7; vec2 p = vP * z; p.y -= t * (0.95 + float(j) * 0.35); p.x += sin(p.y * 0.9 + t * 0.8 + float(j)) * 0.38; vec2 c = floor(p); float k = h(c + uSeed + float(j) * 17.0); if (k > 0.34) continue;
+      vec2 o = fract(p) - (vec2(h(c + 3.7), h(c + 9.2)) * 0.5 + 0.25); float a = k * 40.0 + t * (k * 6.0 - 1.0); o = vec2(o.x * cos(a) + o.y * sin(a), -o.x * sin(a) + o.y * cos(a)); o.y *= 1.6 + 1.5 * abs(sin(t * 1.3 + k * 30.0));
+      float leaf = ss(0.135, 0.095, length(o)) * ss(1.45, 0.9, r) * on; veil = mix(veil, white, leaf); cov = max(cov, leaf * 0.94); }
+  } else if (uKind < 2.5) {                           // the end: the colour goes out of the land, it cracks, and ash comes down
+    float off = 1.0 - ss(5.0, 6.8, t), f = fbm(vP * 2.6 + uSeed), gone = ss(0.2, 3.0, t), e = r + (f - 0.5) * 0.6, inw = 1.45 * (1.0 - gone) - 0.12;
+    float dead = ss(inw - 0.05, inw + 0.30, e) * ss(1.42, 1.0, e) * off; cov = dead * 0.70; veil = mix(vec3(0.34, 0.335, 0.33), vec3(0.20, 0.195, 0.20), fbm(vP * 6.0 - uSeed));
+    float vein = 1.0 - abs(2.0 * fbm(vP * 3.1 + uSeed * 2.0) - 1.0), crack = pow(vein, 26.0) * ss(1.25 * ss(1.4, 3.2, t), 1.25 * ss(1.4, 3.2, t) - 0.25, r) * ss(1.4, 1.8, t) * off; veil = mix(veil, vec3(0.03), clamp(crack * 1.6, 0.0, 1.0)); cov = max(cov, clamp(crack * 1.4, 0.0, 0.92));
+    add += vec3(0.75, 0.22, 0.07) * exp(-r * r * 60.0) * ss(0.2, 0.8, t) * (1.0 - ss(2.2, 3.6, t)) * (0.6 + 0.4 * n(vec2(t * 6.0, 1.0)));      // the last ember, and it goes out
+    for (int j = 0; j < 2; j++) { float z = 9.0 + float(j) * 5.0; vec2 p = vP * z; p.y -= t * (0.75 + float(j) * 0.4); p.x += sin(p.y * 0.6 + t * 0.5) * 0.5; vec2 c = floor(p); float k = h(c + uSeed + float(j) * 11.0); if (k > 0.42) continue; vec2 o = fract(p) - (vec2(h(c + 3.7), h(c + 9.2)) * 0.6 + 0.2); float a = ss(0.10 + 0.05 * k, 0.03, length(o)) * ss(1.5, 0.9, r) * ss(0.8, 2.2, t) * off; veil = mix(veil, vec3(0.70, 0.69, 0.67), a); cov = max(cov, a * 0.85); }
+  } else {                                            // it rises again: the grey is pushed back, green and morning light behind it
+    vec3 gold = vec3(1.0, 0.82, 0.48), green = vec3(0.30, 0.46, 0.24); float f = fbm(vP * 3.2 + uSeed), front = 1.6 * ss(0.7, 4.0, t), e = r + (f - 0.5) * 0.5, off = 1.0 - ss(4.6, 6.4, t);
+    cov = ss(front - 0.05, front + 0.22, e) * ss(1.42, 1.0, e) * ss(0.0, 0.7, t) * 0.66 * off; veil = vec3(0.32, 0.315, 0.31);
+    add += (gold * ring(e, front, 0.05) * 0.42 + green * ring(e, front - 0.14, 0.20) * 0.42) * ss(0.7, 1.2, t) * off + gold * exp(-r * r * 3.0) * 0.30 * ss(0.8, 2.4, t) * off;
+    add += mix(gold, green, 0.4) * sparks(vP, t, 9.0, 0.38) * ss(front, front - 0.4, r) * off * 1.1;
+  }
+  add *= fade; cov = clamp(cov * fade, 0.0, 1.0); float light = clamp(max(add.r, max(add.g, add.b)) * 0.55, 0.0, 0.8);
+  gl_FragColor = vec4(veil * cov + add * 0.92, max(cov, light));
+}`;
+
 /**
  * The stain itself, in the very shape the GM painted: it wells up at its heart and runs outwards in
  * tongues, a red-hot rim ahead of it, until it lies exactly where the map will show it from now on.
@@ -294,7 +353,7 @@ function stage(m) {
     const fit = Math.min(window.innerWidth, window.innerHeight) / (R * kind.fit);
     const cfg = CONFIG?.Canvas ?? {};
     const scale = Math.max(cfg.minZoom ?? 0.1, Math.min(cfg.maxZoom ?? 3, 2.2, fit));
-    if (!m.still) canvas.animatePan({ x: at.x, y: at.y, scale, duration: fly });
+    if (!m.still) canvas.animatePan({ x: at.x, y: at.y + (kind.fate ? window.innerHeight * 0.13 / scale : 0), scale, duration: fly });
     curtain(m, kind, lead);
   }
   after(lead, () => {
@@ -304,7 +363,7 @@ function stage(m) {
     const s = R * 2, geom = new PIXI.Geometry()
       .addAttribute("aVertexPosition", [-s, -s, s, -s, s, s, -s, s], 2)
       .addAttribute("aUv", [-2, -2, 2, -2, 2, 2, -2, 2], 2).addIndex([0, 1, 2, 0, 2, 3]);
-    mesh = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, FRAG, { uT: 0, uKind: kind.id, uGold: hue, uBlob: m.spread ? 0 : 1, uSeed: (m.id?.charCodeAt(0) ?? 7) % 17 }));
+    mesh = new PIXI.Mesh(geom, PIXI.Shader.from(VERT, kind.fate ? FATES : FRAG, { uT: 0, uKind: kind.id, uGold: hue, uBlob: m.spread ? 0 : 1, uSeed: (m.id?.charCodeAt(0) ?? 7) % 17 }));
     mesh.position.set(at.x, at.y); mesh.eventMode = "none"; mesh.name = `${MODULE_ID}-moment`; mesh.zIndex = 2000;
     canvas.interface.addChild(mesh);
     // the runes of this very circle catch fire one after the other as the line passes them
@@ -353,10 +412,14 @@ export const fitName = (el, text) => { el.style.setProperty("--fit", Math.max(.5
 function curtain(m, kind, lead) {
   document.getElementById("tarlan-sandbox-moment")?.remove();
   const el = document.createElement("div");
-  el.id = "tarlan-sandbox-moment"; el.className = kind.tone; el.setAttribute("role", "status");
+  el.id = "tarlan-sandbox-moment"; el.className = `${kind.tone}${kind.fate ? " fate" : ""}`; el.setAttribute("role", "status");
   const title = document.createElement("div"); title.className = "tsm-title";
   const add = (cls, text) => { if (!text) return; const d = document.createElement("div"); d.className = cls; d.textContent = text; if (cls === "tsm-name") fitName(d, text); title.append(d); };
   if (m.img) { const f = document.createElement("div"), i = document.createElement("img"); f.className = `tsm-face ${m.kind === "fall" ? "dead" : ""}`; i.alt = ""; i.onerror = () => f.remove(); i.src = m.img; f.append(i); title.append(f); }
+  if (m.arms?.by?.length) {
+    const row = document.createElement("div"), flags = (list) => { const s = document.createElement("span"); for (const q of list ?? []) { const i = document.createElement("img"); i.alt = ""; i.src = bannerURL(q); s.append(i); } return s; }, icon = { war: "fa-khanda", peace: "fa-dove" }[m.kind];
+    row.className = "tsm-arms"; row.setAttribute("aria-hidden", "true"); row.append(flags(m.arms.by)); if (icon) row.append(Object.assign(document.createElement("i"), { className: `fa-solid ${icon}` })); if (m.arms.against?.length) row.append(flags(m.arms.against)); title.append(row);
+  }
   add("tsm-over", m.over); add("tsm-name", m.name); title.append(Object.assign(document.createElement("i"), { className: "tsm-rule" })); add("tsm-sub", m.sub);
   el.append(title);
   document.body.append(el);

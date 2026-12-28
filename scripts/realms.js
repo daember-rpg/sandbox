@@ -11,7 +11,7 @@ import { MODULE_ID } from "./constants.js";
 import { regionOf, atlasOf, worldOf, mapRect, today, realDay, seesSecrets } from "./atlas.js";
 import { homeScene } from "./chronicle.js";
 import { landMask } from "./seasons.js";
-import { askToShow, tellMoment, momentOver } from "./moments.js";
+import { askToShow, tellMoment, momentOver, fateOf } from "./moments.js";
 import { drawMarks } from "./marks.js";
 import { isText } from "./atlas-places.js";
 import { bannerURL } from "./apps/map-icons.js";
@@ -96,16 +96,18 @@ export async function setState(scene, id, state) {
   // what the players are told names no kingdom that they do not know yet
   const open = ask.show || r.pub, names = (ids) => list(ids.filter(f => !open || f.startsWith("@") || all.find(q => q.id === f)?.pub).map(f => foeName(scene, f)).filter(Boolean)), day = realDay(), extra = {}; let line = SAYS[state], over = STATES[state], W;
   if (state === "war") { const against = names(ask.against), by = names(ask.by); W = drawSides(all, id, ask.by, ask.against); line = `goes to war${against ? ` against ${against}` : ""}${by ? `, with ${by} at its side` : ""}`; }
-  else if (state === "peace") { const done = r.foes.length > 1 ? ask.foes : r.foes; if (!done.length && r.foes.length) return; W = makePeace(all, id, done, ask.together); const whom = names(done); line = r.state === "fallen" ? SAYS.risen : whom ? `makes peace with ${whom}` : SAYS.peace; over = "Peace"; }
+  else if (state === "peace") { const done = r.foes.length > 1 ? ask.foes : r.foes; if (!done.length && r.foes.length) return; W = makePeace(all, id, done, ask.together); const whom = names(done); line = r.state === "fallen" ? SAYS.risen : whom ? `makes peace with ${whom}` : SAYS.peace; over = r.state === "fallen" ? "Reborn" : "Peace"; }
   else {
     W = falls(all, id); const heir = others.find(q => q.id === ask.heir);
     if (heir) { const a = cellsOf(scene, r), b = cellsOf(scene, heir).slice(); for (let i = 0; i < b.length; i++) b[i] |= a[i]; extra[heir.id] = { cells: pack(b) }; extra[id] = { cells: "", pins: null, at: r.at }; line = `is no more${names([heir.id]) ? `: its land goes to ${heir.name}` : ""}`; }
   }
   const up = {}, key = (q) => JSON.stringify([q.state, [...q.foes].sort(), [...q.allies].sort()]);
   for (const q of all) { const n = W.get(q.id); if (key(n) === key(q)) continue; up[`flags.${MODULE_ID}.realms.${q.id}.log`] = [...(q.log ?? []).filter(x => x[0] < day), n.state === "war" ? [day, "war", [...n.foes], [...n.allies]] : [day, n.state]]; }
-  if (ask.show) await tellMoment({ kind: "note", u: r.at?.[0] ?? null, v: r.at?.[1] ?? null, name: r.name, sub: ask.sub || line, over }, scene);
+  const fate = state === "peace" && r.state === "fallen" ? "risen" : state, crest = (ids, st) => ids.map(f => all.find(q => q.id === f)).filter(q => q && (q.id === id || !open || q.pub)).slice(0, 4).map(q => ({ color: q.color, color2: q.color2, pattern: q.pattern, icon: `fa-${q.emblem ?? "crown"}`, state: st }));
+  const arms = state === "war" ? { by: crest([id, ...ask.by], "peace"), against: crest(ask.against, "peace") } : state === "peace" ? { by: crest([id], "peace"), against: fate === "risen" ? [] : crest(r.foes.length > 1 ? ask.foes : r.foes, "peace") } : { by: crest([id], "fallen"), against: [] };
+  if (ask.show) await tellMoment({ kind: fateOf({ realm: id, state: fate }), arms, u: r.at?.[0] ?? null, v: r.at?.[1] ?? null, name: r.name, sub: ask.sub || line, over }, scene);
   for (const [k, ch] of Object.entries(extra)) for (const [f, v] of Object.entries(ch)) up[`flags.${MODULE_ID}.realms.${k}.${f}`] = v; if (ask.show) up[`flags.${MODULE_ID}.realms.${id}.pub`] = true; await scene.update(up);
-  await (await import("./chronicle.js")).addEvent(scene, { realm: id, name: r.name, sub: ask.sub || line, u: r.at?.[0] ?? null, v: r.at?.[1] ?? null, pub: open }); if (ask.show) await momentOver();
+  await (await import("./chronicle.js")).addEvent(scene, { realm: id, state: fate, name: r.name, sub: ask.sub || line, u: r.at?.[0] ?? null, v: r.at?.[1] ?? null, pub: open }); if (ask.show) await momentOver();
 }
 
 /* ---------------------------------------------------------------- the land in its colour */
@@ -128,7 +130,7 @@ async function picture(scene, all, near = null) {      // near: a region, whose 
     const [glow, g] = sheet(w, h); g.drawImage(shape, 0, 0); g.globalCompositeOperation = "destination-out"; g.filter = "blur(13px)"; g.globalAlpha = .88; g.drawImage(shape, 0, 0); g.filter = "none"; g.globalAlpha = 1;
     const [line, l] = sheet(w, h); l.drawImage(shape, 0, 0); l.globalCompositeOperation = "destination-out"; l.filter = "blur(2.5px)"; l.drawImage(shape, 0, 0); l.drawImage(shape, 0, 0); l.filter = "none"; g.globalCompositeOperation = "source-over"; g.drawImage(line, 0, 0); o.globalAlpha = r.pub ? 1 : .55; o.drawImage(glow, 0, 0);
   }
-  let hot = null; if (front?.some(q => q)) { const [c, x] = sheet(w, h), d = x.createImageData(w, h); for (let p = 0; p < front.length; p++) if (front[p]) { const k = p * 4, q = front[p] / 255; d.data[k] = 255; d.data[k + 1] = 70 + 130 * q * q; d.data[k + 2] = 30 + 60 * q ** 4; d.data[k + 3] = front[p]; } x.putImageData(d, 0, 0); hot = PIXI.Texture.from(c); }
+  let hot = null; if (front?.some(q => q)) { const [c, x] = sheet(w, h), d = x.createImageData(w, h); for (let p = 0; p < front.length; p++) if (front[p]) { const k = p * 4, q = front[p] / 255; d.data[k] = 150 + 88 * q ** 3; d.data[k + 1] = 12 + 66 * q ** 6; d.data[k + 2] = 10 + 38 * q ** 6; d.data[k + 3] = front[p]; } x.putImageData(d, 0, 0); hot = PIXI.Texture.from(c); }
   if (kept) for (const t of [kept.tex, kept.hot]) if (t && !t.destroyed) t.destroy(true); return kept = { key, tex: PIXI.Texture.from(out), hot };
 }
 let box = null, tick = null, seq = 0;
