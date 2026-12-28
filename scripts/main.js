@@ -433,3 +433,4 @@ Hooks.on("createCombatant", (c) => {
 
 import "./regions.js";
 import "./closeup.js";
+import "./say.js";

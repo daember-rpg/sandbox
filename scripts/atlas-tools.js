@@ -16,6 +16,7 @@ import { ART, ART_OF, loadPack, paintedOf } from "./painted.js";
 import { seaTool, drawMarks } from "./marks.js";
 import { stopLine } from "./apps/line-editor.js";
 import { tellMoment, askToShow, turnOf } from "./moments.js";
+import { sayAloud } from "./say.js";
 import { closeness, placeAt, hitPlace, previewPlace, NAME_SPOTS, nudge, openPlace, drawPlaces, refreshZoom, editing, view as placesView, setSelected, isText, PLACE_TYPES, ZOOMS, lordAt, nudgeLord, openLord, wardAt, nudgeWard, previewWard, wardEdgeAt, WARD_KINDS } from "./atlas-places.js";
 
 export const carto = {
@@ -99,6 +100,7 @@ const PLACE_FIELDS = (p, P = null) => {
   const esc = (s) => foundry.utils.escapeHTML?.(String(s ?? "")) ?? String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   return `<div class="ts-place-form">
     <label>Name <input type="text" name="name" value="${esc(p.name)}" placeholder="e.g. Isgard" autofocus></label>
+    <label>How to say it <span class="ts-say"><input type="text" name="say" value="${esc(p.say)}" placeholder="e.g. TRÓ-nuf: shown when you point at the name"><button type="button" data-hear title="Hear the name" aria-label="Hear the name"><i class="fa-solid fa-volume-high"></i></button></span></label>
     <div class="ts-row2">
       <label>Type <select name="type">${types}</select></label>
       <label class="ts-notart">Size <select name="size">${sizes}</select></label>
@@ -140,7 +142,7 @@ async function placeDialog(p, isNew) {
   const buttons = [{ action: "save", label: isNew ? "Add place" : "Save", icon: "fa-solid fa-check", default: true,
     callback: (_e, b) => {
       const f = b.form.elements;
-      return { ...(P ? { art: isText(f.type.value) ? null : f.art.value || null, artSize: Number(f.artSize.value) || 100 } : {}), name: f.name.value.trim(), type: f.type.value, size: Number(f.size.value), zoom: Number(f.zoom.value),
+      return { ...(P ? { art: isText(f.type.value) ? null : f.art.value || null, artSize: Number(f.artSize.value) || 100 } : {}), name: f.name.value.trim(), type: f.type.value, say: f.say.value.trim() || null, size: Number(f.size.value), zoom: Number(f.zoom.value),
         nameSpot: f.nameSpot.value, nameSize: Number(f.nameSize.value) || 100, _nameAll: f.nameAll.checked && !isText(f.type.value),
         revealed: f.revealed.checked, ...(f.onMain ? { near: !f.onMain.checked } : {}), link: f.link.value.trim() || null, angle: Number(f.angle.value) || 0, curve: Number(f.curve.value) || 0,
         ward: !!f.ward?.checked, wardKm: +((Number(f.wardKm?.value) || 0) * per()).toFixed(2) || startKm(), wardBroken: !!f.wardBroken?.checked,
@@ -155,6 +157,7 @@ async function placeDialog(p, isNew) {
     render: (_e, dialog) => {
       const root = dialog.element ?? dialog;
       const el = root.querySelector?.('input[name="link"]'); if (el) dropUuid(el);
+      root.querySelector?.("[data-hear]")?.addEventListener("click", () => sayAloud(root.querySelector('[name="name"]').value));
       // angle and curve only matter for names written on the map
       const sel = root.querySelector?.('select[name="type"]'), box = root.querySelector?.(".ts-textonly");
       const marks = root.querySelectorAll?.(".ts-markeronly") ?? [];
