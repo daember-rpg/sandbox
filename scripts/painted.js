@@ -432,9 +432,9 @@ export async function createPaintedScene(baseId = null) {
   baseId ??= await foundry.applications.api.DialogV2.wait({
     window: { title: "Painted map" }, classes: ["tarlan-sandbox", "embermark", "ts-place-dialog"],
     content: "<p>This makes a <b>new scene</b> built from separate pieces: every mountain, forest and town can be moved. Your current map is not touched.</p><p>The continent has all of Tarlan. The region is smaller and sharper up close. A map that only you see stays hidden from your players until you open it.</p>",
-    buttons: [{ action: "tarlan", label: "The whole continent", icon: "fa-solid fa-earth-europe", default: true }, { action: "icandores", label: "Icandores and Khaledin", icon: "fa-solid fa-mountain" }, { action: "south", label: "Aldrenne (only you)", icon: "fa-solid fa-eye-slash" }, { action: "stolemia", label: "Stolemia, the giants' island (only you)", icon: "fa-solid fa-monument" }], rejectClose: false
+    buttons: [{ action: "tarlan", label: "The whole continent", icon: "fa-solid fa-earth-europe", default: true }, { action: "icandores", label: "Icandores and Khaledin", icon: "fa-solid fa-mountain" }, { action: "south", label: "Aldrenne (only you)", icon: "fa-solid fa-eye-slash" }, { action: "giants", label: "Stolemia, the giants' island (only you)", icon: "fa-solid fa-monument" }], rejectClose: false
   }).catch(() => null);
-  if (!["tarlan", "icandores", "south", "stolemia"].includes(baseId)) return;
+  if (!["tarlan", "icandores", "south", "stolemia", "giants"].includes(baseId)) return;
   const b = await loadBase(baseId), src = `${DIR}${baseId}.webp`, px = b.px ?? 3, W = b.units[0] * px, H = b.units[1] * px, km = b.km ?? 0.6;   // Tarlan's own scale: 0.6 km per unit
   const n = game.scenes.filter?.(s => s.name?.startsWith(`${b.label} (painted)`)).length ?? 0;
   const scene = await newPaintedScene({ name: `${b.label} (painted)${n ? ` ${n + 1}` : ""}`, src, W, H, distance: +(km / px * 100).toFixed(2), flags: { painted: { base: baseId, rev: 1, cells: {}, land: null }, mapRole: "world", ...(b.secret ? { secret: true } : {}), ...(b.climate ? { mapProfile: { v: 1, protos: [], style: "painted", strength: 100, hand: null, stamp: b.id, climate: b.climate } } : {}),
